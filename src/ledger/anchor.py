@@ -100,7 +100,16 @@ def match_quality(anchor: Anchor) -> float:
     if not anchor.found:
         return base
 
-    blended = 0.7 * base + 0.3 * anchor.similarity
+    if anchor.match_kind == "fuzzy":
+        # Similarity is >= FUZZY_THRESHOLD by construction, so blending it in would push a
+        # fuzzy match ABOVE its own base strength -- the opposite of the intent. Instead,
+        # scale within the band: a match sitting exactly at the threshold is barely evidence,
+        # and only a near-perfect one approaches the full fuzzy strength.
+        headroom = (anchor.similarity - FUZZY_THRESHOLD) / (1.0 - FUZZY_THRESHOLD)
+        blended = base * (0.6 + 0.4 * max(0.0, min(1.0, headroom)))
+    else:
+        blended = base * (0.85 + 0.15 * anchor.similarity)
+
     if anchor.occurrences > 1:
         # Halve the *shortfall from certainty* growth: 1 occurrence keeps full strength,
         # many occurrences decay smoothly towards ~0.6 of it rather than falling off a cliff.

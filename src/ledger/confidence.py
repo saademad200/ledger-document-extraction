@@ -54,16 +54,25 @@ class AgreementPattern:
     DISAGREE = "disagree"
     NO_MAPPER = "no_mapper"          # single-pass fast path: no cross-check was run
 
-    # Prior weights. `both_agree` is deliberately NOT 1.0: two readings agreeing on a
-    # hallucination is a documented failure of agreement-based confidence, and the anchor --
-    # not the agreement -- is what catches it.
+    # Deliberately ASYMMETRIC, because the evidence is asymmetric.
+    #
+    # Agreement is weak evidence *for* correctness: two readings of the same document by the
+    # same model family share failure modes, so they agree on hallucinations too. Cross-model
+    # agreement AUROC underperforms single-model confidence on several datasets.
+    #
+    # Disagreement, however, is strong evidence *against*: two structurally different readings
+    # produced different answers, so at least one of them is wrong.
+    #
+    # A symmetric scale (0.9 agree / 0.25 disagree) lets agreement partially override an
+    # absent anchor, which is precisely the case agreement cannot detect. So `both_agree`
+    # sits only modestly above neutral, while the negative patterns sit far below it.
     SCORES: ClassVar[dict[str, float]] = {
-        BOTH_AGREE: 0.90,
-        MAPPER_ONLY: 0.45,
-        DISAGREE: 0.25,
-        HUNTER_ONLY: 0.20,
-        BOTH_NULL: 0.85,
-        NO_MAPPER: 0.55,
+        BOTH_AGREE: 0.75,   # weak positive
+        BOTH_NULL: 0.70,    # agreeing that nothing is there is likewise only weak evidence
+        NO_MAPPER: 0.50,    # neutral: no cross-check ran, so it says nothing either way
+        MAPPER_ONLY: 0.30,
+        DISAGREE: 0.08,     # strong negative
+        HUNTER_ONLY: 0.05,  # strongest negative: the invention-on-absence fingerprint
     }
 
 
@@ -161,10 +170,14 @@ class ConfidenceModel:
     False, and the calibration layer refuses to issue a certificate from an unfitted model.
     """
 
+    # Prior weights, in FEATURE_NAMES order. The anchor dominates by design: it is the only
+    # signal that can contradict the model using evidence the model did not produce. These
+    # are replaced by `fit()` during calibration; they exist so an uncalibrated schema still
+    # produces a sensibly *ordered* score (which is all an uncalibrated schema may claim).
     weights: list[float] = field(
-        default_factory=lambda: [2.6, 0.8, 1.4, 0.9, 0.5, 0.7, 0.4]
+        default_factory=lambda: [4.2, 1.0, 1.6, 0.9, 0.6, 0.8, 0.4]
     )
-    bias: float = -2.4
+    bias: float = -3.4
     fitted: bool = False
     n_train: int = 0
     feature_names: tuple[str, ...] = FEATURE_NAMES

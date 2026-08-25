@@ -1,0 +1,442 @@
+"""The engine -- one document in, decided fields with provenance out.
+
+This is where the design's central rule is enforced: **a field is auto-accepted only when a
+certificate says its score clears a threshold that was calibrated on held-out data.** Without
+a certificate the schema is `UNCALIBRATED` and every field routes to review, and the output
+says so. There is no configuration path to a guarantee we have not earned -- that refusal is
+the product.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from enum import StrEnum
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from ledger.anchor import Anchor, anchor_value, match_quality, spatial_coherence
+from ledger.confidence import AgreementPattern, ConfidenceModel, Signals, agreement_pattern
+from ledger.extract import Extraction, Strategy, extract
+from ledger.ingest import Ingestor
+from ledger.normalise import ABSENT, Absent, normalise, spec_hash, values_equal
+from ledger.validate import validate
+
+if TYPE_CHECKING:
+    from ledger.backends import Backend
+    from ledger.calibrate import CalibrationCertificate
+    from ledger.corpus import Document
+    from ledger.ingest import IngestResult
+    from ledger.schema import DocumentSchema
+
+__all__ = ["Decision", "DocumentResult", "FieldResult", "LedgerEngine"]
+
+
+class Decision(StrEnum):
+    AUTO_ACCEPT = "auto_accept"
+    REVIEW = "review"
+    FAILED = "failed"
+
+
+@dataclass
+class FieldResult:
+    """One field's value, evidence, score and decision."""
+
+    name: str
+    value: Any
+    decision: Decision
+    confidence: float
+    signals: Signals
+    anchor: Anchor
+    agreement: str
+    validated: bool | None
+    required: bool = False
+    reasons: list[str] = field(default_factory=list)
+
+    @property
+    def present(self) -> bool:
+        return not isinstance(normalise(self.value), Absent)
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "value": self.value,
+            "decision": str(self.decision),
+            "confidence": round(self.confidence, 6),
+            "signals": self.signals.as_dict(),
+            "provenance": self.anchor.as_dict(),
+            "agreement": self.agreement,
+            "validated": self.validated,
+            "required": self.required,
+            "reasons": self.reasons,
+        }
+
+
+@dataclass
+class DocumentResult:
+    """Everything the engine concluded about one document -- and why.
+
+    Doubles as the audit record: schema/prompt/model/spec versions, the certificate id that
+    produced each decision, and per-field provenance. A decision that cannot be reconstructed
+    is a decision that cannot be defended.
+    """
+
+    doc_id: str
+    doc_hash: str
+    schema_id: str
+    schema_version: str
+    fields: list[FieldResult]
+    calibrated: bool
+    certificate_id: str | None
+    threshold: float | None
+    model: str
+    backend: str
+    normalisation_spec_hash: str
+    n_pages: int
+    cost_usd: float = 0.0
+    tokens: int = 0
+    duration_ms: int = 0
+    fast_path: bool = False
+    warnings: list[str] = field(default_factory=list)
+    created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
+    sampling_control: str = "none"
+
+    @property
+    def straight_through(self) -> bool:
+        """Every required field auto-accepted -- the only sense in which a doc 'posts itself'."""
+        required = [f for f in self.fields if f.required]
+        return bool(required) and all(f.decision is Decision.AUTO_ACCEPT for f in required)
+
+    @property
+    def n_review(self) -> int:
+        return sum(f.decision is not Decision.AUTO_ACCEPT for f in self.fields)
+
+    def values(self) -> dict[str, Any]:
+        return {f.name: f.value for f in self.fields}
+
+    def accepted_values(self) -> dict[str, Any]:
+        """Only what we are willing to stand behind. Everything else is None."""
+        return {
+            f.name: (f.value if f.decision is Decision.AUTO_ACCEPT else None)
+            for f in self.fields
+        }
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "doc_id": self.doc_id,
+            "doc_hash": self.doc_hash,
+            "schema_id": self.schema_id,
+            "schema_version": self.schema_version,
+            "calibrated": self.calibrated,
+            "certificate_id": self.certificate_id,
+            "threshold": self.threshold,
+            "model": self.model,
+            "backend": self.backend,
+            "normalisation_spec_hash": self.normalisation_spec_hash,
+            "sampling_control": self.sampling_control,
+            "n_pages": self.n_pages,
+            "straight_through": self.straight_through,
+            "n_review": self.n_review,
+            "cost_usd": self.cost_usd,
+            "tokens": self.tokens,
+            "duration_ms": self.duration_ms,
+            "fast_path": self.fast_path,
+            "warnings": self.warnings,
+            "created_at": self.created_at,
+            "fields": [f.as_dict() for f in self.fields],
+        }
+
+    def save(self, path: str | Path) -> None:
+        p = Path(path)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(self.as_dict(), indent=2, default=str), encoding="utf-8")
+
+
+class LedgerEngine:
+    """Runs the pipeline for one schema."""
+
+    def __init__(
+        self,
+        schema: DocumentSchema,
+        backend: Backend,
+        *,
+        certificate: CalibrationCertificate | None = None,
+        confidence_model: ConfidenceModel | None = None,
+        hunter_model: str = "claude-sonnet-5",
+        mapper_model: str = "claude-haiku-4-5",
+        few_shot: Sequence[Document] | None = None,
+        use_mapper: bool = True,
+        fast_path: bool = True,
+        field_priors: dict[str, float] | None = None,
+        dpi: int = 200,
+    ) -> None:
+        self.schema = schema
+        self.backend = backend
+        self.certificate = certificate
+        self.model = confidence_model or ConfidenceModel()
+        self.hunter_model = hunter_model
+        self.mapper_model = mapper_model
+        self.few_shot = list(few_shot) if few_shot else None
+        self.use_mapper = use_mapper
+        self.fast_path = fast_path
+        self.field_priors = field_priors or {}
+        self.dpi = dpi
+
+    # --- public -------------------------------------------------------------------------
+
+    @property
+    def calibrated(self) -> bool:
+        return self.certificate is not None
+
+    @property
+    def threshold(self) -> float | None:
+        return self.certificate.threshold if self.certificate else None
+
+    def process(self, path: str | Path, *, doc_id: str | None = None) -> DocumentResult:
+        with Ingestor(dpi=self.dpi) as ing:
+            ingested = ing.ingest(path)
+            return self.process_ingested(ingested, doc_id=doc_id)
+
+    def process_ingested(
+        self, ingested: IngestResult, *, doc_id: str | None = None
+    ) -> DocumentResult:
+        hunter = extract(
+            ingested, self.schema, self.backend,
+            strategy=Strategy.HUNTER, model=self.hunter_model, few_shot=self.few_shot,
+        )
+
+        mapper: Extraction | None = None
+        took_fast_path = False
+        if self.use_mapper:
+            if self.fast_path and self._fast_path_clears(hunter, ingested):
+                took_fast_path = True
+            else:
+                mapper = extract(
+                    ingested, self.schema, self.backend,
+                    strategy=Strategy.MAPPER, model=self.mapper_model,
+                    few_shot=self.few_shot,
+                )
+
+        return self._decide(ingested, hunter, mapper, doc_id=doc_id, fast_path=took_fast_path)
+
+    # --- internals ----------------------------------------------------------------------
+
+    def _fast_path_clears(self, hunter: Extraction, ingested: IngestResult) -> bool:
+        """Skip the second reading only when the first is corroborated by hard evidence.
+
+        Every required field must be exactly anchored in a native text layer and every rule
+        must pass. If any of that is missing, the cross-check is precisely what we need, so
+        the saving is not taken. The fast path exists to save cost on easy documents, never
+        to save cost on the documents that are actually hard.
+        """
+        if hunter.failed or not ingested.native_text_available:
+            return False
+
+        report = validate(hunter.values, self.schema)
+        if report.n_failed:
+            return False
+
+        for spec in self.schema.fields:
+            if not spec.required:
+                continue
+            value = hunter.values.get(spec.name)
+            if isinstance(normalise(value), Absent):
+                return False  # a missing required field is exactly when to look twice
+            a = anchor_value(
+                value, ingested.pages, field_type=spec.type,
+                locale=self.schema.field_locale(spec.name),
+                date_order=self.schema.field_date_order(spec.name),
+                enum_values=spec.enum_values,
+            )
+            if a.match_kind not in {"exact", "normalised"} or a.occurrences > 1:
+                return False
+        return True
+
+    def _decide(
+        self,
+        ingested: IngestResult,
+        hunter: Extraction,
+        mapper: Extraction | None,
+        *,
+        doc_id: str | None,
+        fast_path: bool,
+    ) -> DocumentResult:
+        report = validate(hunter.values, self.schema)
+        anchors: dict[str, Anchor] = {}
+        results: list[FieldResult] = []
+
+        page_quality = Signals.page_quality_from(
+            has_text_layer=any(p.has_text for p in ingested.pages),
+            is_native_pdf=ingested.kind == "pdf" and ingested.native_text_available,
+            dpi=self.dpi if not ingested.native_text_available else None,
+        )
+
+        for spec in self.schema.fields:
+            value = hunter.values.get(spec.name)
+            anchors[spec.name] = anchor_value(
+                value, ingested.pages, field_type=spec.type,
+                locale=self.schema.field_locale(spec.name),
+                date_order=self.schema.field_date_order(spec.name),
+                enum_values=spec.enum_values,
+            )
+
+        coherence = spatial_coherence(list(anchors.values()))
+
+        for spec in self.schema.fields:
+            value = hunter.values.get(spec.name)
+            a = anchors[spec.name]
+
+            pattern = agreement_pattern(
+                value,
+                mapper.values.get(spec.name) if mapper else None,
+                mapper_ran=mapper is not None,
+                equal=(
+                    values_equal(
+                        value, mapper.values.get(spec.name), spec.type,
+                        locale=self.schema.field_locale(spec.name),
+                        date_order=self.schema.field_date_order(spec.name),
+                        enum_values=spec.enum_values,
+                    )
+                    if mapper
+                    else None
+                ),
+            )
+
+            signals = Signals(
+                anchor_quality=match_quality(a),
+                anchor_uniqueness=Signals.uniqueness_from_occurrences(a.occurrences),
+                agreement=AgreementPattern.SCORES.get(pattern, 0.5),
+                validation=report.field_signal(spec.name),
+                spatial_coherence=coherence,
+                page_quality=page_quality,
+                field_prior=self.field_priors.get(spec.name, 0.5),
+            )
+
+            confidence = self.model.score_capped(signals, accept_threshold=self.threshold)
+            decision, reasons = self._decide_field(
+                spec.name, value, confidence, a, pattern, hunter
+            )
+
+            results.append(
+                FieldResult(
+                    name=spec.name,
+                    value=value,
+                    decision=decision,
+                    confidence=confidence,
+                    signals=signals,
+                    anchor=a,
+                    agreement=pattern,
+                    validated=report.field_status(spec.name),
+                    required=spec.required,
+                    reasons=reasons,
+                )
+            )
+
+        warnings = list(ingested.warnings)
+        if not self.calibrated:
+            warnings.append(
+                "UNCALIBRATED: this schema has no calibration certificate, so no field can "
+                "be auto-accepted and no error-rate guarantee applies. Every value below is "
+                "a suggestion for human review."
+            )
+        if hunter.failed:
+            warnings.append(f"extraction failed: {hunter.error}")
+
+        return DocumentResult(
+            doc_id=doc_id or ingested.path.stem,
+            doc_hash=ingested.doc_hash,
+            schema_id=self.schema.id,
+            schema_version=self.schema.version_hash(),
+            fields=results,
+            calibrated=self.calibrated,
+            certificate_id=self.certificate.certificate_id if self.certificate else None,
+            threshold=self.threshold,
+            model=self.hunter_model,
+            backend=getattr(self.backend, "name", "unknown"),
+            normalisation_spec_hash=spec_hash(),
+            n_pages=ingested.n_pages,
+            cost_usd=hunter.cost_usd + (mapper.cost_usd if mapper else 0.0),
+            tokens=hunter.tokens + (mapper.tokens if mapper else 0),
+            duration_ms=hunter.duration_ms + (mapper.duration_ms if mapper else 0),
+            fast_path=fast_path,
+            warnings=warnings,
+        )
+
+    def _decide_field(
+        self,
+        name: str,
+        value: Any,
+        confidence: float,
+        anchor: Anchor,
+        pattern: str,
+        hunter: Extraction,
+    ) -> tuple[Decision, list[str]]:
+        reasons: list[str] = []
+
+        if hunter.failed:
+            return Decision.FAILED, ["extraction call failed"]
+
+        if not self.calibrated:
+            # The whole point. No certificate, no auto-accept, no exceptions.
+            return Decision.REVIEW, ["schema is UNCALIBRATED: no certified threshold exists"]
+
+        threshold = self.threshold
+        assert threshold is not None  # calibrated implies a certificate implies a threshold
+
+        if anchor.is_invention_signal and not isinstance(normalise(value), Absent):
+            # Hard override, ahead of the score: the value is not on a page we could read.
+            reasons.append(
+                "value could not be located anywhere in the document text (possible "
+                "hallucination)"
+            )
+            return Decision.REVIEW, reasons
+
+        if pattern == AgreementPattern.HUNTER_ONLY:
+            reasons.append(
+                "only the field-guided reading found this value; the document-guided reading "
+                "returned nothing (invention-on-absence pattern)"
+            )
+
+        if confidence >= threshold:
+            return Decision.AUTO_ACCEPT, reasons or ["score above certified threshold"]
+
+        reasons.append(f"score {confidence:.3f} below certified threshold {threshold:.3f}")
+        return Decision.REVIEW, reasons
+
+
+def field_outcomes_from(
+    result: DocumentResult, gold: dict[str, Any], schema: DocumentSchema
+) -> list[Any]:
+    """Score a `DocumentResult` against ground truth, for calibration and benchmarking.
+
+    Imported lazily by callers that need metrics; kept here because it is the one place that
+    knows how a `FieldResult` maps onto a `FieldOutcome`.
+    """
+    from ledger.metrics import FieldOutcome
+
+    outcomes = []
+    for f in result.fields:
+        spec = schema.field(f.name)
+        gold_value = gold.get(f.name)
+        outcomes.append(
+            FieldOutcome(
+                doc_id=result.doc_id,
+                field_name=f.name,
+                predicted=f.value,
+                gold=gold_value,
+                correct=values_equal(
+                    f.value, gold_value, spec.type,
+                    locale=schema.field_locale(f.name),
+                    date_order=schema.field_date_order(f.name),
+                    enum_values=spec.enum_values,
+                ),
+                confidence=f.confidence,
+                gold_present=normalise(gold_value) is not ABSENT,
+                predicted_present=normalise(f.value) is not ABSENT,
+                required=spec.required,
+                validated=f.validated,
+            )
+        )
+    return outcomes
