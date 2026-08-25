@@ -7,8 +7,12 @@ correctness**. Every other number in this repository is measured on documents we
 ourselves, which makes them a check on the pipeline and not evidence about the world.
 
 **Licence:** CORD is CC BY-SA 4.0 (Naver Clova AI). Images are never committed; this script
-materialises them locally from the HuggingFace parquet shards and writes a manifest of hashes.
-Attribution is carried in the manifest.
+materialises them locally and writes a manifest of hashes. Attribution is in the manifest.
+
+**Transport:** the HuggingFace *datasets-server* row API rather than the parquet shards. The
+shards are ~234 MB each and the connection here dropped repeatedly at ~8 MB; many small
+requests with per-image retry finish, one large one does not. The images are also served
+pre-decoded, so no parquet dependency is needed to build the corpus.
 
 ## On comparing to the published 49.0%
 
@@ -86,10 +90,46 @@ def gold_from_gt_parse(gt: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _get_json(url: str, *, timeout: int = 90, attempts: int = 5) -> dict[str, Any]:
+    import time
+    import urllib.request
+
+    last: Exception | None = None
+    for attempt in range(attempts):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "ledger-bench/0.1"})
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return json.loads(r.read().decode())
+        except Exception as exc:  # transient network failure; retry with backoff
+            last = exc
+            time.sleep(2 * (attempt + 1))
+    raise RuntimeError(f"failed to fetch {url[:90]}: {last}")
+
+
+def _get_bytes(url: str, *, timeout: int = 90, attempts: int = 4) -> bytes | None:
+    import time
+    import urllib.request
+
+    for attempt in range(attempts):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "ledger-bench/0.1"})
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return bytes(r.read())
+        except Exception:  # one unfetchable image must not abandon the corpus
+            time.sleep(2 * (attempt + 1))
+    return None
+
+
+ROWS_URL = (
+    "https://datasets-server.huggingface.co/rows"
+    "?dataset=naver-clova-ix%2Fcord-v2&config=default&split={split}"
+    "&offset={offset}&length={length}"
+)
+
+
 def build(
-    shards: list[Path], out_dir: Path, limit: int | None, min_menu_rows: int
+    splits: list[tuple[str, int]], out_dir: Path, min_menu_rows: int
 ) -> dict[str, Any]:
-    import pyarrow.parquet as pq
     from PIL import Image
 
     from ledger.corpus import Corpus, Document
@@ -101,62 +141,75 @@ def build(
     skipped = 0
     seen_hashes: set[str] = set()
 
-    for shard in shards:
-        if not shard.exists():
-            print(f"  ! missing shard {shard}", flush=True)
-            continue
-        table = pq.read_table(shard)
-        print(f"  {shard.name}: {table.num_rows} rows", flush=True)
-
-        for i in range(table.num_rows):
-            if limit is not None and len(documents) >= limit:
+    for split_name, wanted in splits:
+        fetched = 0
+        offset = 0
+        while fetched < wanted:
+            batch = min(100, wanted - fetched)
+            payload = _get_json(
+                ROWS_URL.format(split=split_name, offset=offset, length=batch)
+            )
+            rows_ = payload.get("rows", [])
+            if not rows_:
                 break
-            raw_gt = table.column("ground_truth")[i].as_py()
-            try:
-                gt = json.loads(raw_gt).get("gt_parse", {})
-            except (json.JSONDecodeError, AttributeError):
-                skipped += 1
-                continue
 
-            gold = gold_from_gt_parse(gt)
-            if len(gold["line_items"]) < min_menu_rows:
-                skipped += 1
-                continue
+            for entry in rows_:
+                row = entry["row"]
+                try:
+                    gt = json.loads(row["ground_truth"]).get("gt_parse", {})
+                except (json.JSONDecodeError, TypeError, KeyError):
+                    skipped += 1
+                    continue
 
-            image_cell = table.column("image")[i].as_py()
-            image_bytes = image_cell["bytes"] if isinstance(image_cell, dict) else image_cell
-            if not image_bytes:
-                skipped += 1
-                continue
+                gold = gold_from_gt_parse(gt)
+                if len(gold["line_items"]) < min_menu_rows:
+                    skipped += 1
+                    continue
 
-            digest = hashlib.sha256(image_bytes).hexdigest()
-            if digest in seen_hashes:
-                # Identical bytes would land in the same split but double-count in every
-                # metric, so drop the duplicate rather than let it inflate the denominator.
-                skipped += 1
-                continue
-            seen_hashes.add(digest)
+                src = (row.get("image") or {}).get("src")
+                if not src:
+                    skipped += 1
+                    continue
+                blob = _get_bytes(src)
+                if not blob:
+                    skipped += 1
+                    continue
 
-            doc_id = f"cord-{shard.stem}-{i:04d}"
-            path = images_dir / f"{doc_id}.jpg"
-            with Image.open(io.BytesIO(image_bytes)) as img:
-                img = img.convert("RGB")
-                # Receipts are tall and narrow; cap the long edge so a page stays well inside
-                # the vision request limits without destroying small print.
-                if max(img.size) > 1600:
-                    scale = 1600 / max(img.size)
-                    img = img.resize(
-                        (int(img.width * scale), int(img.height * scale)), Image.LANCZOS
-                    )
-                img.save(path, quality=88)
+                digest = hashlib.sha256(blob).hexdigest()
+                if digest in seen_hashes:
+                    # Identical bytes land in the same split but double-count in every
+                    # metric, so drop rather than inflate the denominator.
+                    skipped += 1
+                    continue
+                seen_hashes.add(digest)
 
-            documents.append(Document.from_path(
-                path, gold=gold, doc_id=doc_id,
-                meta={"source": "cord-v2", "shard": shard.stem,
-                      "n_menu_rows": len(gold["line_items"])},
-            ))
-        if limit is not None and len(documents) >= limit:
-            break
+                doc_id = f"cord-{split_name}-{entry['row_idx']:04d}"
+                path = images_dir / f"{doc_id}.jpg"
+                try:
+                    with Image.open(io.BytesIO(blob)) as img:
+                        img = img.convert("RGB")
+                        # Receipts are tall and narrow. Cap the long edge so a page stays
+                        # inside the vision request limits without destroying small print.
+                        if max(img.size) > 1600:
+                            scale = 1600 / max(img.size)
+                            img = img.resize(
+                                (int(img.width * scale), int(img.height * scale)),
+                                Image.LANCZOS,
+                            )
+                        img.save(path, quality=88)
+                except Exception:
+                    skipped += 1
+                    continue
+
+                documents.append(Document.from_path(
+                    path, gold=gold, doc_id=doc_id,
+                    meta={"source": "cord-v2", "hf_split": split_name,
+                          "n_menu_rows": len(gold["line_items"])},
+                ))
+
+            fetched += len(rows_)
+            offset += len(rows_)
+            print(f"  {split_name}: {len(documents)} kept, {skipped} skipped", flush=True)
 
     corpus = Corpus(name=out_dir.name, documents=documents, root=out_dir)
     corpus.write_manifest(out_dir / "manifest.json")
@@ -190,20 +243,20 @@ def build(
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--raw", type=Path, default=Path("data/raw/cord"))
     ap.add_argument("--out", type=Path, default=Path("data/corpora/cord"))
-    ap.add_argument("--limit", type=int, default=None)
+    ap.add_argument("--test", type=int, default=100)
+    ap.add_argument("--validation", type=int, default=100)
+    ap.add_argument("--train", type=int, default=200,
+                    help="extra documents so the calibration split clears its size gate")
     ap.add_argument("--min-menu-rows", type=int, default=1,
                     help="drop receipts with fewer menu rows than this")
     args = ap.parse_args()
 
-    shards = sorted(args.raw.glob("*.parquet"))
-    if not shards:
-        print(f"no parquet shards under {args.raw}", flush=True)
-        return 1
-
-    print(f"building CORD corpus from {len(shards)} shard(s)")
-    summary = build(shards, args.out, args.limit, args.min_menu_rows)
+    splits = [(name, n) for name, n in
+              (("test", args.test), ("validation", args.validation), ("train", args.train))
+              if n > 0]
+    print(f"building CORD corpus: {splits}")
+    summary = build(splits, args.out, args.min_menu_rows)
     print()
     print(json.dumps(summary, indent=2))
     return 0
