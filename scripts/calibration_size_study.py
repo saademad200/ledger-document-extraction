@@ -40,9 +40,15 @@ from ledger.schema import load_schema
 
 
 def score_corpus(
-    corpus: Corpus, schema_path: Path, model: str, split: str
+    corpus: Corpus, schema_path: Path, model: str, split: str, max_docs: int | None = None
 ) -> dict[str, list[FieldOutcome]]:
-    """Outcomes keyed by document. Cache-warm runs cost nothing."""
+    """Outcomes keyed by document.
+
+    Bounded by `max_docs` on purpose. A split that has never been scored is a COLD cache, and
+    scoring 200 documents to answer a methodological question is a poor use of quota -- the
+    study needs enough documents to subsample from, not the whole split. (I assumed this run
+    would be free; it was not, because the train split had never been scored.)
+    """
     schema = load_schema(schema_path)
     engine = LedgerEngine(
         schema, ClaudeCLIBackend(cache=TranscriptCache()),
@@ -51,6 +57,8 @@ def score_corpus(
 
     by_doc: dict[str, list[FieldOutcome]] = {}
     docs = corpus.split(split)  # type: ignore[arg-type]
+    if max_docs is not None:
+        docs = docs[:max_docs]
     with Ingestor() as ing:
         for i, doc in enumerate(docs, start=1):
             print(f"  scoring {i}/{len(docs)} {doc.doc_id}", flush=True)
@@ -130,12 +138,14 @@ def main() -> int:
     ap.add_argument("--allow-tier1", action="store_true", default=True)
     ap.add_argument("--sizes", type=int, nargs="*",
                     default=[10, 15, 20, 25, 30, 40, 50, 60, 80, 100])
+    ap.add_argument("--max-docs", type=int, default=80,
+                    help="cap on documents scored; the study subsamples from these")
     ap.add_argument("--out", type=Path, default=Path("reports/calibration_size_study.json"))
     args = ap.parse_args()
 
     corpus = Corpus.from_manifest(args.corpus)
     print(f"scoring {args.split} split of {corpus.name} (cache-warm runs are free)")
-    by_doc = score_corpus(corpus, args.schema, args.model, args.split)
+    by_doc = score_corpus(corpus, args.schema, args.model, args.split, args.max_docs)
     if not by_doc:
         print("no documents scored")
         return 1
