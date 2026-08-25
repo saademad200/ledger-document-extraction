@@ -269,6 +269,34 @@ exactly, so the comparison was against a stable reference rather than a re-rolle
 
 ---
 
+## D-19 · When a metric looks bad, check the metric before blaming the model
+**Date:** 2026-08-25
+
+K6 (validated-but-wrong) sat at 20% and was the weakest number on the board. The obvious
+reading was that the extractor produces plausible-but-wrong values that pass validation.
+
+Checking what "validated" actually meant found two different problems, neither of them the
+model's:
+
+1. **Validation was near-vacuous.** CORD's schema carried one rule (`total_is_positive`), so
+   almost every "validated" field was validated only by the intrinsic *type* check — i.e.
+   "parses as a number but is the wrong number". A metric over that population says nothing.
+   Fixed by giving the schema a real cross-field sum rule, which holds on 118 of 129 usable
+   receipts. **Strengthen the rules; do not narrow the metric.**
+
+2. **Our own scorer was wrong.** 47 of 691 gold money values were unparseable *by our spec*:
+   `R` was in the currency-symbol strip list for the Rand, so `Rp. 118.000` became
+   `p. 118.000`; and Indonesian receipts use `.` and `,` interchangeably for thousands, so
+   one of the two forms was always parsed a thousand-fold wrong. Every one of those was
+   charged to the model as an extraction error.
+
+**Rule:** before accepting a bad number, confirm the metric measures what its name says. Two
+of this project's worst-looking results — a 21.9% invention rate and a 20% validated-but-wrong
+rate — turned out to be, respectively, one real defect and one measurement artifact. Only
+running the diagnosis separated them.
+
+---
+
 ## Open
 
 - **CORD not yet run.** The headline claim waits on it; it is the corpus with a directly
