@@ -1,0 +1,68 @@
+{
+  "baseline": "rapidocr + rules",
+  "corpus": "hard-photos",
+  "split": "test",
+  "n_documents": 64,
+  "n_fields": 448,
+  "normalisation_spec_hash": "d2d21ff092dcc195",
+  "split_manifest_hash": "ac7945e836a5a719",
+  "field_exact_match": 0.49107142857142855,
+  "false_invention_rate": 0.358974358974359,
+  "n_absent_gold_fields": 39,
+  "per_field": {
+    "invoice_date": {
+      "precision": 0.6,
+      "recall": 0.46875,
+      "f1": 0.5263157894736842,
+      "support": 64.0,
+      "n_predicted": 50.0
+    },
+    "invoice_number": {
+      "precision": 0.9761904761904762,
+      "recall": 0.640625,
+      "f1": 0.7735849056603773,
+      "support": 64.0,
+      "n_predicted": 42.0
+    },
+    "purchase_order_number": {
+      "precision": 0.4358974358974359,
+      "recall": 0.68,
+      "f1": 0.53125,
+      "support": 25.0,
+      "n_predicted": 39.0
+    },
+    "subtotal": {
+      "precision": 0.43137254901960786,
+      "recall": 0.34375,
+      "f1": 0.3826086956521739,
+      "support": 64.0,
+      "n_predicted": 51.0
+    },
+    "supplier_name": {
+      "precision": 0.40625,
+      "recall": 0.40625,
+      "f1": 0.40625,
+      "support": 64.0,
+      "n_predicted": 64.0
+    },
+    "tax_amount": {
+      "precision": 0.14285714285714285,
+      "recall": 0.140625,
+      "f1": 0.14173228346456693,
+      "support": 64.0,
+      "n_predicted": 63.0
+    },
+    "total_amount": {
+      "precision": 0.8064516129032258,
+      "recall": 0.78125,
+      "f1": 0.7936507936507936,
+      "support": 64.0,
+      "n_predicted": 62.0
+    }
+  },
+  "n_ocr_failed": 0,
+  "wall_seconds": 359.92,
+  "cost_usd": 0.0,
+  "has_confidence_model": false,
+  "note": "This baseline emits every field with equal certainty. It cannot rank its own answers, so it cannot support selective acceptance at a bounded error rate at any coverage -- the comparison on accuracy alone understates the difference."
+}

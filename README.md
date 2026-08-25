@@ -1,5 +1,224 @@
 # Ledger
 
-Config-driven document extraction with **certified selective acceptance**.
+**Document extraction that tells you which answers to trust.**
 
-Full README lands in P5. See `docs/RESEARCH.md`, `docs/ARCHITECTURE.md`, `docs/ACCURACY_SPEC.md`.
+Turns invoices, receipts and forms into validated structured data — with per-field provenance,
+a certified error bound on everything it auto-accepts, and a review queue for everything else.
+
+```bash
+ledger extract invoice.pdf --schema configs/invoice.json --certificate cert.json
+```
+
+```
+  ✓ invoice_number         INV-2026-0871                     0.986  p1  exact
+  ✓ invoice_date           14/03/2026                        0.987  p1  exact
+  ✓ supplier_name          ACME SUPPLIES LTD                 0.986  p1  exact
+  ✓ total_amount           €17.041,61                        0.976  p1  exact
+  ? purchase_order_number  —                                 0.935  p1  null_corroborated
+      └ score 0.935 below certified threshold 0.951
+
+  straight-through: True   review queue: 1/7   cost: $0.0182   two-pass
+```
+
+---
+
+## The problem this solves
+
+The obvious version of this product — point a vision model at an invoice, get JSON — can be
+built in an afternoon. It will also be **wrong about half the time**, and it will not know it.
+A 2026 evaluation puts claude-sonnet-5 at **49.0% field-level exact match on CORD**
+([arXiv 2608.14639](https://arxiv.org/html/2608.14639)).
+
+Worse, a 95%-accurate extractor with no usable confidence signal saves you **nothing**: you
+still have to check every field, because you cannot tell which 5% are wrong.
+
+So Ledger is not built to be the most accurate extractor. It is built to answer the question
+a buyer actually has:
+
+> *Which of these extractions can I post without a human looking at them, and what is the real
+> error rate among those?*
+
+---
+
+## How it answers that
+
+```
+                      ┌──────────────────────────────────────────────┐
+  document ──────────▶│ INGEST   text layer, token boxes, or OCR     │
+                      └───────────────────┬──────────────────────────┘
+                      ┌───────────────────▼──────────────────────────┐
+                      │ EXTRACT  two structurally asymmetric reads   │
+                      │   HUNTER field-guided → invents on absence   │
+                      │   MAPPER doc-guided   → misses non-salient   │
+                      └───────────────────┬──────────────────────────┘
+        ┌─────────────────────────────────┼─────────────────────────────────┐
+        ▼                                 ▼                                 ▼
+  ANCHOR (deterministic)         RECONCILE (asymmetry)          VALIDATE (capped)
+  is this value actually         hunter vs mapper               type / format /
+  on the page? page + bbox       disagreement patterns          cross-field sums
+        └─────────────────────────────────┼─────────────────────────────────┘
+                      ┌──────────────────▼──────────────────┐
+                      │ SCORE → CALIBRATED THRESHOLD         │
+                      └──────┬───────────────────────┬───────┘
+                  AUTO-ACCEPT                     REVIEW QUEUE
+              (certified risk ≤ α)          (corrections → few-shot)
+```
+
+### 1. Provenance is computed, not asked for
+
+The API has a `citations` feature that would give page-level provenance for free. We probed
+it: it comes back **empty**, and it is mutually exclusive with structured outputs.
+
+So Ledger locates every value in the page's own text itself and records page, character span
+and bounding box. That is strictly better than the convenience would have been, because it
+cannot be hallucinated — and because it doubles as the **primary confidence signal**:
+
+| anchor result | meaning |
+|---|---|
+| `exact` / `normalised` | the value is on the page (`1,368.00` ≡ `1368.00`) |
+| `fuzzy` | probably on the page, read imperfectly — weak evidence, route to review |
+| **`absent`** | **the value is on no page we could read → invention** |
+| `null_corroborated` | nothing returned, and the field's label is not on the page either |
+| `null_contradicted` | nothing returned, but the label *is* printed → probable miss |
+| `no_text` | we could not check — not evidence either way |
+
+`absent` and `no_text` are kept strictly apart. "We looked and it is not there" is evidence of
+invention; "we could not look" is not, and conflating them would punish every scanned document
+for a limitation of our own pipeline.
+
+### 2. Two readings that fail differently
+
+Sampling one model five times gives you *correlated* draws — shared blind spots, so agreement
+measures prompt stability, not correctness
+([arXiv 2607.08065](https://arxiv.org/pdf/2607.08065)).
+
+Hunter is field-guided and **invents** when a field is absent. Mapper is document-guided and
+**misses** fields that are not salient. Their biases point in opposite directions, so
+`Hunter=value, Mapper=null` is the fingerprint of invention-on-absence — a pattern no amount of
+resampling one strategy can produce.
+
+Agreement is scored **asymmetrically**, because the evidence is: agreement is weak positive
+(models agree on hallucinations too), disagreement is strong negative (at least one is wrong).
+
+### 3. A certificate, or a refusal
+
+Ledger will not auto-accept anything without a `CalibrationCertificate` — a first-class
+artifact recording α, δ, the tier, the threshold, the measured design effect, the split
+hashes, and the evidence mix it was calibrated on.
+
+No certificate → `UNCALIBRATED` → **everything routes to review, and the output says so.**
+There is no configuration path to a guarantee that was not earned.
+
+Certification also **refuses rather than degrades** when any health gate fails, each gate
+corresponding to a documented way these guarantees silently break:
+
+| Gate | Why it exists |
+|---|---|
+| ≥ 200 distinct score values | a collapsed score distribution destroys threshold calibration *without raising an error* |
+| ≥ 30 calibration documents | below this the bound rests on too little data |
+| ≥ 50 accepted fields | same |
+| split by **document**, never by field | fields cluster; measured design effects of 1.84–2.45 halve the effective sample |
+| score fitted and threshold chosen on **disjoint halves** | otherwise the score's optimism transfers into the threshold |
+
+And Tier 3 (PAC) never silently falls back to Tier 1 (expected-risk). Shipping the weaker
+number under the stronger promise is the inflation move, so it is blocked in code.
+
+### 4. Free OCR, used for the job it is actually good at
+
+Free OCR cannot tell which string on a page is the invoice total. But it can confirm that a
+candidate value is *physically present*. On photographed pages — which have no text layer —
+that is the difference between having a hallucination defence and not having one.
+
+> the vision model decides **what** the value is · OCR corroborates **that** it is there
+
+No paid OCR service anywhere in the pipeline.
+
+---
+
+## Results
+
+> Reports live in `reports/`, each carrying its normalisation-spec hash and split-manifest
+> hash. **No number appears anywhere in this repository unless it came from a committed
+> report.** See `docs/ACCURACY_SPEC.md`, which was frozen *before* the first measurement.
+
+### What has been measured so far
+
+| Corpus | Documents | Field exact match | False invention | Certified | Cost/1k docs |
+|---|---|---|---|---|---|
+| `synthetic-invoices` (clean, native PDF) | 86 test | **100.0%** | 0.0% (n=51) | ❌ see below | $11.96 |
+| `hard-photos` (degraded photographs) | 64 test | *see `reports/`* | | | |
+
+**The clean synthetic result is not a product claim, and here is why we say so ourselves:**
+100% exact match means the corpus is **saturated** — the instrument cannot distinguish a good
+engine from a bad one, and its generator shares an author with the extractor's prompts. It
+demonstrates that the pipeline runs end to end. It demonstrates nothing about accuracy.
+
+That run also surfaced a genuinely counter-intuitive constraint: **a perfect extractor cannot
+be calibrated.** With zero errors there is nothing for the confidence model to learn from, the
+score distribution collapses onto a handful of values, and the tie-mass gate correctly refuses
+to issue a threshold. Certification needs mistakes to calibrate against.
+
+**Not yet measured:** CORD. That is the corpus with a directly comparable published baseline,
+and the headline claim waits for it.
+
+---
+
+## Install
+
+```bash
+make setup                 # uv venv + dev extras
+make check                 # lint, strict types, tests
+```
+
+Needs `poppler-utils` for page rendering. **No API key required** — the default backend runs
+on a Claude subscription through the Claude Code CLI. The `anthropic_sdk` backend (prompt
+caching, Batch API) is there for production deployment on a client's own key.
+
+```bash
+pip install 'ledger-extract[ocr]'   # OCR anchoring for scanned/photographed pages
+```
+
+## Use
+
+```bash
+ledger validate-schema configs/invoice.json
+ledger corpus-info data/corpora/synthetic-invoices/manifest.json
+ledger bench --corpus .../manifest.json --schema configs/invoice.json
+ledger extract invoice.pdf --schema configs/invoice.json --certificate cert.json
+```
+
+`ledger bench` exits non-zero when a pre-registered release-blocking kill criterion trips, so a
+regression fails the build rather than appearing in a log nobody reads.
+
+A new document type is a schema and a few labelled samples — see **`docs/SCHEMA_GUIDE.md`**,
+including an honest answer on how much labelled data is needed before anything can be certified.
+
+---
+
+## What this README deliberately does not claim
+
+- **No "99% accurate".** Accuracy depends on the document set; a number quoted before seeing
+  your documents is a guess wearing a percentage sign.
+- **No determinism.** The subscription backend exposes no temperature or seed. Reproducibility
+  comes from a content-addressed transcript cache, and provenance records
+  `sampling_control: none`. Claiming otherwise would be claiming control we do not have.
+- **No straight-through-processing percentage.** The incumbents market 90–95% with no
+  statistical guarantee behind it. A certified bound is a different and stronger claim.
+
+## Documentation
+
+| | |
+|---|---|
+| `docs/RESEARCH.md` | landscape, the reproducible capability probes, why this approach |
+| `docs/BRAINSTORM.md` | what "elite" means here, and the 12 ways this product dies |
+| `docs/ARCHITECTURE.md` | modules and the three decisions that carry the design |
+| `docs/ACCURACY_SPEC.md` | measurement spec + kill criteria, frozen before measuring |
+| `docs/DECISIONS.md` | every decision with its evidence and what it rules out |
+| `docs/SCHEMA_GUIDE.md` | authoring a schema for a new document type |
+| `docs/WBS.md` | phases with objective exit criteria |
+| `PRODUCT.md` | portfolio tile and Project-Catalog listing |
+
+## Licence
+
+MIT. Corpora carry their own licences — CORD is CC BY-SA 4.0, SROIE and DocILE are MIT, and
+FUNSD is **excluded** from the benchmark because it is non-commercial only.
