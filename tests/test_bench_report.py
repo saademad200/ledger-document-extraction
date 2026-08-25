@@ -182,3 +182,53 @@ class TestPersistence:
         assert data["metrics"]["field_exact_match"] >= 0
         assert data["normalisation_spec_hash"] == "spec"
         assert data["certified"] is True
+
+
+class TestRegressionGateCandidateSelection:
+    """The CI gate picked whatever JSON was newest and failed every build.
+
+    `reports/` holds OCR baselines, the calibration-size study, an extracted certificate and
+    reports for other corpora. Choosing the newest file grabbed one of those, then correctly
+    refused to compare it — so the gate was permanently red for a reason that had nothing to
+    do with a regression. A gate that is always red is one nobody reads.
+    """
+
+    def _write(self, directory: Path, name: str, payload: dict) -> Path:
+        import json as _json
+
+        path = directory / name
+        path.write_text(_json.dumps(payload))
+        return path
+
+    def test_only_bench_reports_for_the_same_corpus_are_considered(
+        self, tmp_path: Path
+    ) -> None:
+        import sys
+
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+        from check_regression import latest_report
+
+        baseline = self._write(tmp_path, "BASELINE.json",
+                               {"corpus": "hard-photos", "metrics": {}})
+        self._write(tmp_path, "a-hard.json", {"corpus": "hard-photos", "metrics": {}})
+        # Written last, and all of these must be ignored.
+        self._write(tmp_path, "b-other-corpus.json", {"corpus": "cord", "metrics": {}})
+        self._write(tmp_path, "c-ocr-baseline.json", {"baseline": "rapidocr + rules"})
+        self._write(tmp_path, "d-study.json", {"rows": []})
+
+        chosen = latest_report(tmp_path, baseline)
+        assert chosen is not None
+        assert chosen.name == "a-hard.json"
+
+    def test_no_comparable_candidate_returns_none_rather_than_a_wrong_one(
+        self, tmp_path: Path
+    ) -> None:
+        import sys
+
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+        from check_regression import latest_report
+
+        baseline = self._write(tmp_path, "BASELINE.json",
+                               {"corpus": "hard-photos", "metrics": {}})
+        self._write(tmp_path, "other.json", {"corpus": "cord", "metrics": {}})
+        assert latest_report(tmp_path, baseline) is None

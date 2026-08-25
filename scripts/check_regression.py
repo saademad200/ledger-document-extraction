@@ -49,10 +49,36 @@ def _dig(node: Any, path: str) -> Any:
 
 
 def latest_report(directory: Path, baseline_path: Path) -> Path | None:
-    candidates = [
-        p for p in directory.glob("*.json")
-        if p.resolve() != baseline_path.resolve() and p.name != "BASELINE.json"
-    ]
+    """Newest Ledger bench report for the SAME corpus as the baseline.
+
+    Deliberately narrow. `reports/` also holds OCR baselines, the calibration-size study,
+    the extracted certificate and reports for other corpora -- and a plain "newest .json"
+    picked whichever of those was written last, then correctly refused to compare it. The
+    gate failed every build for a reason that had nothing to do with a regression, which is
+    the worst kind of gate: one that is always red is one nobody reads.
+    """
+    try:
+        baseline = json.loads(baseline_path.read_text())
+    except (OSError, json.JSONDecodeError):
+        return None
+    corpus = baseline.get("corpus")
+
+    candidates = []
+    for path in directory.glob("*.json"):
+        if path.resolve() == baseline_path.resolve() or path.name == "BASELINE.json":
+            continue
+        try:
+            payload = json.loads(path.read_text())
+        except (OSError, json.JSONDecodeError):
+            continue
+        # A bench report, for the same corpus. Anything else is not comparable by
+        # construction and must not be silently promoted into the comparison.
+        if not isinstance(payload, dict) or "metrics" not in payload:
+            continue
+        if corpus is not None and payload.get("corpus") != corpus:
+            continue
+        candidates.append(path)
+
     if not candidates:
         return None
     return max(candidates, key=lambda p: p.stat().st_mtime)
