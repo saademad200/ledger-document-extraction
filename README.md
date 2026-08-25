@@ -236,44 +236,47 @@ Every kill is now a regression test written from the auditor's own reproduction 
 each fix was verified by re-running *their* scripts, not only mine. Details in
 `docs/DECISIONS.md` and `CHANGELOG.md`.
 
-#### CORD: the release blocker fired
+#### CORD: a release blocker fired, and was fixed
 
-The first genuinely third-party corpus — CORD-v2, 40 held-out receipts, 362 fields —
-**tripped a pre-registered release blocker**, and it is reported here rather than quietly
-re-scoped:
+The first genuinely third-party corpus — CORD-v2, 40 held-out receipts — **tripped a
+pre-registered release blocker (K4)** at a 21.9% false-invention rate. It is reported here
+with the fix, rather than quietly re-scoped.
 
-| Metric | Value |
-|---|---|
-| Field exact match (all) | 83.8% |
-| &nbsp;&nbsp;↳ scalar fields | **90.0%** |
-| &nbsp;&nbsp;↳ line-item cells | 80.4% |
-| **False-invention rate** | **21.9%** (61 of 279) 🔴 **K4 TRIPPED** |
-| &nbsp;&nbsp;↳ scalar fields | **0.0%** (0 of 98) |
-| &nbsp;&nbsp;↳ line-item cells | 33.7% (61 of 181) |
-| Validated-but-wrong | 17.8% 🔴 K6 tripped |
-| Cost / 1,000 documents | $44.09 |
+| Metric | Before | **After** |
+|---|---|---|
+| Field exact match (all) | 83.8% | **89.9%** |
+| &nbsp;&nbsp;↳ scalar fields | 90.0% | 89.2% |
+| &nbsp;&nbsp;↳ line-item cells | 80.4% | **90.5%** |
+| **False-invention rate** | 21.9% 🔴 | **2.3%** 🟢 |
+| &nbsp;&nbsp;↳ scalar fields | 0.0% | 0.0% |
+| &nbsp;&nbsp;↳ line-item cells | 33.7% | 5.5% |
+| **Invented cells (absolute)** | **61** | **4** |
+| Validated-but-wrong | 17.8% 🔴 | 20.0% 🔴 |
+| Cost / 1,000 documents | $44.09 | $51.35 |
 
-**All 61 inventions are line-item cells. Scalar over-prediction is exactly zero** — the model
-produces more table rows than the receipt has, mostly by listing modifier lines that CORD's
-ground truth folds into the parent item.
+**Diagnosis.** All 61 inventions were line-item cells; scalar over-prediction was exactly
+zero. The model emitted more table rows than the receipt had, by treating modifier lines
+(add-ons, toppings, per-item discounts) as products in their own right.
 
-Three things follow, and the first is the uncomfortable one:
+**Fix.** A **schema description change — no engine code.** That is the product's premise
+working: a new document convention is a config change. Measured on a fixed 50-document slice
+of the *train* split before touching test: **12.0% → 0.0% of documents over-generating, 10
+surplus rows → 0**, with under-generation staying at zero so it did not over-correct into
+dropping real rows.
 
-1. **The 0.0% invention rate on our own corpora was an artifact of corpus design, not a
-   property of the engine.** Those corpora had a single optional scalar field and no tables.
-   CORD has 279 absent cells across six fields plus line items. A corpus that cannot exercise
-   a failure mode will report that failure mode as absent — which is precisely what happened,
-   and precisely what the earlier warning about saturated instruments was about.
-2. **K4 stands as written.** The per-class split above is *reporting*, not a redefinition. A
-   kill criterion narrowed the moment it trips is not a criterion, and the aggregate remains
-   the blocker.
-3. **Line-item extraction is therefore BETA and outside any certified claim.** The certified
-   guarantee covers scalar fields, where invention is 0 of 98. Tables are shipped, measured,
-   and explicitly excluded until the row over-generation is fixed.
+**Read the counts, not the rates.** The invention *rate*'s denominator is itself inflated by
+over-generation — each invented row contributes cells whose gold is absent — so the
+denominator fell from 181 to 73 as a direct consequence of the fix. The invariant statement
+is **61 invented cells → 4**.
 
-CORD also reports `UNCERTIFIED`: the datasets-server will not serve the CORD train split
-(HTTP 500 at every offset), so the corpus is 200 documents and the calibration split falls
-below the size gate. The gate was not lowered to manufacture a certificate.
+**Still honest about what did not improve:**
+- **K6 got worse** (17.8% → 20.0%): a fifth of fields passing every validation rule are still
+  wrong. That is the documented blind spot — arithmetic passes happily on values read from
+  the wrong column — and it narrows the claim rather than blocking release.
+- Scalar exact match moved −0.8pp, within noise on 40 documents.
+- CORD still reports **UNCERTIFIED**, for one honest reason: 17 calibration documents against
+  a measured requirement of ~40. HuggingFace does not serve the CORD train split. Nothing to
+  fix in the engine; it needs more documents.
 
 **Not measured:** handwriting. The hard corpus is degraded *printed* text — rotation, blur,
 low dpi, JPEG artefacts — not handwritten pages, so no handwriting claim is made here.

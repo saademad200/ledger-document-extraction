@@ -1,6 +1,6 @@
 # Accuracy report — cord (test)
 
-`cord-test-d42fcc7a` · 2026-08-25T16:27:18.817670+00:00
+`cord-test-c0d4c0d8` · 2026-08-25T17:38:48.746936+00:00
 
 ## Headline
 
@@ -16,15 +16,15 @@ Refused because:
 
 | Metric | Value |
 |---|---|
-| Field exact match (all fields) | 83.8% |
-| Field exact match (scalar) | 90.0% |
-| Field exact match (line items) | 80.4% |
-| **False-invention rate** (on absent fields) | 21.9% (n=279) |
-| &nbsp;&nbsp;↳ line_item | 33.7% (61 of 181) |
+| Field exact match (all fields) | 89.9% |
+| Field exact match (scalar) | 89.2% |
+| Field exact match (line items) | 90.5% |
+| **False-invention rate** (on absent fields) | 2.3% (n=171) |
+| &nbsp;&nbsp;↳ line_item | 5.5% (4 of 73) |
 | &nbsp;&nbsp;↳ scalar | 0.0% (0 of 98) |
-| Validated-but-wrong rate | 17.8% (n=129) |
-| Expected calibration error | 0.1070 |
-| Fields scored | 684 |
+| Validated-but-wrong rate | 20.0% (n=130) |
+| Expected calibration error | 0.1252 |
+| Fields scored | 576 |
 | Documents | 40 |
 
 > Scalar fields and line-item cells are reported **separately** and never averaged. A receipt with 6 scalar fields and 30 table cells is 83% line items by count, so one number over both would describe the table and be read as describing the header.
@@ -34,46 +34,44 @@ Refused because:
 | Field | Precision | Recall | F1 | Support |
 |---|---|---|---|---|
 | `cash_price` | 91.3% | 91.3% | 91.3% | 23 |
-| `change_price` | 87.0% | 87.0% | 87.0% | 23 |
-| `line_items[].line_total` | 76.9% | 84.3% | 80.5% | 83 |
-| `line_items[].name` | 66.7% | 89.2% | 76.3% | 83 |
-| `line_items[].quantity` | 73.8% | 96.2% | 83.5% | 79 |
-| `line_items[].unit_price` | 89.5% | 94.4% | 91.9% | 18 |
+| `change_price` | 91.3% | 91.3% | 91.3% | 23 |
+| `line_items[].line_total` | 81.9% | 81.9% | 81.9% | 83 |
+| `line_items[].name` | 90.4% | 90.4% | 90.4% | 83 |
+| `line_items[].quantity` | 95.0% | 96.2% | 95.6% | 79 |
+| `line_items[].unit_price` | 84.2% | 88.9% | 86.5% | 18 |
 | `service_price` | 75.0% | 75.0% | 75.0% | 4 |
-| `subtotal_price` | 76.7% | 74.2% | 75.4% | 31 |
-| `tax_price` | 71.4% | 71.4% | 71.4% | 21 |
-| `total_price` | 90.0% | 90.0% | 90.0% | 40 |
+| `subtotal_price` | 74.2% | 74.2% | 74.2% | 31 |
+| `tax_price` | 66.7% | 66.7% | 66.7% | 21 |
+| `total_price` | 85.0% | 85.0% | 85.0% | 40 |
 
 ## Cost and throughput
 
 | Metric | Value |
 |---|---|
-| Cost / 1,000 documents | $44.09 |
-| Total cost this run | $1.7634 |
-| Tokens (all four usage fields) | 490,637 |
-| Wall time | 2.2s |
+| Cost / 1,000 documents | $51.35 |
+| Total cost this run | $2.0542 |
+| Tokens (all four usage fields) | 564,231 |
+| Wall time | 1147.1s |
 | Cache hits | 0 |
 
 ## Pre-registered kill criteria
 
 | # | Criterion | Observed | Status |
 |---|---|---|---|
-| K1 | field exact match on clean native-text documents < 70% | 0.8377 | 🟢 clear |
+| K1 | field exact match on clean native-text documents < 70% | 0.8993 | 🟢 clear |
 | K2 | certified coverage at alpha=0.05 < 0.30 | not evaluated (uncertified run) | ⚪ not evaluated |
 | K3 | observed selective risk on test exceeds alpha | not evaluated (uncertified run) | ⚪ not evaluated |
-| K4 | false-invention rate on absent fields > 5% | 0.2186 | 🔴 TRIPPED |
+| K4 | false-invention rate on absent fields > 5% | 0.0234 | 🟢 clear |
 | K5 | fails to beat free OCR + rules on the hard-case corpus | external — see scripts/head_to_head.py | ⚪ not evaluated |
-| K6 | validated-but-wrong rate > 10% | 0.1783 | 🔴 TRIPPED |
+| K6 | validated-but-wrong rate > 10% | 0.2000 | 🔴 TRIPPED |
 | K7 | cost/1000 docs exceeds a paid per-page OCR baseline | external — see reported as cost_per_1000_docs; compare against the vendor's rate card | ⚪ not evaluated |
-
-> 🔴 **Release blocked** by K4. These were registered before the first measurement.
 
 ## Provenance
 
 | Property | Value |
 |---|---|
 | Corpus | `cord` (test split) |
-| Schema | `cord_receipt.v1` @ `e1736030291e0ddb` |
+| Schema | `cord_receipt.v2` @ `aa26eb8a5dc0f9a5` |
 | Model | `claude-sonnet-5` |
 | Backend | `claude_cli` |
 | Normalisation spec hash | `c4affa3d33e9e26f` |

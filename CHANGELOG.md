@@ -71,6 +71,28 @@ one, because with the plus-one the highest threshold accepts one field at (1+0)/
 
 Claims that survived: no test-set leakage path exists; `metrics.py` is genuinely hand-verified.
 
+### Fixed — the CORD release blocker
+
+K4 (false-invention rate > 5%) tripped on the first third-party corpus at **21.9%**. It is
+now **2.3%**, and the fix was a schema description, not engine code.
+
+  invented cells        61 -> 4
+  line-item exact match  80.4% -> 90.5%
+  overall exact match    83.8% -> 89.9%
+  train over-generation  12.0% -> 0.0% of documents (50-document slice, 10 surplus rows -> 0)
+
+The model was treating modifier lines — add-ons, toppings, per-item discounts — as products
+in their own right. Telling it, in the table's description, that a line modifying the product
+above it is not a row of its own eliminated the behaviour without inducing under-generation.
+
+Note on reading the numbers: the invention *rate*'s denominator is partly produced by the
+model's own over-generation (each invented row contributes cells whose gold is absent), so it
+fell from 181 to 73 as a consequence of the fix. The invariant comparison is the count.
+
+K6 moved the wrong way (17.8% -> 20.0%) and remains tripped. It narrows the claim rather than
+blocking release, and it is the documented validation blind spot: arithmetic passes happily on
+values read from the wrong column.
+
 ### Known limitations (stated, not hidden)
 - **No CORD number yet.** The headline claim waits on it. The synthetic corpus is saturated
   (100.0% field exact match) and cannot support a product claim.

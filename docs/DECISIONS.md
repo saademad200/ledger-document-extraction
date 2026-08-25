@@ -248,6 +248,27 @@ to manufacture a certificate — CORD's value here is the accuracy comparison, w
 
 ---
 
+## D-18 · A prompt change is only a fix if it is measured with enough power
+**Date:** 2026-08-25
+
+The first attempt at the row-over-generation fix was judged on six documents containing
+exactly **one** over-generating case. It looked like it did nothing, and I nearly recorded it
+as a failed approach.
+
+Re-run on a fixed, unenriched 50-document slice of the train split, the same class of change
+took over-generation from **12.0% to 0.0% of documents** and surplus rows from **10 to 0**.
+
+Two rules out of this:
+- A prompt/schema change gets a sample with enough failing cases to detect an effect. Six
+  documents with one failure has no power in either direction; concluding from it is guessing.
+- Tune on **train**, measure **test once**. The diagnosis came from test results, so tuning
+  against test would have contaminated the number the product reports.
+
+The baseline was re-run from the transcript cache and reproduced 6/50 and 10 surplus rows
+exactly, so the comparison was against a stable reference rather than a re-rolled one.
+
+---
+
 ## Open
 
 - **CORD not yet run.** The headline claim waits on it; it is the corpus with a directly
