@@ -174,8 +174,18 @@ def design_effect(outcomes: Sequence[FieldOutcome]) -> float:
     total_errors = sum(not o.correct for o in outcomes)
     p = total_errors / n
     if p in (0.0, 1.0):
-        # No variance to compare against; clustering is unmeasurable, so do not pretend.
-        return 1.0
+        # UNMEASURABLE -- and this is the dangerous branch, not a harmless one.
+        #
+        # A certificate is only reachable when the calibration set shows few or no errors, so
+        # zero errors is *precisely* the case that governs every run this correction is meant
+        # to protect. Returning 1.0 here switched the cluster correction off exactly when it
+        # mattered, and an adversarial Monte Carlo measured the resulting PAC bound violated
+        # on 14.7% of runs against a claimed delta of 0.05.
+        #
+        # With no variance to estimate from, fall back to the CONSERVATIVE bound instead of
+        # the optimistic one: under perfect within-document correlation the design effect
+        # equals the mean cluster size, so that is the worst case the data cannot rule out.
+        return max(1.0, min(n / k, 20.0))
 
     # Ratio-estimator variance under cluster sampling.
     numerator = 0.0

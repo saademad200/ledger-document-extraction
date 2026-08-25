@@ -201,22 +201,19 @@ class ConfidenceModel:
         return _sigmoid(z)
 
     def score_capped(self, signals: Signals, *, accept_threshold: float | None = None) -> float:
-        """Score, with the validation-alone guard applied.
+        """Deprecated alias for `score`. The threshold-dependent cap has been removed.
 
-        If validation is the only positive evidence -- the anchor could not find the value and
-        the two readings did not agree -- the score is held below the accept threshold no
-        matter how many rules passed. Arithmetic that checks out on values read from the wrong
-        column must not be able to auto-accept a field by itself.
+        It made the score a function of the very threshold being calibrated: the calibration
+        splits ran without a certificate (so uncapped) while deployment ran with one (so
+        capped), which meant the hypothesis family was indexed over different scores than the
+        deployed accept set. The published coverage described an accept set that never existed.
+
+        The guards it was trying to express are now **decision-stage overrides** in
+        `ledger.engine`, which can only ever shrink the accepted set relative to the
+        calibrated threshold -- so risk can only move down, never up.
         """
-        raw = self.score(signals)
-        if accept_threshold is None:
-            return raw
-
-        weak_anchor = signals.anchor_quality < 0.4
-        weak_agreement = signals.agreement < 0.5
-        if weak_anchor and weak_agreement:
-            return min(raw, accept_threshold * 0.98)
-        return raw
+        del accept_threshold  # retained for call-site compatibility; deliberately unused
+        return self.score(signals)
 
     # --- fitting ------------------------------------------------------------------------
 

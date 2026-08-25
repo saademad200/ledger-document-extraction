@@ -232,11 +232,21 @@ class TestAbsenceIsCheckedNotAssumed:
         assert anchor_value(None, [page], labels=["Purchase Order"]).match_kind == \
             "null_corroborated"
 
-    def test_unconfigured_labels_cannot_check_so_do_not_penalise(self) -> None:
-        """Being unable to check must not be scored as a failure -- same rule as `no_text`."""
+    def test_unconfigured_labels_yield_an_UNVERIFIED_null_not_a_corroborated_one(self) -> None:
+        """With no aliases the absence could not actually be checked, and must not score as
+        though it had been.
+
+        Treating this as `null_corroborated` (0.88) meant a schema with no aliases
+        confidently auto-accepted every missed field -- a miss is invisible to the invention
+        metric and it *inflates* document straight-through, so it is a silent failure twice
+        over.
+        """
         a = anchor_value(None, [make_page()], labels=[])
-        assert a.match_kind == "null_corroborated"
-        assert a.meta.get("reason") == "no_labels_configured"
+        assert a.match_kind == "null_unverified"
+        assert a.is_unverifiable
+        assert match_quality(a) < match_quality(
+            anchor_value(None, [make_page()], labels=["Purchase Order"])
+        )
 
     def test_corroborated_null_ranks_far_above_an_invention(self) -> None:
         good = anchor_value(None, [make_page()], labels=["Purchase Order"])

@@ -276,8 +276,14 @@ class LedgerEngine:
                 date_order=self.schema.field_date_order(spec.name),
                 enum_values=spec.enum_values,
                 labels=_field_labels(spec),
+                competing_labels=_competing_labels(self.schema, spec.name),
             )
             if a.match_kind not in {"exact", "normalised"} or a.occurrences > 1:
+                return False
+            if a.label_conflict is not None:
+                # The wrong-field read is exactly the shape that otherwise clears the fast
+                # path -- exact, unique, rules passing. Skipping the cross-check here would
+                # be dropping the last defence *because of* the error.
                 return False
         return True
 
@@ -310,6 +316,7 @@ class LedgerEngine:
                 date_order=self.schema.field_date_order(spec.name),
                 enum_values=spec.enum_values,
                 labels=_field_labels(spec),
+                competing_labels=_competing_labels(self.schema, spec.name),
             )
 
         coherence = spatial_coherence(list(anchors.values()))
@@ -344,7 +351,7 @@ class LedgerEngine:
                 field_prior=self.field_priors.get(spec.name, 0.5),
             )
 
-            confidence = self.model.score_capped(signals, accept_threshold=self.threshold)
+            confidence = self.model.score(signals)
             decision, reasons = self._decide_field(
                 spec.name, value, confidence, a, pattern, hunter, covered=covered
             )
@@ -433,6 +440,30 @@ class LedgerEngine:
             )
             return Decision.REVIEW, reasons
 
+        if anchor.is_wrong_field_signal:
+            reasons.append(
+                f"value is on the page but sits under {anchor.label_conflict!r}, not this "
+                f"field's own label (probable wrong-field read)"
+            )
+            return Decision.REVIEW, reasons
+
+        if anchor.is_unverifiable and not isinstance(normalise(value), Absent):
+            # We could not check this value against the page at all. A guarantee cannot rest
+            # on evidence that does not exist, so an unverifiable value is never auto-accepted
+            # however high its score.
+            reasons.append(
+                "value could not be checked against any page text (no text layer and no OCR); "
+                "nothing verifiable supports it"
+            )
+            return Decision.REVIEW, reasons
+
+        if signals_weak_enough_to_block(anchor):
+            reasons.append(
+                "the only positive evidence is validation, which passes just as happily on "
+                "values read from the wrong column"
+            )
+            return Decision.REVIEW, reasons
+
         if anchor.is_miss_signal:
             # The mirror-image override: nothing was returned, but the field's own label is
             # printed on the page. Silently accepting the null would drop a value the
@@ -468,6 +499,29 @@ def _mean_ocr_confidence(ingested: IngestResult) -> float | None:
         p.meta["ocr_confidence"] for p in ingested.pages if "ocr_confidence" in p.meta
     ]
     return sum(scores) / len(scores) if scores else None
+
+
+def signals_weak_enough_to_block(anchor: Anchor) -> bool:
+    """Block acceptance when nothing but the rules is holding the field up.
+
+    Previously this was an AND across a weak anchor *and* weak agreement, which any agreeing
+    pair of readings disabled -- including on an unverifiable anchor, precisely the case the
+    guard named. Two readings agreeing is documented as weak evidence, so it must not be able
+    to switch off the check. The anchor alone decides.
+    """
+    return match_quality(anchor) < 0.4 and anchor.match_kind not in {
+        "null_corroborated", "null_contradicted",
+    }
+
+
+def _competing_labels(schema: DocumentSchema, exclude: str) -> list[str]:
+    """Every OTHER field's labels, so the anchor can tell whose value it just found."""
+    out: list[str] = []
+    for other in schema.fields:
+        if other.name == exclude:
+            continue
+        out.extend(_field_labels(other))
+    return out
 
 
 def _field_labels(spec: Any) -> list[str]:

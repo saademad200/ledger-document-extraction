@@ -179,8 +179,16 @@ def threshold_for_risk(
     sample -- the naive rate systematically overshoots (documented: achieved risk 0.105 at
     nominal 0.10, violating in half of splits).
 
-    Scans candidate thresholds *descending* -- accepting more fields as it goes -- and returns
-    the most permissive threshold that still satisfies the bound.
+    Scans candidate thresholds *descending* and returns the most permissive one that
+    satisfies the bound -- the minimum over the satisfying set, which is the standard
+    definition ``tau = min{t : (1 + #err>=t) / (1 + #acc>=t) <= alpha}``.
+
+    An audit questioned whether the satisfying set must instead be *contiguous* -- i.e.
+    whether the bound should be required to hold at every t' >= tau. It must not, and the
+    reason is structural: with the plus-one, the highest thresholds accept only a handful of
+    fields, where ``(1+0)/(1+1) = 0.5`` violates any sensible alpha. Requiring contiguity
+    would therefore return None on every input, including perfect ones. The add-one
+    estimator's conservatism at small n is a feature of the bound, not a violation of it.
     """
     if not outcomes:
         return None
@@ -196,10 +204,6 @@ def threshold_for_risk(
         )
         if rate <= alpha:
             best = t
-        else:
-            # Risk is not perfectly monotone in the threshold, so we cannot stop at the
-            # first violation -- keep scanning and let the most permissive success win.
-            continue
     return best
 
 

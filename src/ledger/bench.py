@@ -80,6 +80,27 @@ KILL_CRITERIA: dict[str, dict[str, Any]] = {
         "op": ">",
         "bound": 0.10,
     },
+    # K5 and K7 compare against EXTERNAL baselines, so a single benchmark run cannot evaluate
+    # them. They are declared here anyway, and reported as "not evaluated by this run", so a
+    # pre-registered criterion cannot quietly disappear from the table -- which is precisely
+    # the failure the pre-registration exists to prevent. K5 is settled by
+    # `scripts/head_to_head.py`, K7 by the published cost/1000 figure.
+    "K5": {
+        "criterion": "fails to beat free OCR + rules on the hard-case corpus",
+        "release_blocker": False,
+        "metric": "__external__head_to_head",
+        "op": ">",
+        "bound": None,
+        "external": "scripts/head_to_head.py",
+    },
+    "K7": {
+        "criterion": "cost/1000 docs exceeds a paid per-page OCR baseline",
+        "release_blocker": False,
+        "metric": "__external__cost_baseline",
+        "op": ">",
+        "bound": None,
+        "external": "reported as cost_per_1000_docs; compare against the vendor's rate card",
+    },
 }
 
 
@@ -98,6 +119,15 @@ def evaluate_kill_criteria(
     """Mechanically evaluate the pre-registered table against a metric block."""
     out: dict[str, dict[str, Any]] = {}
     for key, spec in KILL_CRITERIA.items():
+        if spec.get("external"):
+            out[key] = {
+                "criterion": spec["criterion"],
+                "release_blocker": spec["release_blocker"],
+                "observed": None,
+                "observed_str": f"external — see {spec['external']}",
+                "tripped": False,
+            }
+            continue
         bound = spec["bound"] if spec["bound"] is not None else alpha
         observed = _dig(metrics, spec["metric"])
 

@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from difflib import SequenceMatcher
 from typing import TYPE_CHECKING, Any, Literal
@@ -41,6 +41,7 @@ MatchKind = Literal[
     "absent",              # a VALUE was returned that appears nowhere -> invention
     "null_corroborated",   # nothing returned, and the field's label is not on the page either
     "null_contradicted",   # nothing returned, but the field's label IS on the page -> a miss
+    "null_unverified",     # nothing returned and we had no labels to check it against
     "no_text",             # we could not look
 ]
 
@@ -58,6 +59,10 @@ _STRENGTH: dict[MatchKind, float] = {
     # document straight-through on any schema with optional fields.
     "null_corroborated": 0.88,
     "fuzzy": 0.55,
+    # No aliases configured, so the absence could not actually be checked. This must NOT
+    # score like a corroborated null: doing so meant a schema with no aliases confidently
+    # accepted every missed field.
+    "null_unverified": 0.40,
     "no_text": 0.35,        # we could not check: neither evidence for nor against
     "null_contradicted": 0.15,  # the label is right there and nothing was returned
     "absent": 0.0,          # a value was returned that is on no page we could read
@@ -76,6 +81,14 @@ class Anchor:
     similarity: float = 0.0
     occurrences: int = 0
     context: str = ""
+    # Set when the located value sits closer to a DIFFERENT field's label than to its own.
+    # Presence on the page is not provenance: a subtotal read as the total, or a due date
+    # read as the invoice date, is present, unique, exactly matched -- and wrong.
+    label_conflict: str | None = None
+    # The value appears several times and none of them sits under this field's own label.
+    # Weaker than a label conflict -- it is an absence of positive placement evidence rather
+    # than evidence of misplacement -- so it damps the score instead of overriding it.
+    ambiguous_placement: bool = False
     meta: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -92,6 +105,16 @@ class Anchor:
         """Nothing was returned, but the field's own label is printed on the page."""
         return self.match_kind == "null_contradicted"
 
+    @property
+    def is_unverifiable(self) -> bool:
+        """We had no way to check this value against the page at all."""
+        return self.match_kind in {"no_text", "null_unverified"}
+
+    @property
+    def is_wrong_field_signal(self) -> bool:
+        """Located, but under someone else's label."""
+        return self.label_conflict is not None
+
     def as_dict(self) -> dict[str, Any]:
         return {
             "match_kind": self.match_kind,
@@ -102,6 +125,8 @@ class Anchor:
             "similarity": round(self.similarity, 4),
             "occurrences": self.occurrences,
             "context": self.context,
+            "label_conflict": self.label_conflict,
+            "ambiguous_placement": self.ambiguous_placement,
         }
 
 
@@ -115,10 +140,20 @@ def match_quality(anchor: Anchor) -> float:
     Ambiguity damping: a value found in twelve places on the page (`0.00`, a repeated date)
     is much weaker evidence than one found once, because "it appears somewhere" stops
     discriminating.
+
+    Label conflict overrides everything: a value sitting under a different field's label is
+    not evidence for this field at all, however exactly it matched.
     """
     base = _STRENGTH[anchor.match_kind]
     if not anchor.found:
         return base
+
+    if anchor.label_conflict is not None:
+        # Located, but under another field's label. Presence proves the string is on the
+        # page; it says nothing about whether it is THIS field's value, and the adjacent
+        # competing label is positive evidence that it is not. This is the wrong-field read
+        # -- exact, unique, and wrong -- so it must score below anything acceptable.
+        return 0.12
 
     if anchor.match_kind == "fuzzy":
         # Similarity is >= FUZZY_THRESHOLD by construction, so blending it in would push a
@@ -134,6 +169,10 @@ def match_quality(anchor: Anchor) -> float:
         # Halve the *shortfall from certainty* growth: 1 occurrence keeps full strength,
         # many occurrences decay smoothly towards ~0.6 of it rather than falling off a cliff.
         blended *= 1.0 / (1.0 + 0.12 * (anchor.occurrences - 1))
+    if anchor.ambiguous_placement:
+        # Repeated, and never once under this field's own label. Presence has stopped being
+        # evidence: it is as consistent with a line-item amount as with the total.
+        blended *= 0.45
     return max(0.0, min(1.0, blended))
 
 
@@ -186,6 +225,7 @@ def anchor_value(
     enum_values: list[str] | None = None,
     preferred_page: int | None = None,
     labels: Sequence[str] | None = None,
+    competing_labels: Sequence[str] | None = None,
 ) -> Anchor:
     """Locate `value` in the page evidence.
 
@@ -227,11 +267,122 @@ def anchor_value(
                 date_order=date_order,
                 enum_values=enum_values,
             )
-            if hit is not None:
-                return hit
+            if hit is None:
+                continue
+            # Presence established. Now ask the harder question: is it under the RIGHT label?
+            if labels or competing_labels:
+                conflict, ambiguous = _detect_label_conflict_by_line(
+                    page.text, raw, labels or [], competing_labels or []
+                )
+                if conflict is not None:
+                    return replace(hit, label_conflict=conflict)
+                if ambiguous:
+                    return replace(hit, ambiguous_placement=True)
+            return hit
 
     return Anchor(match_kind="absent", occurrences=0,
                   meta={"pages_searched": [p.page_number for p in searchable]})
+
+
+LABEL_LOOKBACK_CHARS = 70
+# A label only "owns" the value printed immediately after it. Beyond this gap the two are
+# just near each other on the page, which proves nothing -- and flagging on mere proximity
+# produced false positives on any schema whose aliases did not happen to cover the exact
+# wording the supplier used.
+MAX_LABEL_ADJACENCY_CHARS = 25
+
+
+
+def _line_labels_for(page_text: str, value: str) -> list[str | None]:
+    """The label printed before this value, once per line the value appears on.
+
+    Works on the RAW text rather than the whitespace-collapsed form, because a document's
+    line structure is exactly what says which label owns which value. Collapsing newlines
+    first made a regex swallow the preceding line's words, so `Subtotal: 1,140.00` on its own
+    line looked like the label `acme supplies ltd invoice no ... subtotal`.
+
+    `None` in the returned list means the value appeared on that line with nothing
+    label-like before it -- a table row, typically.
+    """
+    needle = _squash(value)
+    if not needle:
+        return []
+
+    out: list[str | None] = []
+    for line in page_text.splitlines():
+        squashed_line = _squash(line)
+        pos = squashed_line.find(needle)
+        if pos == -1:
+            continue
+        prefix = squashed_line[:pos].strip()
+        if prefix.endswith(":"):
+            prefix = prefix[:-1].strip()
+        # A run of digits in the prefix means we are inside a table row, not after a label.
+        out.append(prefix if prefix and not any(c.isdigit() for c in prefix) else None)
+    return out
+
+
+def _owns_label(own_labels: Sequence[str], printed: str) -> bool:
+    """Would one of this field's labels account for the printed one?
+
+    Direction matters, and getting it wrong breaks in both directions:
+
+    * An alias that is a **word-prefix** of the printed label DOES explain it -- a schema
+      alias of `VAT` legitimately accounts for a printed `VAT 20%`, because the extra token
+      is a qualifier on the same thing.
+    * An alias that is only a **word-suffix** does NOT -- `Date` must not account for
+      `Payment Due Date`, because the leading qualifier changes which field it is. That is
+      the exact misread this whole check exists to catch.
+    """
+    printed_key = _squash(printed)
+    printed_words = printed_key.split()
+    for label in own_labels:
+        key = _squash(label)
+        if len(key) < 3:
+            continue
+        if key == printed_key or printed_key in key:
+            return True
+        key_words = key.split()
+        if printed_words[: len(key_words)] == key_words:
+            return True
+    return False
+
+
+def _detect_label_conflict_by_line(
+    page_text: str,
+    value: str,
+    own_labels: Sequence[str],
+    competing_labels: Sequence[str],
+) -> tuple[str | None, bool]:
+    """(conflicting label, placement_is_ambiguous) for a value across the whole page.
+
+    Returns a conflict only when *no* occurrence sits under one of this field's own labels
+    AND at least one sits under a label belonging to something else. One occurrence in the
+    right place explains the value, so it is enough to clear it.
+
+    `placement_is_ambiguous` is the weaker outcome: the value appears somewhere, but never
+    under this field's label and never under an identifiable foreign one either -- a bare
+    table row. That is an absence of positive evidence rather than evidence of a misread,
+    so the caller damps the score rather than overriding the decision.
+    """
+    labels = _line_labels_for(page_text, value)
+    if not labels:
+        return None, False
+
+    named = [lab for lab in labels if lab]
+    if any(_owns_label(own_labels, lab) for lab in named):
+        return None, False
+
+    known_foreign = [
+        lab for lab in named
+        if _owns_label(list(competing_labels), lab) or ":" in lab or len(lab.split()) <= 4
+    ]
+    if known_foreign and own_labels:
+        return known_foreign[0], False
+
+    # Appeared only in unlabelled positions. Ambiguous when it appeared more than once,
+    # because a single unlabelled occurrence is common and uninformative on its own.
+    return None, len(labels) > 1
 
 
 def _check_absence(pages: list[PageEvidence], labels: Sequence[str]) -> Anchor:
@@ -243,7 +394,9 @@ def _check_absence(pages: list[PageEvidence], labels: Sequence[str]) -> Anchor:
     failure (the same reasoning as `no_text`).
     """
     if not labels:
-        return Anchor(match_kind="null_corroborated", similarity=1.0,
+        # Cannot check. Scoring this as a corroborated null is what made a schema with no
+        # aliases accept every missed field with confidence.
+        return Anchor(match_kind="null_unverified", similarity=1.0,
                       meta={"reason": "no_labels_configured"})
 
     for page in pages:

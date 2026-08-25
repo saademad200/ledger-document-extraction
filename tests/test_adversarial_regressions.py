@@ -1,0 +1,321 @@
+"""Regressions for defects found by an independent adversarial audit.
+
+Each test here corresponds to a finding that was CONFIRMED with a reproduction against the
+shipped code while the full suite was green. They exist because the original tests asserted
+what the author already believed; these assert what an attacker demonstrated.
+"""
+
+from __future__ import annotations
+
+import random
+from pathlib import Path
+
+import pytest
+from tests.conftest import TRUTH, FakeBackend
+from tests.test_engine import make_certificate
+
+from ledger.anchor import anchor_value, match_quality
+from ledger.calibrate import calibrate, design_effect
+from ledger.confidence import ConfidenceModel, Signals
+from ledger.engine import Decision, LedgerEngine
+from ledger.ingest import PageEvidence, Token
+from ledger.metrics import FieldOutcome
+from ledger.normalise import FieldType
+from ledger.schema import DocumentSchema
+
+
+def page(text: str) -> PageEvidence:
+    tokens, y = [], 30.0
+    for line in text.splitlines():
+        x = 40.0
+        for word in line.split():
+            tokens.append(Token(text=word, x0=x, top=y, x1=x + 8 * len(word), bottom=y + 12))
+            x += 8 * len(word) + 6
+        y += 40.0
+    return PageEvidence(page_number=1, text=text, tokens=tokens, width=595, height=842,
+                        text_layer="native")
+
+
+class TestF1WrongFieldRead:
+    """The value is on the page, uniquely and exactly -- under someone else's label.
+
+    Audit reproduction: a payment-due date returned as the invoice date scored 0.9798,
+    OUTSCORED four correct fields on the same document, auto-accepted at every threshold
+    from 0.5 to 0.9, and took the fast path -- so the cross-check was skipped *because of*
+    the error.
+    """
+
+    PAGE = ("ACME SUPPLIES LTD\n"
+            "Invoice Date: 14/03/2026\n"
+            "Payment Due Date: 14/04/2026\n"
+            "Subtotal: 1,140.00\n"
+            "TOTAL DUE: 1,368.00\n")
+
+    def test_value_under_a_competing_label_is_flagged(self) -> None:
+        a = anchor_value(
+            "14/04/2026", [page(self.PAGE)], field_type=FieldType.DATE,
+            labels=["Invoice Date"], competing_labels=["Payment Due Date"],
+        )
+        assert a.found, "the string genuinely is on the page"
+        assert a.is_wrong_field_signal
+        assert a.label_conflict == "payment due date"  # normalised form of the printed label
+
+    def test_a_wrong_field_read_scores_far_below_a_correct_one(self) -> None:
+        wrong = anchor_value("14/04/2026", [page(self.PAGE)], field_type=FieldType.DATE,
+                             labels=["Invoice Date"], competing_labels=["Payment Due Date"])
+        right = anchor_value("14/03/2026", [page(self.PAGE)], field_type=FieldType.DATE,
+                             labels=["Invoice Date"], competing_labels=["Payment Due Date"])
+        assert wrong.is_wrong_field_signal and not right.is_wrong_field_signal
+        assert match_quality(wrong) < 0.2
+        assert match_quality(right) > 0.8
+
+    def test_subtotal_returned_as_total_is_flagged(self) -> None:
+        a = anchor_value("1,140.00", [page(self.PAGE)], field_type=FieldType.MONEY,
+                         labels=["TOTAL DUE"], competing_labels=["Subtotal"])
+        assert a.is_wrong_field_signal
+
+    def test_the_correct_value_is_not_flagged(self) -> None:
+        """A defence that fires on correct values is an outage, not a defence."""
+        a = anchor_value("1,368.00", [page(self.PAGE)], field_type=FieldType.MONEY,
+                         labels=["TOTAL DUE"], competing_labels=["Subtotal"])
+        assert not a.is_wrong_field_signal
+
+    def test_a_missing_own_alias_does_not_cause_a_false_positive(self) -> None:
+        """When the schema simply lacks the supplier's wording, conclude nothing.
+
+        That is a gap in the schema, not evidence of a misread.
+        """
+        a = anchor_value("1,368.00", [page(self.PAGE)], field_type=FieldType.MONEY,
+                         labels=[], competing_labels=["Subtotal"])
+        assert not a.is_wrong_field_signal
+
+    def test_engine_routes_a_wrong_field_read_to_review(
+        self, invoice_schema: DocumentSchema, tmp_path: Path
+    ) -> None:
+        from reportlab.pdfgen import canvas
+
+        pdf = tmp_path / "dates.pdf"
+        c = canvas.Canvas(str(pdf), pagesize=(595, 400))
+        c.setFont("Helvetica", 12)
+        for i, line in enumerate([
+            "ACME SUPPLIES LTD", "Invoice No: INV-2026-0871", "Date: 14/03/2026",
+            "Purchase Order: 14/04/2026", "Subtotal: 1,140.00", "VAT 20%: 228.00",
+            "TOTAL DUE: 1,368.00",
+        ]):
+            c.drawString(40, 360 - i * 40, line)
+        c.save()
+
+        wrong = dict(TRUTH) | {"invoice_date": "14/04/2026"}
+        engine = LedgerEngine(invoice_schema, FakeBackend([wrong, wrong]),
+                              certificate=make_certificate(0.3))
+        result = engine.process(pdf)
+        f = next(x for x in result.fields if x.name == "invoice_date")
+        assert f.decision is Decision.REVIEW
+        assert any("wrong-field" in r or "sits under" in r for r in f.reasons)
+
+
+class TestF2DesignEffectCollapse:
+    """The cluster correction switched itself off exactly when it was needed.
+
+    Audit reproduction: with errors clustered by document and true risk 0.06 > alpha, the PAC
+    bound was violated on 14.7% of runs against a claimed delta of 0.05 -- because a
+    certificate is only reachable on a near-zero-error calibration set, and zero errors was
+    the branch that returned deff = 1.0.
+    """
+
+    def test_zero_errors_no_longer_returns_the_optimistic_deff(self) -> None:
+        clean = [
+            FieldOutcome(doc_id=f"d{d}", field_name=f"f{f}", predicted="p", gold="p",
+                         correct=True, confidence=0.9, gold_present=True,
+                         predicted_present=True)
+            for d in range(30) for f in range(8)
+        ]
+        deff = design_effect(clean)
+        assert deff > 1.0, "an unmeasurable design effect must fall back to the worst case"
+        assert deff == pytest.approx(8.0), "worst case is the mean cluster size"
+
+    def test_the_conservative_fallback_makes_certification_harder_not_easier(self) -> None:
+        """The whole point: the unmeasurable case must cost coverage, not grant it."""
+        clean = [
+            FieldOutcome(doc_id=f"d{d}", field_name=f"f{f}", predicted="p", gold="p",
+                         correct=True, confidence=0.5 + d * 0.01 + f * 0.001,
+                         gold_present=True, predicted_present=True)
+            for d in range(40) for f in range(8)
+        ]
+        cert, _ = calibrate(
+            clean, schema_id="s", schema_version="v", corpus_name="c",
+            normalisation_spec_hash="h", split_manifest_hash="s", model="m", backend="b",
+            alpha=0.05, delta=0.05,
+        )
+        if cert is not None:
+            assert cert.design_effect > 1.0
+
+    def test_a_measurable_design_effect_is_still_measured(self) -> None:
+        clustered = []
+        for d in range(80):
+            bad = d % 5 == 0
+            for f in range(8):
+                clustered.append(FieldOutcome(
+                    doc_id=f"d{d}", field_name=f"f{f}", predicted="p", gold="p",
+                    correct=not bad, confidence=0.5, gold_present=True,
+                    predicted_present=True))
+        assert design_effect(clustered) > 3.0
+
+
+class TestF3UnverifiableFieldsAreNeverAccepted:
+    """`no_text` fields were auto-accepting: the guarantee resting on nothing.
+
+    Audit reproduction: three pure hallucinations accepted on an image page, while the
+    result's own warnings said "nothing on them can be auto-accepted".
+    """
+
+    def test_no_text_value_is_routed_to_review(
+        self, invoice_schema: DocumentSchema, scanned_invoice_png: Path
+    ) -> None:
+        junk = {k: "9999" for k in TRUTH}
+        engine = LedgerEngine(invoice_schema, FakeBackend([junk, junk]),
+                              certificate=make_certificate(0.01), ocr=False)
+        result = engine.process(scanned_invoice_png)
+        assert all(f.decision is Decision.REVIEW for f in result.fields)
+        assert not result.straight_through
+
+    def test_the_warning_the_output_prints_is_now_true(
+        self, invoice_schema: DocumentSchema, scanned_invoice_png: Path
+    ) -> None:
+        engine = LedgerEngine(invoice_schema, FakeBackend([dict(TRUTH)]),
+                              certificate=make_certificate(0.01), ocr=False)
+        result = engine.process(scanned_invoice_png)
+        if any("cannot be anchored" in w for w in result.warnings):
+            assert all(f.decision is not Decision.AUTO_ACCEPT for f in result.fields)
+
+
+class TestF5UnverifiedNullsAreNotCorroborated:
+    """A missed field was accepted as a "corroborated null" at 0.92 whenever the schema
+    happened not to list the supplier's exact label wording."""
+
+    def test_unverified_null_scores_well_below_a_corroborated_one(self) -> None:
+        unverified = anchor_value(None, [page("Total: 5.00\n")], labels=[])
+        corroborated = anchor_value(None, [page("Total: 5.00\n")], labels=["Purchase Order"])
+        assert unverified.match_kind == "null_unverified"
+        assert match_quality(unverified) < match_quality(corroborated) - 0.3
+
+
+class TestF6ScoreIsThresholdIndependent:
+    """`score_capped` made the score a function of the threshold being calibrated, so the
+    hypothesis family was indexed over different scores than the deployed accept set."""
+
+    def test_the_score_does_not_move_with_the_threshold(self) -> None:
+        model = ConfidenceModel()
+        s = Signals(anchor_quality=0.35, anchor_uniqueness=0.0, agreement=0.08,
+                    validation=0.25, spatial_coherence=1.0, page_quality=0.9,
+                    field_prior=0.5)
+        assert model.score_capped(s, accept_threshold=None) == \
+            model.score_capped(s, accept_threshold=0.4) == model.score(s)
+
+
+class TestF7ValidationCannotCarryAFieldAlone:
+    """The guard was an AND across weak anchor AND weak agreement, which any agreeing pair
+    disabled -- including on an unverifiable anchor, exactly the case the guard named."""
+
+    def test_agreement_no_longer_disables_the_guard(
+        self, invoice_schema: DocumentSchema, scanned_invoice_png: Path
+    ) -> None:
+        agreeing_junk = {k: "9999" for k in TRUTH}
+        engine = LedgerEngine(
+            invoice_schema, FakeBackend([agreeing_junk, agreeing_junk]),
+            certificate=make_certificate(0.01), ocr=False, fast_path=False,
+        )
+        result = engine.process(scanned_invoice_png)
+        assert all(f.decision is Decision.REVIEW for f in result.fields)
+
+
+class TestF12ThresholdSemantics:
+    """The audit asked whether the satisfying set must be CONTIGUOUS -- i.e. whether the bound
+    must hold at every threshold above the chosen one.
+
+    It must not, and the reason is structural: with the plus-one, the highest thresholds
+    accept a handful of fields where (1+0)/(1+1) = 0.5 violates any sensible alpha. Requiring
+    contiguity returns None on every input, including a flawless one. These tests pin the
+    standard definition and the property that actually matters -- that the chosen threshold
+    satisfies the bound.
+    """
+
+    def _draw(self) -> list[FieldOutcome]:
+        rng = random.Random(19)
+        return [
+            FieldOutcome(doc_id=f"d{i // 7}", field_name=f"f{i % 7}", predicted="p",
+                         gold="p", correct=rng.random() > 0.1,
+                         confidence=round(rng.random(), 6), gold_present=True,
+                         predicted_present=True)
+            for i in range(400)
+        ]
+
+    def test_the_chosen_threshold_satisfies_the_bound(self) -> None:
+        from ledger.metrics import threshold_for_risk
+
+        outcomes = self._draw()
+        t = threshold_for_risk(outcomes, 0.10)
+        assert t is not None
+        accepted = [o for o in outcomes if o.confidence >= t]
+        errors = sum(not o.correct for o in accepted)
+        assert (1 + errors) / (1 + len(accepted)) <= 0.10
+
+    def test_contiguity_would_be_vacuous(self) -> None:
+        """Documents WHY the stricter reading was rejected, so it is not re-proposed."""
+        outcomes = [
+            FieldOutcome(doc_id="d", field_name=f"f{i}", predicted="p", gold="p",
+                         correct=True, confidence=i / 100, gold_present=True,
+                         predicted_present=True)
+            for i in range(100)
+        ]
+        highest = max(o.confidence for o in outcomes)
+        accepted = [o for o in outcomes if o.confidence >= highest]
+        assert (1 + 0) / (1 + len(accepted)) == 0.5, (
+            "even a flawless set violates the bound at its highest threshold"
+        )
+
+
+class TestF9AllRegisteredKillCriteriaExist:
+    """K5 and K7 were pre-registered in ACCURACY_SPEC and silently absent from the harness.
+
+    A pre-registered criterion that quietly vanishes is the exact move the harness claims to
+    prevent.
+    """
+
+    def test_every_registered_criterion_is_present_or_explicitly_unevaluable(self) -> None:
+        from ledger.bench import KILL_CRITERIA
+
+        spec = Path(__file__).resolve().parents[1] / "docs" / "ACCURACY_SPEC.md"
+        registered = {
+            line.split("|")[1].strip().strip("*")
+            for line in spec.read_text().splitlines()
+            if line.startswith("| **K")
+        }
+        missing = {k for k in registered if k not in KILL_CRITERIA}
+        assert not missing, f"registered but not evaluated: {sorted(missing)}"
+
+
+class TestF10LeakageGuardAtTheRealBoundary:
+    """The guard was correct but untested where it matters: delete the call in extract.py and
+    the CI step named "Held-out data cannot reach a prompt" still passed."""
+
+    def test_build_blocks_refuses_a_held_out_document(
+        self, invoice_schema: DocumentSchema, invoice_pdf: Path, tmp_path: Path
+    ) -> None:
+        from ledger.corpus import Document, LeakageError
+        from ledger.extract import Strategy, build_blocks
+        from ledger.ingest import Ingestor
+
+        held_out: list[Document] = []
+        for i in range(200):
+            p = tmp_path / f"x{i}.txt"
+            p.write_bytes(f"payload-{i}".encode())
+            d = Document.from_path(p, gold={"total_amount": "1"})
+            if d.split != "train":
+                held_out.append(d)
+        assert held_out, "fixture produced no held-out documents"
+
+        with Ingestor(ocr=False) as ing:
+            ingested = ing.ingest(invoice_pdf)
+        with pytest.raises(LeakageError):
+            build_blocks(ingested, invoice_schema, Strategy.HUNTER, few_shot=held_out[:2])
