@@ -107,13 +107,30 @@ calibratable score.
 
 ## Still open
 
-- **K4 on CORD test** — the row-over-generation fix is measured on train (12.0% → 0.0%);
-  the single test measurement is the arbiter and is what gets reported.
 - **CORD cannot certify** — 17 calibration documents against a measured requirement of ~40.
-  Not an engine problem: HuggingFace will not serve the CORD train split.
-- **Per-row arithmetic validation** and **multi-doc-per-page segmentation** — not built.
-- **Handwriting** — unmeasured. The hard corpus is degraded printed text.
-- **Re-run the adversarial audit** against tables and the HTTP API, which it never saw.
+  Not an engine problem: HuggingFace will not serve the CORD train split. Needs either that
+  split becoming available or a second receipt corpus.
+- **Re-run the adversarial audit** against tables, the HTTP API and the new currency
+  handling — none of which existed when it last ran. Highest-value remaining work: the last
+  audit confirmed four kills against a fully green suite.
+- **Per-row arithmetic validation** (qty × unit = line total) and **multi-doc-per-page
+  segmentation** — not built.
+- **Handwriting** — unmeasured. The hard corpus is degraded printed text, not handwriting.
+- **`main` holds only the initial commit.** Default branch is `develop` deliberately: under
+  gitflow `main` means released, and merging it to look finished would be cosmetic. It gets a
+  merge when there is a release to make.
+
+## Status of the pre-registered kill criteria
+
+| | Criterion | CORD | hard-photos |
+|---|---|---|---|
+| K1 | exact match < 70% | clear (95.5%) | clear (98.7%) |
+| K2 | certified coverage < 0.30 | not evaluable (uncertified) | clear (99.8%) |
+| K3 | observed risk > α | not evaluable | clear (0.0112 ≤ 0.05) |
+| K4 | invention > 5% | **clear (3.4%)** | clear (0.0%) |
+| K6 | validated-but-wrong > 10% | **clear (0.0%)** | clear |
+| K5 | loses to free OCR | clear — 98.7% vs 49.1% | |
+| K7 | cost vs paid OCR | $45.04 / $22.05 per 1,000 | |
 
 ## Owner actions
 
