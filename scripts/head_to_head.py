@@ -53,6 +53,18 @@ def main() -> int:
     cert = ledger.get("certificate")
     stp = lm.get("document_stp", {})
 
+    # LIKE-FOR-LIKE SCOPE. The baseline extracts scalar fields only -- it has no table
+    # support -- so comparing aggregate numbers across different field populations is not a
+    # comparison. On CORD this made Ledger's invention rate look 0.4pp WORSE than the
+    # baseline's while it was 0.0% against 3.1% on the fields both sides actually attempt:
+    # the aggregate denominators were 175 and 98. Where the reports carry a per-class split,
+    # the headline comparison is restricted to the shared scope and the rest is reported
+    # separately as work the baseline did not attempt.
+    by_class = lm.get("false_invention_by_class") or {}
+    ledger_scalar_inv = (by_class.get("scalar") or {}) if by_class else {}
+    ledger_line_inv = (by_class.get("line_item") or {}) if by_class else {}
+    shared_scope = bool(ledger_scalar_inv) and bool(ledger_line_inv)
+
     L: list[str] = []
     L.append("# Head-to-head — Ledger vs free OCR + rules")
     L.append("")
@@ -73,21 +85,49 @@ def main() -> int:
     L.append("| Metric | Free OCR + rules | **Ledger** | Delta |")
     L.append("|---|---|---|---|")
 
-    b_em, l_em = base["field_exact_match"], lm["field_exact_match"]
+    b_em = base["field_exact_match"]
+    l_em = lm.get("field_exact_match_scalar") if shared_scope else lm["field_exact_match"]
+    scope = "scalar fields — the set both sides attempt" if shared_scope else "all fields"
     L.append(
-        f"| Field exact match | {_pct(b_em)} | **{_pct(l_em)}** | "
-        f"{(l_em - b_em) * 100:+.1f} pp |"
+        f"| Field exact match *({scope})* | {_pct(b_em)} | **{_pct(l_em)}** | "
+        f"{((l_em or 0) - b_em) * 100:+.1f} pp |"
     )
-    b_fi, l_fi = base["false_invention_rate"], lm["false_invention_rate"]
+
+    b_fi = base["false_invention_rate"]
+    l_fi = ledger_scalar_inv.get("rate") if shared_scope else lm["false_invention_rate"]
     L.append(
-        f"| **False-invention rate** (lower is better) | {_pct(b_fi)} | **{_pct(l_fi)}** | "
-        f"{(l_fi - b_fi) * 100:+.1f} pp |"
+        f"| **False-invention rate** *({scope}, lower is better)* | {_pct(b_fi)} | "
+        f"**{_pct(l_fi)}** | {((l_fi or 0) - b_fi) * 100:+.1f} pp |"
+    )
+    n_ledger_absent = (
+        int(ledger_scalar_inv.get("n_absent", 0)) if shared_scope
+        else lm["n_absent_gold_fields"]
     )
     L.append(
         f"| Absent fields available to measure it | {base['n_absent_gold_fields']} | "
-        f"{lm['n_absent_gold_fields']} | — |"
+        f"{n_ledger_absent} | — |"
     )
     L.append("")
+    if shared_scope:
+        L.append(
+            f"> Restricted to the **shared scope** on purpose. The baseline has no table "
+            f"support, so an aggregate comparison would pit "
+            f"{lm.get('n_absent_gold_fields')} of Ledger's absent fields against "
+            f"{base['n_absent_gold_fields']} of the baseline's and call the difference a "
+            f"result. Ledger's line items are reported below as work the baseline does not "
+            f"attempt at all."
+        )
+        L.append("")
+        L.append("| Line items — attempted by Ledger only | Value |")
+        L.append("|---|---|")
+        L.append(f"| Exact match | {_pct(lm.get('field_exact_match_line_item'))} |")
+        L.append(
+            f"| False-invention rate | {_pct(ledger_line_inv.get('rate'))} "
+            f"({int(ledger_line_inv.get('n_invented', 0))} of "
+            f"{int(ledger_line_inv.get('n_absent', 0))}) |"
+        )
+        L.append("| Baseline | ❌ does not extract line items |")
+        L.append("")
 
     L.append("## The dimension accuracy cannot show")
     L.append("")

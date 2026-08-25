@@ -159,9 +159,20 @@ JPEG-compressed at 70–110 dpi. Calibrated on 30 disjoint documents. `claude-so
 | Silent failures (accepted but wrong documents) | — | **0** |
 | Cost / 1,000 documents | $0.00 | $22.05 |
 
-Full comparison: **`reports/HEAD_TO_HEAD.md`**. Both sides scored on identical documents,
-identical splits and the identical frozen normalisation spec — the head-to-head script
-*refuses to run* otherwise.
+Full comparisons: **`reports/HEAD_TO_HEAD.md`** (photographs) and
+**`reports/HEAD_TO_HEAD_CORD.md`** (CORD receipts). Both sides scored on identical documents,
+splits and normalisation spec — the script *refuses to run* otherwise — and compared on the
+**shared scope**, since the baseline has no table support:
+
+| CORD, scalar fields (the set both sides attempt) | Free OCR + rules | **Ledger** |
+|---|---|---|
+| Field exact match | 67.1% | **99.2%** |
+| False-invention rate | 3.1% | **0.0%** |
+| Absent fields measured over | 98 | 98 |
+
+Ledger's line items (92.9% exact match, 7.8% invention over 77 absent cells) are reported
+separately: the baseline does not attempt them at all, and folding them into one aggregate
+would compare 175 of our absent fields against 98 of theirs and call the difference a result.
 
 **35.9% vs 0.0% is the number that matters.** The free alternative fabricates a purchase-order
 number on more than a third of the invoices that do not have one — and presents every

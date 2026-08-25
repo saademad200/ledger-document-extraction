@@ -8,9 +8,17 @@ The baseline is RapidOCR (PaddleOCR models) plus a label-keyed rule set — deli
 
 | Metric | Free OCR + rules | **Ledger** | Delta |
 |---|---|---|---|
-| Field exact match | 49.1% | **98.7%** | +49.6 pp |
-| **False-invention rate** (lower is better) | 35.9% | **0.0%** | -35.9 pp |
+| Field exact match *(scalar fields — the set both sides attempt)* | 49.1% | **98.7%** | +49.6 pp |
+| **False-invention rate** *(scalar fields — the set both sides attempt, lower is better)* | 35.9% | **0.0%** | -35.9 pp |
 | Absent fields available to measure it | 39 | 39 | — |
+
+> Restricted to the **shared scope** on purpose. The baseline has no table support, so an aggregate comparison would pit 39 of Ledger's absent fields against 39 of the baseline's and call the difference a result. Ledger's line items are reported below as work the baseline does not attempt at all.
+
+| Line items — attempted by Ledger only | Value |
+|---|---|
+| Exact match | n/a |
+| False-invention rate | 0.0% (0 of 0) |
+| Baseline | ❌ does not extract line items |
 
 ## The dimension accuracy cannot show
 
