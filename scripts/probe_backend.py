@@ -171,7 +171,8 @@ def probe_vision(png: Path, model: str) -> ProbeResult:
             {"type": "image",
              "source": {"type": "base64", "media_type": "image/png", "data": b64(png)}},
             {"type": "text",
-             "text": "Read this document image. Return ONLY the total due amount as a bare number."},
+             "text": "Read this document image. Return ONLY the total due amount as a "
+                     "bare number."},
         ],
         model=model,
         system="You read document images and answer exactly.",

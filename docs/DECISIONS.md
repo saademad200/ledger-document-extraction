@@ -1,0 +1,199 @@
+# DECISIONS
+
+Decisions that shaped Ledger, with the evidence and the alternative rejected. A future
+session should be able to resume from this file without re-deriving anything.
+
+Format: **D-nn · what · why · what it rules out.**
+
+---
+
+## D-01 · Ledger is a risk controller, not an extractor
+**Date:** 2026-08-25
+
+The headline metric is **coverage at fixed risk**, not accuracy. Accuracy is the lever that
+moves coverage, not the deliverable.
+
+**Why.** A 95%-accurate extractor with no confidence signal still requires a human to check
+*every* field, because you cannot tell which 5% are wrong. Accuracy without selectivity
+delivers zero labour saving. Meanwhile a published baseline puts claude-sonnet-5 at **49.0%
+field exact match on CORD** (arXiv 2608.14639), so the naive pitch is not even accurate.
+
+**Rules out.** Competing on raw extraction accuracy against GPU-backed incumbents.
+
+---
+
+## D-02 · Provenance is computed, never model-reported
+**Date:** 2026-08-25 · **Evidence:** probe 4, `scripts/probe_backend.py`
+
+The API's `citations` feature looked like page-level provenance for free. Probing showed it
+returns **empty**, and the docs make it mutually exclusive with structured outputs.
+
+So `ledger.anchor` locates every extracted value in the page's own text and records page,
+character span and bbox itself.
+
+**Why this is better than the convenience would have been.** A computed anchor cannot be
+hallucinated, and it doubles as the **primary confidence signal**: a value that appears
+nowhere on the page it was allegedly read from is invention, detected with zero model calls.
+
+**Rules out.** Trusting any model self-report as evidence about itself.
+
+---
+
+## D-03 · Two structurally asymmetric readings, not n-sample self-consistency
+**Date:** 2026-08-25 · **Evidence:** arXiv 2607.08065, arXiv 2606.24420
+
+Sampling one model twice gives *correlated* draws — shared failure modes, so agreement
+measures prompt stability rather than correctness. Agreement AUROC underperforms even
+single-model confidence on several datasets.
+
+Hunter (field-guided, **invents** on absence) and Mapper (document-guided, **misses**
+non-salient fields) have biases pointing in opposite directions. `Hunter=value, Mapper=null`
+is the invention fingerprint, and it is unreachable by sampling one strategy twice.
+
+**Rules out.** "Just run it 5 times and take the majority."
+
+---
+
+## D-04 · Agreement is scored asymmetrically
+**Date:** 2026-08-25 · **Found by:** inspecting the score distribution, not by a test
+
+With symmetric scores (agree 0.90 / disagree 0.25), "both readings agreed on a hallucination"
+scored **0.61** — agreement was partly overriding an absent anchor, which is the one case
+agreement provably cannot detect.
+
+Now: agreement is **weak positive** (0.75), disagreement is **strong negative** (0.08), and
+the anchor weight dominates. Same case now scores 0.40.
+
+**Rules out.** Treating "the models agreed" as strong evidence.
+
+---
+
+## D-05 · The certificate is a first-class artifact, and refusal is a feature
+**Date:** 2026-08-25
+
+No certificate → schema is `UNCALIBRATED` → nothing is auto-accepted → the output says so.
+There is no configuration path to a guarantee we have not earned.
+
+Health gates **refuse** rather than degrade: minimum distinct scores, minimum calibration
+documents, minimum accepted fields. And Tier 3 never silently falls back to Tier 1 — shipping
+a weaker guarantee under a stronger promise is the inflation move.
+
+**Rules out.** A default confidence threshold that guarantees nothing (the incumbent pattern).
+
+---
+
+## D-06 · Report field coverage and document straight-through together
+**Date:** 2026-08-25
+
+A document goes straight through only when *every* required field is accepted **and correct**.
+With clustering (measured design effect 1.84–2.45) the two numbers differ substantially.
+
+Quoting field coverage as a straight-through rate is how an honest measurement becomes a
+false claim — and, on a fixed-price contract with the owner's name on it, a dispute.
+
+Accepted-but-wrong documents are counted as **silent failures**, not successes: posting bad
+data unreviewed is worse than queueing it.
+
+---
+
+## D-07 · Free OCR is the anchoring substrate, not a competitor
+**Date:** 2026-08-25 · **Found by:** building the hard corpus
+
+Photographed pages have no text layer, so the anchor returned `no_text` for every field — the
+primary hallucination defence was **unavailable on exactly the documents that need it most**.
+
+OCR fixes this. It cannot tell which string is the invoice total, but it can confirm a
+candidate value is physically on the page. Division of labour:
+
+> vision model decides **what** the value is · OCR corroborates **that** it is present
+
+RapidOCR over Tesseract: pip-only (no root), and materially stronger on degraded images —
+which makes the head-to-head harder on us, not easier.
+
+`native_text_available` deliberately excludes OCR text: good enough to anchor against, not
+good enough to skip the cross-check on.
+
+---
+
+## D-08 · Absence is verified, not assumed
+**Date:** 2026-08-25 · **Found by:** running the pipeline for real
+
+A **correctly returned null** was scoring 0.263 with `match_kind='absent'` — penalised exactly
+as hard as a hallucination. That makes correct absence handling unacceptable, which crushes
+document straight-through on any schema with optional fields.
+
+Absence is now checked symmetrically with presence, by looking for the field's own **label**:
+- `null_corroborated` (0.88) — nothing returned, no label on the page. A good answer.
+- `null_contradicted` (0.15) — nothing returned, but the label *is* printed. A probable miss,
+  and a hard override to review, mirroring the hallucination override.
+
+Same invoice went from 0.263 to 0.935, still correct.
+
+---
+
+## D-09 · A certificate is scoped to the evidence it was calibrated on
+**Date:** 2026-08-25 · **Found by:** an over-strong test failing
+
+A threshold is a statement about a *population*. Calibrate on native-text PDFs, then feed
+photographs: the score distribution shifts underneath the threshold while every number still
+looks plausible, and the guarantee silently stops holding.
+
+Certificates now record their `evidence_mix`, and a document whose page evidence never
+appeared in it is **not covered** — nothing on it is auto-accepted, and the output says
+`OUT OF CALIBRATION`.
+
+---
+
+## D-10 · Validation is a signal with a hard ceiling, never proof
+**Date:** 2026-08-25
+
+`subtotal + tax = total` is arithmetic, and it passes perfectly when all three were read from
+the wrong column. Contribution is capped at 0.25, a passing rule alone can never carry a field
+over the threshold, and the **validated-but-wrong rate is published**.
+
+A rule that could not run is `skipped`, not `passed`; a field no rule touches is
+*unvalidated*, not validated.
+
+---
+
+## D-11 · We do not claim determinism
+**Date:** 2026-08-25 · **Evidence:** probed
+
+The subscription backend exposes no temperature, seed or top_p. Any "temperature=0,
+reproducible" claim would be false. Reproducibility comes from the content-addressed
+transcript cache, and provenance records `sampling_control: none`.
+
+---
+
+## D-12 · The synthetic corpus cannot carry a product claim
+**Date:** 2026-08-25 · **Evidence:** first benchmark run
+
+Ledger scored **100.0% field exact match** on the clean synthetic corpus. That is a saturated
+instrument, not a result: it cannot discriminate between a good engine and a bad one, and its
+generator shares an author with the extractor's prompts.
+
+Corollary discovered in the same run: **a perfect extractor cannot be calibrated.** With zero
+errors there is nothing for the confidence model to fit against, the score collapses, and the
+tie-mass gate correctly refuses to issue a meaningless threshold.
+
+Headline claims therefore wait for the hard corpus and for CORD.
+
+---
+
+## D-13 · Licence is a gate on the corpus
+**Date:** 2026-08-25
+
+CORD (CC BY-SA 4.0), SROIE (MIT) and DocILE (MIT) are usable. **FUNSD is excluded** —
+non-commercial academic only, and this is a commercial product.
+
+---
+
+## Open
+
+- **CORD not yet run.** The headline claim waits on it; it is the corpus with a directly
+  comparable published baseline (49.0%, claude-sonnet-5).
+- **Tesseract head-to-head.** Superseded by RapidOCR, which needs no root and is a stronger
+  baseline. `sudo apt install tesseract-ocr` remains optional if a Tesseract-specific number
+  is ever wanted.
+- **Minimum labelled documents to certify** — measurable by subsampling the calibration split;
+  it is the first question a client asks.
