@@ -4,23 +4,23 @@
   "split": "test",
   "n_documents": 40,
   "n_fields": 240,
-  "normalisation_spec_hash": "c4affa3d33e9e26f",
+  "normalisation_spec_hash": "65b1937262d1a89e",
   "split_manifest_hash": "f9e5130d327a0c55",
-  "field_exact_match": 0.6125,
+  "field_exact_match": 0.6708333333333333,
   "false_invention_rate": 0.030612244897959183,
   "n_absent_gold_fields": 98,
   "per_field": {
     "cash_price": {
-      "precision": 0.4090909090909091,
-      "recall": 0.391304347826087,
-      "f1": 0.4,
+      "precision": 0.5909090909090909,
+      "recall": 0.5652173913043478,
+      "f1": 0.5777777777777778,
       "support": 23.0,
       "n_predicted": 22.0
     },
     "change_price": {
-      "precision": 0.23529411764705882,
-      "recall": 0.17391304347826086,
-      "f1": 0.19999999999999998,
+      "precision": 0.47058823529411764,
+      "recall": 0.34782608695652173,
+      "f1": 0.39999999999999997,
       "support": 23.0,
       "n_predicted": 17.0
     },
@@ -32,29 +32,29 @@
       "n_predicted": 4.0
     },
     "subtotal_price": {
-      "precision": 0.64,
-      "recall": 0.5161290322580645,
-      "f1": 0.5714285714285714,
+      "precision": 0.76,
+      "recall": 0.6129032258064516,
+      "f1": 0.6785714285714285,
       "support": 31.0,
       "n_predicted": 25.0
     },
     "tax_price": {
-      "precision": 0.3888888888888889,
-      "recall": 0.3333333333333333,
-      "f1": 0.358974358974359,
+      "precision": 0.3333333333333333,
+      "recall": 0.2857142857142857,
+      "f1": 0.30769230769230765,
       "support": 21.0,
       "n_predicted": 18.0
     },
     "total_price": {
-      "precision": 0.3684210526315789,
-      "recall": 0.35,
-      "f1": 0.358974358974359,
+      "precision": 0.47368421052631576,
+      "recall": 0.45,
+      "f1": 0.46153846153846156,
       "support": 40.0,
       "n_predicted": 38.0
     }
   },
   "n_ocr_failed": 0,
-  "wall_seconds": 233.85,
+  "wall_seconds": 0.04,
   "cost_usd": 0.0,
   "has_confidence_model": false,
   "note": "This baseline emits every field with equal certainty. It cannot rank its own answers, so it cannot support selective acceptance at a bounded error rate at any coverage -- the comparison on accuracy alone understates the difference."

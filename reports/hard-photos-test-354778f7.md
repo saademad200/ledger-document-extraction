@@ -1,10 +1,10 @@
 # Accuracy report — hard-photos (test)
 
-`hard-photos-test-f0a88bde` · 2026-08-25T13:40:42.757189+00:00
+`hard-photos-test-354778f7` · 2026-08-25T18:27:00.731221+00:00
 
 ## Headline
 
-**Certified at α=0.1, δ=0.05 (tier3_rigorous).** Of the fields auto-accepted, at most 10% are expected to be wrong.
+**Certified at α=0.05, δ=0.05 (tier1_practical).** Of the fields auto-accepted, at most 5% are expected to be wrong.
 
 | Metric | Value | Unit |
 |---|---|---|
@@ -23,6 +23,7 @@
 | Field exact match (all fields) | 98.7% |
 | Field exact match (scalar) | 98.7% |
 | **False-invention rate** (on absent fields) | 0.0% (n=39) |
+| &nbsp;&nbsp;↳ scalar | 0.0% (0 of 39) |
 | Validated-but-wrong rate | 0.8% (n=252) |
 | Expected calibration error | 0.0107 |
 | Fields scored | 448 |
@@ -44,9 +45,9 @@
 
 | Property | Value |
 |---|---|
-| Tier | tier3_rigorous |
+| Tier | tier1_practical |
 | Tier 1 (practical, expected risk) | τ=0.9580, coverage 100.0% |
-| Tier 3 (rigorous, PAC) | τ=0.9580, coverage 100.0% |
+| Tier 3 (rigorous, PAC) | τ=n/a, coverage n/a |
 | Measured design effect | 1.64 |
 | Effective sample size | 128 of 210 fields |
 | Distinct score values | 162 |
@@ -61,7 +62,7 @@
 | Cost / 1,000 documents | $22.05 |
 | Total cost this run | $1.4114 |
 | Tokens (all four usage fields) | 474,710 |
-| Wall time | 2.8s |
+| Wall time | 3.0s |
 | Cache hits | 0 |
 
 ## Pre-registered kill criteria
@@ -84,7 +85,7 @@
 | Schema | `invoice.v1` @ `7671133a1d64974a` |
 | Model | `claude-sonnet-5` |
 | Backend | `claude_cli` |
-| Normalisation spec hash | `c4affa3d33e9e26f` |
+| Normalisation spec hash | `65b1937262d1a89e` |
 | Split manifest hash | `ac7945e836a5a719` |
 | Threshold source | external_calibration |
 | Sampling control | `none` |

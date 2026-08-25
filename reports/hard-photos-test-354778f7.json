@@ -1,6 +1,6 @@
 {
-  "run_id": "hard-photos-test-c7b4b14b",
-  "created_at": "2026-08-25T13:39:03.090560+00:00",
+  "run_id": "hard-photos-test-354778f7",
+  "created_at": "2026-08-25T18:27:00.731221+00:00",
   "corpus": "hard-photos",
   "split": "test",
   "schema_id": "invoice.v1",
@@ -9,7 +9,7 @@
   "model": "claude-sonnet-5",
   "backend": "claude_cli",
   "sampling_control": "none",
-  "normalisation_spec_hash": "c4affa3d33e9e26f",
+  "normalisation_spec_hash": "65b1937262d1a89e",
   "split_manifest_hash": "ac7945e836a5a719",
   "certified": true,
   "certificate": {
@@ -34,16 +34,16 @@
     "tier3_coverage": null,
     "model": "claude-sonnet-5",
     "backend": "claude_cli",
-    "normalisation_spec_hash": "c4affa3d33e9e26f",
+    "normalisation_spec_hash": "65b1937262d1a89e",
     "split_manifest_hash": "ac7945e836a5a719",
     "sampling_control": "none",
     "evidence_mix": {
       "ocr": 30
     },
-    "created_at": "2026-08-25T13:39:02.012696+00:00",
+    "created_at": "2026-08-25T18:26:59.510837+00:00",
     "flags": []
   },
-  "certificate_id": "c4a6f7431d792642",
+  "certificate_id": "815a7a2d49900194",
   "gate_failures": [],
   "metrics": {
     "n_fields": 448,
@@ -52,6 +52,18 @@
     "field_exact_match_scalar": 0.9866071428571429,
     "field_exact_match_line_item": null,
     "false_invention_rate": 0.0,
+    "false_invention_by_class": {
+      "line_item": {
+        "rate": 0.0,
+        "n_absent": 0.0,
+        "n_invented": 0.0
+      },
+      "scalar": {
+        "rate": 0.0,
+        "n_absent": 39.0,
+        "n_invented": 0.0
+      }
+    },
     "n_absent_gold_fields": 39,
     "per_field": {
       "invoice_date": {
@@ -201,7 +213,7 @@
   "cost_usd": 1.411421,
   "cost_per_1000_docs": 22.0535,
   "tokens": 474710,
-  "wall_seconds": 2.64,
+  "wall_seconds": 2.98,
   "cache_hits": 0,
   "kill_criteria": {
     "K1": {

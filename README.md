@@ -236,47 +236,46 @@ Every kill is now a regression test written from the auditor's own reproduction 
 each fix was verified by re-running *their* scripts, not only mine. Details in
 `docs/DECISIONS.md` and `CHANGELOG.md`.
 
-#### CORD: a release blocker fired, and was fixed
+#### CORD: two blockers fired, both cleared
 
-The first genuinely third-party corpus — CORD-v2, 40 held-out receipts — **tripped a
-pre-registered release blocker (K4)** at a 21.9% false-invention rate. It is reported here
-with the fix, rather than quietly re-scoped.
+CORD-v2 — the first genuinely third-party corpus, 40 held-out receipts — tripped **two**
+pre-registered kill criteria on first contact. Both are now clear, and the route there is
+more informative than the numbers.
 
-| Metric | Before | **After** |
+| Metric | First run | **Now** |
 |---|---|---|
-| Field exact match (all) | 83.8% | **89.9%** |
-| &nbsp;&nbsp;↳ scalar fields | 90.0% | 89.2% |
-| &nbsp;&nbsp;↳ line-item cells | 80.4% | **90.5%** |
-| **False-invention rate** | 21.9% 🔴 | **2.3%** 🟢 |
-| &nbsp;&nbsp;↳ scalar fields | 0.0% | 0.0% |
-| &nbsp;&nbsp;↳ line-item cells | 33.7% | 5.5% |
-| **Invented cells (absolute)** | **61** | **4** |
-| Validated-but-wrong | 17.8% 🔴 | 20.0% 🔴 |
-| Cost / 1,000 documents | $44.09 | $51.35 |
+| Field exact match | 83.8% | **95.5%** |
+| &nbsp;&nbsp;↳ scalar fields | 90.0% | **99.2%** |
+| &nbsp;&nbsp;↳ line-item cells | 80.4% | **92.9%** |
+| **False-invention rate** (K4) | 21.9% 🔴 | **3.4%** 🟢 |
+| &nbsp;&nbsp;↳ scalar | 0.0% | 0.0% |
+| &nbsp;&nbsp;↳ line items | 33.7% | 7.8% |
+| **Validated-but-wrong** (K6) | 17.8% 🔴 | **0.0%** 🟢 |
+| Cost / 1,000 documents | $44.09 | $45.04 |
 
-**Diagnosis.** All 61 inventions were line-item cells; scalar over-prediction was exactly
-zero. The model emitted more table rows than the receipt had, by treating modifier lines
-(add-ons, toppings, per-item discounts) as products in their own right.
+**K4 was a real defect.** All 61 inventions were line-item cells — the model treated modifier
+lines (add-ons, toppings, per-item discounts) as products in their own right. Fixed by a
+**schema description change, no engine code**: measured on a 50-document *train* slice first,
+over-generation went **12.0% → 0.0% of documents**, surplus rows **10 → 0**, with
+under-generation staying at zero so it did not over-correct.
 
-**Fix.** A **schema description change — no engine code.** That is the product's premise
-working: a new document convention is a config change. Measured on a fixed 50-document slice
-of the *train* split before touching test: **12.0% → 0.0% of documents over-generating, 10
-surplus rows → 0**, with under-generation staying at zero so it did not over-correct into
-dropping real rows.
+**K6 was two different things, and neither was the model.** Investigating it found:
+1. *Validation was near-vacuous.* Almost every "validated" field was validated only by the
+   intrinsic type check — "parses as a number but is the wrong number". The schema now carries
+   a real cross-field sum rule, which holds on 118 of 129 usable receipts.
+2. *Our own scorer was wrong.* **47 of 691 gold money values were unparseable by our own
+   spec**, and every one was charged to the model. `R` sat in the currency-symbol strip list
+   for the Rand, so `Rp. 118.000` became `p. 118.000`; and Indonesian receipts use `.` and `,`
+   interchangeably for thousands, so one of the two forms was always parsed a thousand-fold
+   wrong. Now 4 of 691.
 
-**Read the counts, not the rates.** The invention *rate*'s denominator is itself inflated by
-over-generation — each invented row contributes cells whose gold is absent — so the
-denominator fell from 181 to 73 as a direct consequence of the fix. The invariant statement
-is **61 invented cells → 4**.
+That second one is why scalar accuracy moved 90.0% → 99.2%. **Most of that gain was not the
+extractor improving — it was us no longer marking correct reads as wrong.** Saying otherwise
+would be taking credit for fixing our own instrument.
 
-**Still honest about what did not improve:**
-- **K6 got worse** (17.8% → 20.0%): a fifth of fields passing every validation rule are still
-  wrong. That is the documented blind spot — arithmetic passes happily on values read from
-  the wrong column — and it narrows the claim rather than blocking release.
-- Scalar exact match moved −0.8pp, within noise on 40 documents.
-- CORD still reports **UNCERTIFIED**, for one honest reason: 17 calibration documents against
-  a measured requirement of ~40. HuggingFace does not serve the CORD train split. Nothing to
-  fix in the engine; it needs more documents.
+**Still not certified**, for one honest reason: 17 calibration documents against a measured
+requirement of ~40. HuggingFace does not serve the CORD train split, so the corpus is 200
+documents. That is a corpus limitation, not an engine one, and the gate was not lowered.
 
 **Not measured:** handwriting. The hard corpus is degraded *printed* text — rotation, blur,
 low dpi, JPEG artefacts — not handwritten pages, so no handwriting claim is made here.

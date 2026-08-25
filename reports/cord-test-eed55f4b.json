@@ -1,15 +1,15 @@
 {
-  "run_id": "cord-test-c0d4c0d8",
-  "created_at": "2026-08-25T17:38:48.746936+00:00",
+  "run_id": "cord-test-eed55f4b",
+  "created_at": "2026-08-25T18:24:43.364357+00:00",
   "corpus": "cord",
   "split": "test",
   "schema_id": "cord_receipt.v2",
-  "schema_version": "aa26eb8a5dc0f9a5",
+  "schema_version": "def6c486eb7efe61",
   "n_documents": 40,
   "model": "claude-sonnet-5",
   "backend": "claude_cli",
   "sampling_control": "none",
-  "normalisation_spec_hash": "c4affa3d33e9e26f",
+  "normalisation_spec_hash": "65b1937262d1a89e",
   "split_manifest_hash": "f9e5130d327a0c55",
   "certified": false,
   "certificate": null,
@@ -21,17 +21,17 @@
     }
   ],
   "metrics": {
-    "n_fields": 576,
+    "n_fields": 580,
     "n_documents": 40,
-    "field_exact_match": 0.8993055555555556,
-    "field_exact_match_scalar": 0.8916666666666667,
-    "field_exact_match_line_item": 0.9047619047619048,
-    "false_invention_rate": 0.023391812865497075,
+    "field_exact_match": 0.9551724137931035,
+    "field_exact_match_scalar": 0.9916666666666667,
+    "field_exact_match_line_item": 0.9294117647058824,
+    "false_invention_rate": 0.03428571428571429,
     "false_invention_by_class": {
       "line_item": {
-        "rate": 0.0547945205479452,
-        "n_absent": 73.0,
-        "n_invented": 4.0
+        "rate": 0.07792207792207792,
+        "n_absent": 77.0,
+        "n_invented": 6.0
       },
       "scalar": {
         "rate": 0.0,
@@ -39,87 +39,87 @@
         "n_invented": 0.0
       }
     },
-    "n_absent_gold_fields": 171,
+    "n_absent_gold_fields": 175,
     "per_field": {
       "cash_price": {
-        "precision": 0.9130434782608695,
-        "recall": 0.9130434782608695,
-        "f1": 0.9130434782608695,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
         "support": 23.0,
         "n_predicted": 23.0
       },
       "change_price": {
-        "precision": 0.9130434782608695,
-        "recall": 0.9130434782608695,
-        "f1": 0.9130434782608695,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
         "support": 23.0,
         "n_predicted": 23.0
       },
       "line_items[].line_total": {
-        "precision": 0.8192771084337349,
-        "recall": 0.8192771084337349,
-        "f1": 0.819277108433735,
+        "precision": 0.9761904761904762,
+        "recall": 0.9879518072289156,
+        "f1": 0.9820359281437125,
         "support": 83.0,
-        "n_predicted": 83.0
+        "n_predicted": 84.0
       },
       "line_items[].name": {
-        "precision": 0.9036144578313253,
-        "recall": 0.9036144578313253,
-        "f1": 0.9036144578313253,
+        "precision": 0.8333333333333334,
+        "recall": 0.8433734939759037,
+        "f1": 0.8383233532934132,
         "support": 83.0,
-        "n_predicted": 83.0
+        "n_predicted": 84.0
       },
       "line_items[].quantity": {
-        "precision": 0.95,
+        "precision": 0.9620253164556962,
         "recall": 0.9620253164556962,
-        "f1": 0.9559748427672956,
+        "f1": 0.9620253164556962,
         "support": 79.0,
-        "n_predicted": 80.0
+        "n_predicted": 79.0
       },
       "line_items[].unit_price": {
-        "precision": 0.8421052631578947,
-        "recall": 0.8888888888888888,
-        "f1": 0.8648648648648649,
+        "precision": 0.8947368421052632,
+        "recall": 0.9444444444444444,
+        "f1": 0.918918918918919,
         "support": 18.0,
         "n_predicted": 19.0
       },
       "service_price": {
-        "precision": 0.75,
-        "recall": 0.75,
-        "f1": 0.75,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
         "support": 4.0,
         "n_predicted": 4.0
       },
       "subtotal_price": {
-        "precision": 0.7419354838709677,
-        "recall": 0.7419354838709677,
-        "f1": 0.7419354838709677,
+        "precision": 1.0,
+        "recall": 0.967741935483871,
+        "f1": 0.9836065573770492,
         "support": 31.0,
-        "n_predicted": 31.0
+        "n_predicted": 30.0
       },
       "tax_price": {
-        "precision": 0.6666666666666666,
-        "recall": 0.6666666666666666,
-        "f1": 0.6666666666666666,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
         "support": 21.0,
         "n_predicted": 21.0
       },
       "total_price": {
-        "precision": 0.85,
-        "recall": 0.85,
-        "f1": 0.85,
+        "precision": 0.975,
+        "recall": 0.975,
+        "f1": 0.975,
         "support": 40.0,
         "n_predicted": 40.0
       }
     },
-    "expected_calibration_error": 0.12519165868033158,
+    "expected_calibration_error": 0.05935526411668729,
     "calibration_bins": [
       {
         "bin_lower": 0.0,
         "bin_upper": 0.1,
         "n": 4.0,
         "mean_confidence": 0.0,
-        "accuracy": 0.75
+        "accuracy": 1.0
       },
       {
         "bin_lower": 0.1,
@@ -138,9 +138,9 @@
       {
         "bin_lower": 0.3,
         "bin_upper": 0.4,
-        "n": 24.0,
-        "mean_confidence": 0.333333,
-        "accuracy": 1.0
+        "n": 0.0,
+        "mean_confidence": NaN,
+        "accuracy": NaN
       },
       {
         "bin_lower": 0.4,
@@ -152,66 +152,74 @@
       {
         "bin_lower": 0.5,
         "bin_upper": 0.6,
-        "n": 16.0,
+        "n": 24.0,
         "mean_confidence": 0.5,
         "accuracy": 0.75
       },
       {
         "bin_lower": 0.6,
         "bin_upper": 0.7,
+        "n": 36.0,
+        "mean_confidence": 0.666667,
+        "accuracy": 0.9166666666666666
+      },
+      {
+        "bin_lower": 0.7,
+        "bin_upper": 0.8,
         "n": 0.0,
         "mean_confidence": NaN,
         "accuracy": NaN
       },
       {
-        "bin_lower": 0.7,
-        "bin_upper": 0.8,
-        "n": 41.0,
-        "mean_confidence": 0.7884140147221432,
-        "accuracy": 0.7804878048780488
-      },
-      {
         "bin_lower": 0.8,
         "bin_upper": 0.9,
-        "n": 199.0,
-        "mean_confidence": 0.8653999356971702,
-        "accuracy": 0.914572864321608
+        "n": 0.0,
+        "mean_confidence": NaN,
+        "accuracy": NaN
       },
       {
         "bin_lower": 0.9,
         "bin_upper": 1.0,
-        "n": 276.0,
-        "mean_confidence": 1.0,
-        "accuracy": 0.9021739130434783
+        "n": 500.0,
+        "mean_confidence": 0.9728521303753572,
+        "accuracy": 0.966
       }
     ],
     "validated_but_wrong": {
-      "rate": 0.2,
-      "n_validated": 130.0,
-      "n_wrong": 26.0
+      "rate": 0.0,
+      "n_validated": 137.0,
+      "n_wrong": 0.0
     },
-    "distinct_score_values": 161,
+    "distinct_score_values": 164,
     "alpha": 0.05,
     "threshold_source": "derived_in_sample",
     "certified": false,
-    "threshold": null,
-    "coverage": 0.0,
-    "note": "no threshold achieves selective risk <= 0.05; everything routes to review",
+    "threshold": 0.9112031461147292,
+    "coverage": 1.0,
+    "selective_risk": 0.008333333333333333,
+    "n_accepted": 240,
+    "n_errors_accepted": 2,
+    "document_stp": {
+      "stp": 0.975,
+      "stp_accepted": 1.0,
+      "n_documents": 40.0,
+      "n_silent_failures": 1.0
+    },
     "coverage_scope": "scalar_fields_only",
     "n_certified_scope_fields": 240,
     "line_items_excluded_from_certification": true
   },
-  "cost_usd": 2.054179,
-  "cost_per_1000_docs": 51.3545,
-  "tokens": 564231,
-  "wall_seconds": 1147.14,
+  "cost_usd": 1.801437,
+  "cost_per_1000_docs": 45.0359,
+  "tokens": 529925,
+  "wall_seconds": 998.85,
   "cache_hits": 0,
   "kill_criteria": {
     "K1": {
       "criterion": "field exact match on clean native-text documents < 70%",
       "release_blocker": false,
-      "observed": 0.8993055555555556,
-      "observed_str": "0.8993",
+      "observed": 0.9551724137931035,
+      "observed_str": "0.9552",
       "bound": 0.7,
       "tripped": false
     },
@@ -232,18 +240,18 @@
     "K4": {
       "criterion": "false-invention rate on absent fields > 5%",
       "release_blocker": true,
-      "observed": 0.023391812865497075,
-      "observed_str": "0.0234",
+      "observed": 0.03428571428571429,
+      "observed_str": "0.0343",
       "bound": 0.05,
       "tripped": false
     },
     "K6": {
       "criterion": "validated-but-wrong rate > 10%",
       "release_blocker": false,
-      "observed": 0.2,
-      "observed_str": "0.2000",
+      "observed": 0.0,
+      "observed_str": "0.0000",
       "bound": 0.1,
-      "tripped": true
+      "tripped": false
     },
     "K5": {
       "criterion": "fails to beat free OCR + rules on the hard-case corpus",

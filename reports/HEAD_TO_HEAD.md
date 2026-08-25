@@ -1,6 +1,6 @@
 # Head-to-head — Ledger vs free OCR + rules
 
-Corpus `hard-photos` (test split, 64 documents). Both sides scored on the **same documents, the same splits and the same frozen normalisation spec** (`c4affa3d33e9e26f`).
+Corpus `hard-photos` (test split, 64 documents). Both sides scored on the **same documents, the same splits and the same frozen normalisation spec** (`65b1937262d1a89e`).
 
 The baseline is RapidOCR (PaddleOCR models) plus a label-keyed rule set — deliberately a stronger baseline than Tesseract, so that beating it means more.
 
@@ -50,9 +50,9 @@ The baseline is RapidOCR (PaddleOCR models) plus a label-keyed rule set — deli
 
 ## Provenance
 
-- Ledger report: `hard-photos-test-c7b4b14b.json` · model `claude-sonnet-5` · backend `claude_cli`
+- Ledger report: `hard-photos-test-354778f7.json` · model `claude-sonnet-5` · backend `claude_cli`
 - Baseline report: `ocr_baseline_hard.json` · `rapidocr + rules`
-- Normalisation spec: `c4affa3d33e9e26f`
+- Normalisation spec: `65b1937262d1a89e`
 - Split manifest: `ac7945e836a5a719`
 
 Reproduce: `make corpus-hard && make bench && python scripts/ocr_baseline.py ...`

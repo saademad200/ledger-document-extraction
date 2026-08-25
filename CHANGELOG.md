@@ -93,6 +93,24 @@ K6 moved the wrong way (17.8% -> 20.0%) and remains tripped. It narrows the clai
 blocking release, and it is the documented validation blind spot: arithmetic passes happily on
 values read from the wrong column.
 
+### Both CORD blockers cleared
+
+  field exact match      83.8% -> 95.5%   (scalar 90.0% -> 99.2%)
+  K4 false invention     21.9% -> 3.4%    (blocker was >5%)
+  K6 validated-but-wrong 17.8% -> 0.0%    (threshold >10%)
+
+K4 was a genuine defect: line-item row over-generation, fixed by a schema description
+change with no engine code, measured on train first (12.0% -> 0.0% of documents).
+
+K6 was not the model at all. Half of it was a near-vacuous rule set — "validated" meant
+"parses as a number" — now replaced with a real cross-field sum rule. The other half was
+our own scorer: 47 of 691 gold money values were unparseable by our spec and every one was
+charged to the extractor.
+
+**Attribution note on the headline:** scalar accuracy moved 90.0% -> 99.2%, and most of
+that was the scorer fix rather than the extractor improving. Reporting it as an accuracy
+gain without saying so would be taking credit for repairing our own instrument.
+
 ### Known limitations (stated, not hidden)
 - **No CORD number yet.** The headline claim waits on it. The synthetic corpus is saturated
   (100.0% field exact match) and cannot support a product claim.
@@ -111,6 +129,7 @@ values read from the wrong column.
 |---|---|---|
 | 2026-08-25 | `d2d21ff092dcc195` | initial frozen normalisation spec |
 | 2026-08-25 | `c4affa3d33e9e26f` | numeric magnitudes beyond 1e30 are unparseable |
+| 2026-08-25 | `65b1937262d1a89e` | alphabetic currency prefixes (`Rp.`, `Rs`, `USD`) stripped when a digit follows; no-minor-unit locales treat any 3-digit tail as grouping |
 
 **On the second change.** A real benchmark run raised `decimal.Overflow` on one document: the
 model emitted a value whose exponent overflowed `Decimal.normalize()`. Values beyond 1e30 are
