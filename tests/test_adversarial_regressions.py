@@ -319,3 +319,107 @@ class TestF10LeakageGuardAtTheRealBoundary:
             ingested = ing.ingest(invoice_pdf)
         with pytest.raises(LeakageError):
             build_blocks(ingested, invoice_schema, Strategy.HUNTER, few_shot=held_out[:2])
+
+
+class TestF1LabelPrefixOwnership:
+    """The single worst defect found: alias `Total` owned printed `Total Discount`.
+
+    On the SHIPPED CORD schema a receipt reading `Total Discount 5.000 / Total Bayar 48.000`
+    had the discount accepted as the invoice total at confidence 0.98, straight-through. The
+    defence written to catch exactly that stayed silent because the wrong line's label began
+    with a listed alias.
+    """
+
+    @pytest.mark.parametrize(
+        ("aliases", "printed", "owned"),
+        [
+            (["Total"], "Total Discount", False),
+            (["Total"], "Total Item", False),
+            (["Total"], "Total Qty", False),
+            (["Total", "Total Bayar"], "Total Bayar", True),
+            (["Total"], "Total", True),
+            (["VAT"], "VAT 20%", True),            # a qualifier narrows the same quantity
+            (["VAT"], "VAT (10%)", True),
+            (["total amount"], "Amount", False),   # reverse containment removed
+            (["Invoice Date"], "Payment Due Date", False),
+        ],
+    )
+    def test_ownership(self, aliases: list[str], printed: str, owned: bool) -> None:
+        from ledger.anchor import _owns_label
+
+        assert _owns_label(aliases, printed) is owned
+
+    def test_a_discount_line_is_not_accepted_as_the_total(
+        self, invoice_schema: DocumentSchema, tmp_path: Path
+    ) -> None:
+        """End-to-end on the real decision path, with a permissive threshold."""
+        from reportlab.pdfgen import canvas
+
+        pdf = tmp_path / "disc.pdf"
+        c = canvas.Canvas(str(pdf), pagesize=(595, 420))
+        c.setFont("Helvetica", 12)
+        for i, line in enumerate([
+            "ACME SUPPLIES LTD", "Invoice No: INV-2026-0871", "Date: 14/03/2026",
+            "Subtotal: 1,140.00", "Total Discount: 5.00", "VAT 20%: 228.00",
+            "TOTAL DUE: 1,368.00",
+        ]):
+            c.drawString(40, 380 - i * 40, line)
+        c.save()
+
+        wrong = dict(TRUTH) | {"total_amount": "5.00"}
+        engine = LedgerEngine(invoice_schema, FakeBackend([wrong, wrong]),
+                              certificate=make_certificate(0.01), fast_path=False)
+        result = engine.process(pdf)
+        total = next(f for f in result.fields if f.name == "total_amount")
+        assert total.decision is Decision.REVIEW
+        assert not result.straight_through
+
+
+class TestF2RowFallbackSimilarity:
+    """Invented and missed rows were structurally impossible whenever row counts matched.
+
+    The positional fallback paired every leftover predicted row with a leftover gold row with
+    no similarity check at all, so a table of entirely wrong rows reported row_precision 1.0,
+    row_recall 1.0, zero invented and zero missed — and K4, a release blocker, ended up
+    decided by row COUNT rather than row CONTENT.
+    """
+
+    @pytest.fixture
+    def table_schema(self) -> DocumentSchema:
+        return DocumentSchema.model_validate({
+            "id": "t", "name": "T",
+            "fields": [{"name": "total", "type": "money", "description": "t"}],
+            "tables": [{"name": "rows", "description": "r", "columns": [
+                {"name": "name", "type": "string", "description": "n"},
+                {"name": "amount", "type": "money", "description": "a"},
+            ]}],
+        })
+
+    def test_entirely_wrong_rows_with_equal_counts_are_counted(
+        self, table_schema: DocumentSchema
+    ) -> None:
+        from ledger.tables import compare_tables
+
+        gold = [{"name": "Nasi Goreng Spesial", "amount": "25.000"},
+                {"name": "Es Teh Manis", "amount": "5.000"}]
+        pred = [{"name": "Ayam Bakar", "amount": "30.000"},
+                {"name": "Jus Alpukat", "amount": "12.000"}]
+        c = compare_tables({"rows": pred}, {"rows": gold}, table_schema)["rows"]
+        assert c.n_matched == 0
+        assert c.n_invented_rows == 2
+        assert c.n_missed_rows == 2
+        assert c.row_precision == 0.0
+        assert c.row_recall == 0.0
+
+    def test_a_genuinely_misread_description_still_pairs(
+        self, table_schema: DocumentSchema
+    ) -> None:
+        """The fallback must still rescue the case it exists for."""
+        from ledger.tables import compare_tables
+
+        gold = [{"name": "Hex bolt kit", "amount": "25.50"}]
+        pred = [{"name": "Hex b0lt kit", "amount": "25.50"}]
+        c = compare_tables({"rows": pred}, {"rows": gold}, table_schema)["rows"]
+        assert c.n_matched == 1
+        assert c.n_invented_rows == 0
+        assert c.n_missed_rows == 0

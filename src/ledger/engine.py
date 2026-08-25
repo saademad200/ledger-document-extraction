@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from dataclasses import replace as _replace_anchor
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
@@ -321,6 +322,19 @@ class LedgerEngine:
                 competing_labels=_competing_labels(self.schema, spec.name),
             )
 
+        # A conflicting label is NOT evidence of a misread when the field it names extracted
+        # the very same value. On a receipt with no tax the subtotal and the total are one
+        # printed number, so the total legitimately sits under `Subtotal:` -- flagging that
+        # sends a correct value to review for doing nothing wrong.
+        anchors = {
+            name: (
+                _replace_anchor(a, label_conflict=None, ambiguous_placement=True)
+                if _conflict_is_a_shared_value(a, name, hunter.values, self.schema)
+                else a
+            )
+            for name, a in anchors.items()
+        }
+
         coherence = spatial_coherence(list(anchors.values()))
 
         for spec in self.schema.fields:
@@ -485,10 +499,18 @@ class LedgerEngine:
             return Decision.REVIEW, reasons
 
         if signals_weak_enough_to_block(anchor):
-            reasons.append(
-                "the only positive evidence is validation, which passes just as happily on "
-                "values read from the wrong column"
-            )
+            if anchor.ambiguous_placement:
+                reasons.append(
+                    "the value is on the page, but never under a label this field "
+                    "recognises — nothing confirms it belongs to this field rather than a "
+                    "neighbouring one. Add the printed wording to the field's aliases if it "
+                    "is correct."
+                )
+            else:
+                reasons.append(
+                    "the only positive evidence is validation, which passes just as happily "
+                    "on values read from the wrong column"
+                )
             return Decision.REVIEW, reasons
 
         if anchor.is_miss_signal:
@@ -513,6 +535,46 @@ class LedgerEngine:
 
         reasons.append(f"score {confidence:.3f} below certified threshold {threshold:.3f}")
         return Decision.REVIEW, reasons
+
+
+def _conflict_is_a_shared_value(
+    anchor: Anchor, field_name: str, values: dict[str, Any], schema: DocumentSchema
+) -> bool:
+    """Does the conflicting label belong to a field holding the SAME value?
+
+    If so the document prints one number that serves both fields, and the "conflict" is an
+    artifact of that rather than a misread. Downgraded to unconfirmed placement instead of
+    cleared outright: we still could not positively confirm this field's own label.
+    """
+    if anchor.label_conflict is None:
+        return False
+
+    from ledger.anchor import _owns_label
+
+    spec = schema.field(field_name)
+    mine = normalise(
+        values.get(field_name), spec.type,
+        locale=schema.field_locale(field_name),
+        date_order=schema.field_date_order(field_name),
+        enum_values=spec.enum_values,
+    )
+    if isinstance(mine, Absent):
+        return False
+
+    for other in schema.fields:
+        if other.name == field_name:
+            continue
+        if not _owns_label(_field_labels(other), anchor.label_conflict):
+            continue
+        theirs = normalise(
+            values.get(other.name), other.type,
+            locale=schema.field_locale(other.name),
+            date_order=schema.field_date_order(other.name),
+            enum_values=other.enum_values,
+        )
+        if not isinstance(theirs, Absent) and theirs == mine:
+            return True
+    return False
 
 
 def _mean_ocr_confidence(ingested: IngestResult) -> float | None:

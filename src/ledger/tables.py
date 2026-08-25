@@ -26,9 +26,15 @@ still there.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from difflib import SequenceMatcher
 from typing import TYPE_CHECKING, Any
 
 from ledger.normalise import ABSENT, normalise, values_equal
+
+# How similar two row keys must be before the positional fallback will pair them. Set low on
+# purpose: it exists to rescue a MISREAD description on an obviously-corresponding row
+# (`Hex b0lt kit` for `Hex bolt kit`), not to pair unrelated products.
+ROW_FALLBACK_SIMILARITY = 0.6
 
 if TYPE_CHECKING:
     from ledger.schema import DocumentSchema, TableSpec
@@ -149,9 +155,29 @@ def match_rows(
             unused_gold.remove(hit)
             matches.append(RowMatch(pi, hit, predicted[pi], gold[hit]))
 
-    # Positional fallback for leftovers, in original order.
-    for pi, gi in zip(unmatched_pred, list(unused_gold), strict=False):
+    # Positional fallback for leftovers -- but ONLY when the two keys actually resemble each
+    # other. Pairing unconditionally made `n_invented_rows` and `n_missed_rows` structurally
+    # impossible whenever the row counts happened to match: a table of entirely wrong rows
+    # paired one-to-one with gold and reported row_precision 1.0, row_recall 1.0, zero
+    # invented, zero missed. Cell accuracy was flattered from an honest 0.333 to 0.625, and
+    # K4 -- a release blocker -- ended up decided by row COUNT rather than row CONTENT.
+    still_unused = list(unused_gold)
+    for pi in list(unmatched_pred):
+        if not still_unused:
+            break
+        gi = still_unused[0]
+        ratio = SequenceMatcher(
+            None,
+            str(_key_of(predicted[pi], key, spec) or ""),
+            str(_key_of(gold[gi], key, spec) or ""),
+        ).ratio()
+        if ratio < ROW_FALLBACK_SIMILARITY:
+            continue  # not the same row misread -- leave both to be counted honestly
+        still_unused.pop(0)
+        unmatched_pred.remove(pi)
         matches.append(RowMatch(pi, gi, predicted[pi], gold[gi]))
+    unused_gold = still_unused
+
     paired_pred = {m.predicted_index for m in matches}
     paired_gold = {m.gold_index for m in matches}
 

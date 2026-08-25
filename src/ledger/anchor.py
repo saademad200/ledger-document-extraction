@@ -85,9 +85,10 @@ class Anchor:
     # Presence on the page is not provenance: a subtotal read as the total, or a due date
     # read as the invoice date, is present, unique, exactly matched -- and wrong.
     label_conflict: str | None = None
-    # The value appears several times and none of them sits under this field's own label.
-    # Weaker than a label conflict -- it is an absence of positive placement evidence rather
-    # than evidence of misplacement -- so it damps the score instead of overriding it.
+    # No occurrence of the value sits under a label this field recognises, and none sits
+    # under another declared field's label either. Weaker than a conflict -- an absence of
+    # positive placement evidence, not evidence of misplacement -- so it damps the score
+    # rather than overriding the decision.
     ambiguous_placement: bool = False
     meta: dict[str, Any] = field(default_factory=dict)
 
@@ -170,9 +171,12 @@ def match_quality(anchor: Anchor) -> float:
         # many occurrences decay smoothly towards ~0.6 of it rather than falling off a cliff.
         blended *= 1.0 / (1.0 + 0.12 * (anchor.occurrences - 1))
     if anchor.ambiguous_placement:
-        # Repeated, and never once under this field's own label. Presence has stopped being
-        # evidence: it is as consistent with a line-item amount as with the total.
-        blended *= 0.45
+        # Never once under a label this field recognises. Presence has stopped being
+        # evidence: the string is as consistent with a neighbouring quantity as with this
+        # one. Damped below the weak-anchor threshold on purpose, so the decision layer
+        # routes it to review -- accepting a value nothing confirms is the failure this
+        # product exists to prevent, and a correct value sent to review costs far less.
+        blended *= 0.30
     return max(0.0, min(1.0, blended))
 
 
@@ -322,17 +326,41 @@ def _line_labels_for(page_text: str, value: str) -> list[str | None]:
     return out
 
 
+# Tokens that may follow an alias without changing WHICH field is meant. `VAT` and `VAT 20%`
+# are the same field; `Total` and `Total Discount` are not. The list is deliberately tiny --
+# anything not on it is treated as naming a different quantity.
+_LABEL_QUALIFIERS: frozenset[str] = frozenset({
+    "incl", "incl.", "including", "excl", "excl.", "excluding", "inc", "exc", "net",
+    "gross", "amount", "amt", "due", "payable", "price", "value", "total",
+})
+
+
+def _is_qualifier(token: str) -> bool:
+    """A trailing token that narrows an alias rather than renaming it."""
+    if token in _LABEL_QUALIFIERS:
+        return True
+    # Rates and figures: `20%`, `(10%)`, `2026`.
+    stripped = token.strip("()%:").replace(".", "").replace(",", "")
+    return bool(stripped) and stripped.isdigit()
+
+
 def _owns_label(own_labels: Sequence[str], printed: str) -> bool:
     """Would one of this field's labels account for the printed one?
 
-    Direction matters, and getting it wrong breaks in both directions:
+    The word-prefix rule used to be unconditional, and it was the single worst defect in the
+    product. `configs/cord_receipt.json` gives `total_price` the alias `Total`; unconditional
+    prefixing meant that alias OWNED a printed `Total Discount`, so a receipt reading
+    `Total Discount 5.000 / Total Bayar 48.000` had the discount accepted as the invoice
+    total at confidence 0.98, straight-through. The one defence written to catch exactly that
+    stayed silent because the wrong line's label began with a listed alias.
 
-    * An alias that is a **word-prefix** of the printed label DOES explain it -- a schema
-      alias of `VAT` legitimately accounts for a printed `VAT 20%`, because the extra token
-      is a qualifier on the same thing.
-    * An alias that is only a **word-suffix** does NOT -- `Date` must not account for
-      `Payment Due Date`, because the leading qualifier changes which field it is. That is
-      the exact misread this whole check exists to catch.
+    A prefix now only counts when every token it adds is a **qualifier** -- something that
+    narrows the same quantity (`VAT` -> `VAT 20%`) rather than naming a different one
+    (`Total` -> `Total Discount`).
+
+    Reverse containment (`printed_key in key`) is gone too. It let an alias of
+    `total amount` own a bare printed `Amount`, which is the same failure wearing the other
+    direction. A schema that needs `Amount` should say so; that is what aliases are for.
     """
     printed_key = _squash(printed)
     printed_words = printed_key.split()
@@ -340,10 +368,16 @@ def _owns_label(own_labels: Sequence[str], printed: str) -> bool:
         key = _squash(label)
         if len(key) < 3:
             continue
-        if key == printed_key or printed_key in key:
+        if key == printed_key:
             return True
         key_words = key.split()
-        if printed_words[: len(key_words)] == key_words:
+        extends_alias = (
+            len(printed_words) > len(key_words)
+            and printed_words[: len(key_words)] == key_words
+        )
+        if extends_alias and all(
+            _is_qualifier(tok) for tok in printed_words[len(key_words):]
+        ):
             return True
     return False
 
@@ -354,16 +388,23 @@ def _detect_label_conflict_by_line(
     own_labels: Sequence[str],
     competing_labels: Sequence[str],
 ) -> tuple[str | None, bool]:
-    """(conflicting label, placement_is_ambiguous) for a value across the whole page.
+    """(conflicting label, placement_is_unconfirmed) for a value across the whole page.
 
-    Returns a conflict only when *no* occurrence sits under one of this field's own labels
-    AND at least one sits under a label belonging to something else. One occurrence in the
-    right place explains the value, so it is enough to clear it.
+    Three outcomes, in decreasing strength of evidence:
 
-    `placement_is_ambiguous` is the weaker outcome: the value appears somewhere, but never
-    under this field's label and never under an identifiable foreign one either -- a bare
-    table row. That is an absence of positive evidence rather than evidence of a misread,
-    so the caller damps the score rather than overriding the decision.
+    * **Conflict** -- no occurrence sits under one of this field's labels, and at least one
+      sits under a label belonging to a *different declared field*. That is positive evidence
+      of a misread, and the caller overrides the decision.
+    * **Unconfirmed** -- the value only ever appears under labels we do not recognise. We
+      cannot say it is the wrong field, only that nothing confirms it is the right one. The
+      caller damps the score instead of asserting a misread.
+    * **Clear** -- some occurrence sits under one of this field's own labels.
+
+    The previous version collapsed the middle case into the first via
+    `len(lab.split()) <= 4`, which accepted *any* short non-numeric prefix as a "foreign
+    label". A correct total printed under `Amount Due:` was declared a probable wrong-field
+    read and forced to review. That is the same false-positive class the adjacency comment
+    above says was removed, returning through a different door.
     """
     labels = _line_labels_for(page_text, value)
     if not labels:
@@ -373,15 +414,17 @@ def _detect_label_conflict_by_line(
     if any(_owns_label(own_labels, lab) for lab in named):
         return None, False
 
-    known_foreign = [
-        lab for lab in named
-        if _owns_label(list(competing_labels), lab) or ":" in lab or len(lab.split()) <= 4
-    ]
-    if known_foreign and own_labels:
-        return known_foreign[0], False
+    # Positive evidence of misattribution: the label belongs to another declared field.
+    for lab in named:
+        if competing_labels and _owns_label(list(competing_labels), lab):
+            return lab, False
 
-    # Appeared only in unlabelled positions. Ambiguous when it appeared more than once,
-    # because a single unlabelled occurrence is common and uninformative on its own.
+    if named:
+        # Printed under something, but nothing we can identify. Not a misread claim.
+        return None, True
+
+    # Only ever in unlabelled positions (a bare table row). A single such occurrence is
+    # common and uninformative; several mean "it appears somewhere" has stopped saying much.
     return None, len(labels) > 1
 
 

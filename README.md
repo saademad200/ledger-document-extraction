@@ -309,6 +309,15 @@ caching, Batch API) is there for production deployment on a client's own key.
 
 ```bash
 pip install 'ledger-extract[ocr]'   # OCR anchoring for scanned/photographed pages
+pip install 'ledger-extract[api]'   # the optional HTTP service
+```
+
+Docker, verified end to end (601 MB, runs as a non-root `ledger` user). Shipped schemas are
+at `/app/configs` and the working directory is `/data`, so use the absolute path:
+
+```bash
+docker build -t ledger .
+docker run --rm -v "$PWD:/data" ledger extract invoice.pdf --schema /app/configs/invoice.json
 ```
 
 ## Use

@@ -23,6 +23,17 @@ RUN useradd --create-home --uid 10001 ledger \
  && chown -R ledger:ledger /app /data
 USER ledger
 
+# Shipped schemas live at /app/configs, and WORKDIR is /data so a bind-mounted document
+# directory is the natural relative root. That means the README's `--schema configs/...`
+# does NOT resolve inside the container -- verified by running it. Point at the absolute
+# path, or mount your own configs over /data:
+#
+#   docker run --rm -v "$PWD:/data" ledger:latest \
+#       extract invoice.pdf --schema /app/configs/invoice.json
+#
+ENV LEDGER_CONFIG_DIR=/app/configs
+ENV LEDGER_SCHEMAS=/app/configs
+
 # Local-only by default. Nothing leaves the container unless the operator wires it out.
 VOLUME ["/data"]
 WORKDIR /data
