@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: lint · types · tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install poppler (page rendering)
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils
+
+      - uses: astral-sh/setup-uv@v3
+
+      - name: Install
+        run: |
+          uv venv .venv
+          uv pip install --python .venv/bin/python -e ".[dev]"
+
+      - name: Lint
+        run: .venv/bin/python -m ruff check src tests scripts
+
+      - name: Types (strict)
+        run: .venv/bin/python -m mypy
+
+      - name: Tests
+        run: .venv/bin/python -m pytest -q --cov=ledger --cov-report=term-missing
+
+  harness-integrity:
+    name: measuring-instrument integrity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v3
+      - name: Install
+        run: |
+          uv venv .venv
+          uv pip install --python .venv/bin/python -e ".[dev]"
+
+      # These are not ordinary tests. They assert that the things that would make every
+      # published number meaningless are still impossible: a changed comparison rule, a
+      # leaked held-out document, a collapsed score distribution.
+      - name: Normalisation spec hash is unchanged
+        run: |
+          .venv/bin/python -m pytest tests/test_normalise.py::TestSpecHash -q
+
+      - name: Held-out data cannot reach a prompt
+        run: |
+          .venv/bin/python -m pytest tests/test_corpus.py::TestLeakageGuard -q
+
+      - name: Calibration halves stay disjoint
+        run: |
+          .venv/bin/python -m pytest tests/test_corpus.py::TestCalibrationHalves -q
+
+      - name: Confident-wrong defences hold
+        run: |
+          .venv/bin/python -m pytest \
+            "tests/test_engine.py::TestHallucinationIsBlocked" \
+            "tests/test_engine.py::TestValidationCannotCertifyAlone" \
+            "tests/test_engine.py::TestUncalibratedRefusal" -q
+
+  benchmark-regression:
+    name: accuracy regression gate
+    runs-on: ubuntu-latest
+    # The benchmark needs live model access, which CI does not have. The gate therefore runs
+    # against the COMMITTED baseline report: a merge that lowers a published number, or that
+    # ships without re-running the benchmark after touching the engine, fails here.
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v3
+      - name: Install
+        run: |
+          uv venv .venv
+          uv pip install --python .venv/bin/python -e ".[dev]"
+
+      - name: Compare against the committed baseline
+        run: .venv/bin/python scripts/check_regression.py --baseline reports/BASELINE.json

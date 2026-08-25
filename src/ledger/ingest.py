@@ -1,0 +1,383 @@
+"""Ingestion -- turn a file into page evidence the rest of the engine can reason over.
+
+The important output is not the rendered image; it is `PageEvidence.text` and its token
+boxes. That text is the ground the anchor stands on: it is how we check, without a model
+call, that a value the model returned actually appears on the page it claims to have read it
+from. A document with no recoverable text is a document where our strongest hallucination
+defence is unavailable, and the engine needs to know that explicitly rather than discover it
+implicitly -- hence `text_layer` on every page.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import shutil
+import subprocess
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Literal
+
+__all__ = [
+    "Ingestor",
+    "PageEvidence",
+    "Token",
+    "ingest",
+]
+
+TextLayer = Literal["native", "ocr", "none", "unavailable"]
+
+IMAGE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp", ".tif", ".tiff", ".bmp"})
+
+
+@dataclass(frozen=True)
+class Token:
+    """One word with its position on the page, in PDF points, origin top-left."""
+
+    text: str
+    x0: float
+    top: float
+    x1: float
+    bottom: float
+
+    @property
+    def bbox(self) -> tuple[float, float, float, float]:
+        return (self.x0, self.top, self.x1, self.bottom)
+
+
+@dataclass
+class PageEvidence:
+    """Everything we know about one page before any model sees it."""
+
+    page_number: int  # 1-indexed, matching how a human refers to a page
+    text: str = ""
+    tokens: list[Token] = field(default_factory=list)
+    width: float = 0.0
+    height: float = 0.0
+    text_layer: TextLayer = "none"
+    image_path: Path | None = None
+    meta: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def has_text(self) -> bool:
+        """Whether the anchor's strongest check is available for this page."""
+        return bool(self.text.strip())
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "page_number": self.page_number,
+            "text_layer": self.text_layer,
+            "n_tokens": len(self.tokens),
+            "n_chars": len(self.text),
+            "width": self.width,
+            "height": self.height,
+            "has_image": self.image_path is not None,
+        }
+
+
+@dataclass
+class IngestResult:
+    doc_hash: str
+    path: Path
+    pages: list[PageEvidence]
+    kind: Literal["pdf", "image"]
+    warnings: list[str] = field(default_factory=list)
+
+    @property
+    def n_pages(self) -> int:
+        return len(self.pages)
+
+    @property
+    def native_text_available(self) -> bool:
+        """True only if EVERY page has a NATIVE text layer.
+
+        Deliberately strict on two counts. A mixed document where page 3 is a scan cannot
+        use the fast path wholesale -- that would skip escalation exactly where escalation
+        was needed. And OCR text does not count: it is good enough to anchor against, but
+        not good enough to skip the cross-check on.
+        """
+        return bool(self.pages) and all(p.text_layer == "native" for p in self.pages)
+
+    @property
+    def any_text_available(self) -> bool:
+        """Whether anchoring can run at all, from any source."""
+        return any(p.has_text for p in self.pages)
+
+    @property
+    def ocr_used(self) -> bool:
+        return any(p.text_layer == "ocr" for p in self.pages)
+
+    def full_text(self) -> str:
+        return "\n\n".join(p.text for p in self.pages)
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "doc_hash": self.doc_hash,
+            "path": str(self.path),
+            "kind": self.kind,
+            "n_pages": self.n_pages,
+            "native_text_available": self.native_text_available,
+            "ocr_used": self.ocr_used,
+            "pages": [p.as_dict() for p in self.pages],
+            "warnings": self.warnings,
+        }
+
+
+class Ingestor:
+    """Reads PDFs and images into `PageEvidence`.
+
+    Rasterisation is lazy: PDFs with a usable text layer never need to be rendered, which is
+    both the cost fast-path and the accuracy fast-path.
+    """
+
+    def __init__(
+        self,
+        *,
+        dpi: int = 200,
+        render_dir: str | Path | None = None,
+        ocr: bool = True,
+    ) -> None:
+        self.dpi = dpi
+        # On by default: without a text layer the anchor cannot run, and the primary
+        # hallucination defence is silently unavailable on exactly the hardest documents.
+        self.use_ocr = ocr
+        self._ocr_engine: Any | None = None
+        self._render_dir = Path(render_dir) if render_dir else None
+        self._owns_render_dir = render_dir is None
+        self._tempdir: tempfile.TemporaryDirectory[str] | None = None
+
+    # --- lifecycle ----------------------------------------------------------------------
+
+    @property
+    def render_dir(self) -> Path:
+        if self._render_dir is None:
+            self._tempdir = tempfile.TemporaryDirectory(prefix="ledger-render-")
+            self._render_dir = Path(self._tempdir.name)
+        self._render_dir.mkdir(parents=True, exist_ok=True)
+        return self._render_dir
+
+    @property
+    def ocr_engine(self) -> Any | None:
+        if not self.use_ocr:
+            return None
+        if self._ocr_engine is None:
+            from ledger.ocr import OcrEngine, ocr_available
+
+            if not ocr_available():
+                return None
+            self._ocr_engine = OcrEngine()
+        return self._ocr_engine
+
+    def _apply_ocr(self, pages: list[PageEvidence], warnings: list[str]) -> None:
+        """Give text-less pages a text layer so values can be anchored against something.
+
+        Only pages that have no text of their own are touched: a native text layer is
+        strictly better evidence than OCR and must never be overwritten by it.
+        """
+        engine = self.ocr_engine
+        targets = [p for p in pages if not p.has_text and p.image_path is not None]
+        if not targets:
+            return
+        if engine is None:
+            warnings.append(
+                f"{len(targets)} page(s) have no text layer and OCR is unavailable: values "
+                f"on those pages cannot be anchored, so nothing on them can be auto-accepted"
+            )
+            return
+
+        for page in targets:
+            assert page.image_path is not None
+            result = engine.read(page.image_path)
+            if not result.usable:
+                warnings.append(
+                    f"page {page.page_number}: OCR recovered no usable text; anchoring "
+                    f"unavailable for this page"
+                )
+                continue
+            page.text = result.text
+            page.tokens = result.tokens
+            page.text_layer = "ocr"
+            page.meta["ocr_confidence"] = round(result.mean_confidence, 4)
+            page.meta["ocr_boxes"] = result.n_boxes
+
+    def close(self) -> None:
+        if self._tempdir is not None:
+            self._tempdir.cleanup()
+            self._tempdir = None
+            self._render_dir = None
+
+    def __enter__(self) -> Ingestor:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+    # --- entry point --------------------------------------------------------------------
+
+    def ingest(self, path: str | Path, *, render: bool | None = None) -> IngestResult:
+        """Read a document.
+
+        `render=None` renders only when there is no text layer to fall back on; `True` forces
+        rasterisation (needed when we want the model to *see* the page rather than read its
+        text), `False` never renders.
+        """
+        p = Path(path)
+        if not p.exists():
+            raise FileNotFoundError(p)
+        doc_hash = hashlib.sha256(p.read_bytes()).hexdigest()
+
+        if p.suffix.lower() == ".pdf":
+            return self._ingest_pdf(p, doc_hash, render=render)
+        if p.suffix.lower() in IMAGE_SUFFIXES:
+            return self._ingest_image(p, doc_hash)
+        raise ValueError(f"unsupported document type {p.suffix!r} ({p.name})")
+
+    # --- pdf ----------------------------------------------------------------------------
+
+    def _ingest_pdf(
+        self, path: Path, doc_hash: str, *, render: bool | None
+    ) -> IngestResult:
+        warnings: list[str] = []
+        pages: list[PageEvidence] = []
+
+        try:
+            import pdfplumber
+        except ImportError:
+            warnings.append(
+                "pdfplumber not installed: no text layer, no anchoring. "
+                "Every field loses its strongest hallucination check."
+            )
+            return self._pdf_without_text(path, doc_hash, warnings)
+
+        try:
+            with pdfplumber.open(str(path)) as pdf:
+                for i, page in enumerate(pdf.pages, start=1):
+                    text = page.extract_text() or ""
+                    tokens = [
+                        Token(
+                            text=w["text"],
+                            x0=float(w["x0"]),
+                            top=float(w["top"]),
+                            x1=float(w["x1"]),
+                            bottom=float(w["bottom"]),
+                        )
+                        for w in page.extract_words()
+                    ]
+                    pages.append(
+                        PageEvidence(
+                            page_number=i,
+                            text=text,
+                            tokens=tokens,
+                            width=float(page.width),
+                            height=float(page.height),
+                            text_layer="native" if text.strip() else "none",
+                        )
+                    )
+        except Exception as exc:  # a malformed PDF must degrade, not crash the batch
+            warnings.append(f"pdfplumber failed to read {path.name}: {exc}")
+            return self._pdf_without_text(path, doc_hash, warnings)
+
+        needs_render = render is True or (render is None and not all(p.has_text for p in pages))
+        if needs_render:
+            rendered = self._render_pdf(path, doc_hash, warnings)
+            for evidence in pages:
+                evidence.image_path = rendered.get(evidence.page_number)
+
+        if not any(p.has_text for p in pages):
+            warnings.append(
+                f"{path.name}: no native text layer (scanned or image-only)."
+            )
+        self._apply_ocr(pages, warnings)
+        return IngestResult(doc_hash=doc_hash, path=path, pages=pages, kind="pdf",
+                            warnings=warnings)
+
+    def _pdf_without_text(
+        self, path: Path, doc_hash: str, warnings: list[str]
+    ) -> IngestResult:
+        rendered = self._render_pdf(path, doc_hash, warnings)
+        pages = [
+            PageEvidence(page_number=n, text_layer="unavailable", image_path=img)
+            for n, img in sorted(rendered.items())
+        ]
+        if not pages:
+            pages = [PageEvidence(page_number=1, text_layer="unavailable")]
+        self._apply_ocr(pages, warnings)
+        return IngestResult(doc_hash=doc_hash, path=path, pages=pages, kind="pdf",
+                            warnings=warnings)
+
+    def _render_pdf(
+        self, path: Path, doc_hash: str, warnings: list[str]
+    ) -> dict[int, Path]:
+        """Rasterise with poppler's pdftoppm (free, already on the box)."""
+        if shutil.which("pdftoppm") is None:
+            warnings.append(
+                "pdftoppm not found (install poppler-utils); scanned pages cannot be rendered"
+            )
+            return {}
+
+        out_dir = self.render_dir / doc_hash[:16]
+        out_dir.mkdir(parents=True, exist_ok=True)
+        prefix = out_dir / "page"
+
+        try:
+            subprocess.run(
+                ["pdftoppm", "-png", "-r", str(self.dpi), str(path), str(prefix)],
+                capture_output=True,
+                check=True,
+                timeout=300,
+            )
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+            warnings.append(f"pdftoppm failed on {path.name}: {exc}")
+            return {}
+
+        rendered: dict[int, Path] = {}
+        for img in sorted(out_dir.glob("page-*.png")):
+            try:
+                rendered[int(img.stem.rsplit("-", 1)[1])] = img
+            except (ValueError, IndexError):  # pragma: no cover - naming is poppler's
+                continue
+        return rendered
+
+    # --- image --------------------------------------------------------------------------
+
+    def _ingest_image(self, path: Path, doc_hash: str) -> IngestResult:
+        width = height = 0.0
+        try:
+            from PIL import Image
+
+            with Image.open(path) as img:
+                width, height = float(img.width), float(img.height)
+        except Exception:
+            pass
+
+        page = PageEvidence(
+            page_number=1,
+            text_layer="unavailable",  # an image has no text layer, by definition
+            image_path=path,
+            width=width,
+            height=height,
+        )
+        warnings: list[str] = []
+        self._apply_ocr([page], warnings)
+        return IngestResult(
+            doc_hash=doc_hash,
+            path=path,
+            pages=[page],
+            kind="image",
+            warnings=warnings,
+        )
+
+
+def ingest(path: str | Path, *, dpi: int = 200, render: bool | None = None) -> IngestResult:
+    """Convenience wrapper. Renders into a temporary directory that is cleaned up."""
+    with Ingestor(dpi=dpi) as ing:
+        result = ing.ingest(path, render=render)
+        # Copy rendered pages out before the tempdir dies, else the paths dangle.
+        if any(p.image_path is not None for p in result.pages) and ing._tempdir is not None:
+            keep = Path(tempfile.mkdtemp(prefix="ledger-pages-"))
+            for page in result.pages:
+                if page.image_path is not None and page.image_path.exists():
+                    dest = keep / page.image_path.name
+                    shutil.copy2(page.image_path, dest)
+                    page.image_path = dest
+        return result

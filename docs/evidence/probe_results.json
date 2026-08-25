@@ -1,0 +1,16 @@
+[
+  {
+    "name": "json-schema structured output",
+    "supported": true,
+    "detail": "validated object returned; 3/3 fields match ground truth",
+    "evidence": {
+      "structured_output": {
+        "invoice_number": "INV-2026-0871",
+        "total_due": 1368,
+        "vat": 228
+      },
+      "mismatches": {},
+      "cost_usd": 0.003538
+    }
+  }
+]

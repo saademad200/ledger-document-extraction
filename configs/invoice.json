@@ -1,0 +1,35 @@
+{
+  "id": "invoice.v1",
+  "name": "Supplier invoice",
+  "description": "A commercial invoice issued by a supplier to a buyer.",
+  "locale": "en",
+  "date_order": "DMY",
+  "fields": [
+    {"name": "invoice_number", "type": "string", "required": true, "nullable": false,
+     "description": "The supplier's own reference for this invoice.",
+     "aliases": ["Invoice No", "Document Number", "Invoice #"]},
+    {"name": "invoice_date", "type": "date", "required": true,
+     "description": "The date the invoice was issued, exactly as printed on the document.",
+     "aliases": ["Date", "Issued", "Invoice Date"]},
+    {"name": "supplier_name", "type": "string", "required": true,
+     "description": "The name of the company that issued the invoice (not the buyer)."},
+    {"name": "subtotal", "type": "money",
+     "description": "The total before tax, exactly as printed including any currency symbol.",
+     "aliases": ["Subtotal", "Net total", "Goods total"]},
+    {"name": "tax_amount", "type": "money",
+     "description": "The VAT or sales tax charged, exactly as printed.",
+     "aliases": ["VAT", "Tax", "GST"]},
+    {"name": "total_amount", "type": "money", "required": true,
+     "description": "The final amount payable, exactly as printed.",
+     "aliases": ["TOTAL DUE", "Balance Payable", "Amount Due", "Total"]},
+    {"name": "purchase_order_number", "type": "string",
+     "description": "The buyer's purchase order reference, if and only if the invoice shows one. Many invoices do not have a purchase order number; return null when this document does not show one.",
+     "aliases": ["Purchase Order", "PO", "PO Number", "Your order"]}
+  ],
+  "rules": [
+    {"name": "totals_add_up", "kind": "sum", "fields": ["subtotal", "tax_amount"],
+     "target": "total_amount", "tolerance": 0.02, "severity": "warning"},
+    {"name": "total_is_positive", "kind": "range", "fields": ["total_amount"],
+     "minimum": 0, "severity": "warning"}
+  ]
+}
