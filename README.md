@@ -236,6 +236,9 @@ Every kill is now a regression test written from the auditor's own reproduction 
 each fix was verified by re-running *their* scripts, not only mine. Details in
 `docs/DECISIONS.md` and `CHANGELOG.md`.
 
+**Not measured:** handwriting. The hard corpus is degraded *printed* text — rotation, blur,
+low dpi, JPEG artefacts — not handwritten pages, so no handwriting claim is made here.
+
 **Not yet measured:** CORD. That is the corpus with a directly comparable published baseline
 (claude-sonnet-5 at 49.0%), and the strongest available claim waits for it.
 

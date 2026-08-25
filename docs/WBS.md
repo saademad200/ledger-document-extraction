@@ -34,17 +34,23 @@ thing it measures exists.
 - [x] `ledger.extract` Hunter
 - [x] `ledger.anchor` — deterministic value→span, `match_kind`, normalised matching
 - [x] Fast-path: text layer + exact anchors + clean validation → no escalation
-- [x] First real accuracy number on CORD test
+- [ ] First real accuracy number **on CORD** — NOT DONE. The measured numbers are on a
+      self-generated corpus; CORD is the corpus with a comparable published baseline
 
 **Exit:** committed report; K1 evaluated.
 
 ---
 
-## P2 — Hard inputs ✅ DONE *exit: measured accuracy on scanned/photo/handwritten; Tesseract head-to-head (K5)*
+## P2 — Hard inputs ✅ DONE *exit: measured accuracy on photographs; free-OCR head-to-head (K5)*
 
-- [x] Rasterisation quality: dpi selection, deskew, contrast normalisation
-- [x] `hard/` corpus built and owned (photographed, skewed, low-res, handwritten)
-- [x] Free-OCR baseline runner (RapidOCR, no root needed) (needs `sudo apt install tesseract-ocr` — owner)
+> Handwriting is **not** covered: the hard corpus is degraded printed text (rotation, blur,
+> low dpi, JPEG artefacts), not handwritten pages. The handwriting claim is unmeasured.
+
+- [x] Rasterisation: dpi selection and rendering (deskew/contrast normalisation NOT
+      implemented — the model handles the degradation directly)
+- [x] `hard/` corpus built and owned (photographed, skewed, low-res, JPEG-compressed)
+- [x] Free-OCR baseline runner — RapidOCR rather than Tesseract: pip-only (no root) and a
+      stronger baseline on degraded images, so beating it means more
 - [x] Head-to-head report, published either way
 
 ---
@@ -77,7 +83,8 @@ thing it measures exists.
 - [x] `ledger.review` — SQLite queue, corrections by `(document_id, field_path)`, audit record, purge
 - [x] Learn-from-corrections → few-shot pool (train split only)
 - [x] Output writers: JSON / CSV / Parquet + report
-- [ ] CLI + optional FastAPI endpoint
+- [x] CLI (`extract` / `bench` / `validate-schema` / `corpus-info`)
+- [ ] FastAPI endpoint — not built
 - [x] Docker, Makefile, CI: lint, types, tests, **benchmark regression gate**
 - [x] PII: local-only default, redaction, retention/purge documented
 - [x] **Adversarial kill attempt** (independent agents): hunt confident-wrong, prove the number inflated,
