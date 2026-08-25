@@ -188,6 +188,66 @@ non-commercial academic only, and this is a commercial product.
 
 ---
 
+## D-14 · Row matching is key-based, not positional
+**Date:** 2026-08-25
+
+Line-item comparison needs an alignment between predicted and gold rows, and both obvious
+answers are wrong in opposite directions. **Positional** matching turns one dropped row into
+N failures and reports a single mistake as a total collapse. **Ignoring alignment** lets a
+table-mangling engine score well.
+
+Rows are matched one-to-one on a key column, with a positional fallback for rows whose
+description was misread, and only then compared cell by cell. Leftovers are **missed rows**
+and **invented rows** — the latter being the line-item form of the deadliest failure, and
+invisible to any total-based check because a fabricated row can still be arithmetically
+consistent.
+
+Cells of unmatched rows stay in the denominator. Dropping them is how table accuracy gets
+inflated.
+
+---
+
+## D-15 · Line items are a separate field class, never averaged with scalars
+**Date:** 2026-08-25
+
+A CORD receipt has 6 scalar fields and ~12 table cells; some have 30. One number over both
+is dominated by the table and will be read as describing the header. Reported separately
+everywhere, and the report says why.
+
+---
+
+## D-16 · The API's response shape is deliberately awkward
+**Date:** 2026-08-25
+
+`POST /extract` returns `accepted` (a dict) and `needs_review` (a list) as **separate
+objects**, not one record with a confidence column. Given a flat dict, an integrator writes
+`record["total_amount"]` and ignores the confidence on the first deadline — which silently
+reintroduces the exact failure the engine spends its whole design preventing. The shape
+enforces the distinction instead of documenting it.
+
+An uncalibrated schema returns **200**, not an error: the extraction succeeded and the values
+are useful to a human. But `certified: false` sits at the top level of every response.
+
+---
+
+## D-17 · CORD is measured, and the comparison is called indicative
+**Date:** 2026-08-25
+
+CORD-v2 is the only corpus with a directly comparable published number (claude-sonnet-5 at
+49.0%, arXiv 2608.14639). We do not control that paper's field selection or normalisation, so
+"we beat 49.0%" would be unfounded. The field set is fixed in `build_cord_corpus.py` and
+recorded in the manifest, and the comparison is reported as **indicative with the protocol
+difference stated** — the only version of the claim that survives someone checking it.
+
+Two transport findings, recorded rather than worked around: the 234 MB parquet shards fail on
+this connection (drops at ~8 MB), so the builder uses the datasets-server row API; and the
+CORD **train** split returns HTTP 500 at every offset, so the corpus is test + validation
+only. Consequence, stated not engineered around: at 200 documents the calibration split falls
+below the certification gate, so the CORD run reports `UNCERTIFIED`. The gate was not lowered
+to manufacture a certificate — CORD's value here is the accuracy comparison, which needs none.
+
+---
+
 ## Open
 
 - **CORD not yet run.** The headline claim waits on it; it is the corpus with a directly
