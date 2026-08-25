@@ -1,10 +1,11 @@
 .DEFAULT_GOAL := help
 PY ?= .venv/bin/python
 LEDGER ?= .venv/bin/ledger
-CORPUS ?= data/corpora/synthetic-invoices/manifest.json
+CORPUS ?= data/corpora/hard-photos/manifest.json
 SCHEMA ?= configs/invoice.json
 
-.PHONY: help setup lint types test check bench bench-fast corpus demo probe clean
+.PHONY: help setup lint types test check bench bench-fast bench-cord corpus \
+        corpus-hard corpus-cord demo demo-cord serve probe clean
 
 help:  ## show this help
 	@grep -hE '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -41,9 +42,23 @@ bench-fast:  ## same, on the cheap model
 	$(LEDGER) bench --corpus $(CORPUS) --schema $(SCHEMA) \
 		--hunter-model claude-haiku-4-5 --mapper-model claude-haiku-4-5 --concurrency 6
 
-demo:  ## extract one real document and show the decisions
-	$(LEDGER) extract $(shell $(PY) -c "import json,pathlib;m=json.loads(pathlib.Path('$(CORPUS)').read_text());print(pathlib.Path('$(CORPUS)').parent/[d for d in m['documents'] if d['split']=='test'][0]['path'])") \
-		--schema $(SCHEMA) --hunter-model claude-haiku-4-5 --mapper-model claude-haiku-4-5
+demo:  ## extract one real document and explain every decision (COSTS A LITTLE QUOTA)
+	$(PY) scripts/demo.py --corpus $(CORPUS) --schema $(SCHEMA) \
+		--certificate reports/BASELINE_CERT.json
+
+demo-cord:  ## same, on a real CORD receipt with line items
+	$(PY) scripts/demo.py --corpus data/corpora/cord/manifest.json \
+		--schema configs/cord_receipt.json
+
+serve:  ## run the HTTP service (needs the [api] extra)
+	.venv/bin/uvicorn ledger.api:create_app --factory --host 127.0.0.1 --port 8000
+
+corpus-cord:  ## build the CORD-v2 corpus (CC BY-SA 4.0, images not committed)
+	$(PY) scripts/build_cord_corpus.py --out data/corpora/cord
+
+bench-cord:  ## benchmark on CORD — the corpus with a published comparable baseline
+	$(LEDGER) bench --corpus data/corpora/cord/manifest.json \
+		--schema configs/cord_receipt.json --concurrency 6 --allow-tier1
 
 clean:  ## remove caches and build artifacts
 	rm -rf .pytest_cache .mypy_cache .ruff_cache **/__pycache__ dist build *.egg-info
