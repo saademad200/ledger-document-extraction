@@ -99,6 +99,7 @@ class DocumentResult:
     tokens: int = 0
     duration_ms: int = 0
     fast_path: bool = False
+    tables: dict[str, Any] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
     created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     sampling_control: str = "none"
@@ -143,6 +144,7 @@ class DocumentResult:
             "tokens": self.tokens,
             "duration_ms": self.duration_ms,
             "fast_path": self.fast_path,
+            "tables": self.tables,
             "warnings": self.warnings,
             "created_at": self.created_at,
             "fields": [f.as_dict() for f in self.fields],
@@ -371,7 +373,31 @@ class LedgerEngine:
                 )
             )
 
+        tables: dict[str, Any] = {}
+        for tspec in self.schema.tables:
+            rows = hunter.values.get(tspec.name)
+            rows = rows if isinstance(rows, list) else []
+            mapper_rows = (mapper.values.get(tspec.name) if mapper else None)
+            mapper_rows = mapper_rows if isinstance(mapper_rows, list) else None
+            tables[tspec.name] = {
+                "rows": rows,
+                "n_rows": len(rows),
+                # Row-count agreement between the two readings is the cheapest table-level
+                # cross-check there is: the readings disagreeing about how many rows a
+                # document has is a strong signal that at least one of them mangled it.
+                "row_count_agrees": (
+                    None if mapper_rows is None else len(mapper_rows) == len(rows)
+                ),
+                "anchored_rows": _count_anchored_rows(rows, tspec, ingested, self.schema),
+            }
+
         warnings = list(ingested.warnings)
+        for name, payload in tables.items():
+            if payload["row_count_agrees"] is False:
+                warnings.append(
+                    f"table {name!r}: the two readings disagree on the row count "
+                    f"({payload['n_rows']} vs the cross-check); rows are not trustworthy"
+                )
         if drift_note:
             warnings.append(f"OUT OF CALIBRATION: {drift_note}")
         if not self.calibrated:
@@ -400,6 +426,7 @@ class LedgerEngine:
             tokens=hunter.tokens + (mapper.tokens if mapper else 0),
             duration_ms=hunter.duration_ms + (mapper.duration_ms if mapper else 0),
             fast_path=fast_path,
+            tables=tables,
             warnings=warnings,
         )
 
@@ -514,6 +541,33 @@ def signals_weak_enough_to_block(anchor: Anchor) -> bool:
     }
 
 
+def _count_anchored_rows(
+    rows: list[Any], tspec: Any, ingested: IngestResult, schema: DocumentSchema
+) -> int:
+    """How many rows have their key column locatable on the page.
+
+    A row whose description appears nowhere is an invented row -- the line-item form of the
+    failure this product exists to prevent, and invisible to any total-based check because a
+    fabricated row can still be arithmetically consistent.
+    """
+    if not tspec.columns:
+        return 0
+    key = tspec.columns[0]
+    anchored = 0
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        a = anchor_value(
+            row.get(key.name), ingested.pages, field_type=key.type,
+            locale=key.locale or schema.locale,
+            date_order=key.date_order or schema.date_order,
+            enum_values=key.enum_values,
+        )
+        if a.found:
+            anchored += 1
+    return anchored
+
+
 def _competing_labels(schema: DocumentSchema, exclude: str) -> list[str]:
     """Every OTHER field's labels, so the anchor can tell whose value it just found."""
     out: list[str] = []
@@ -522,6 +576,23 @@ def _competing_labels(schema: DocumentSchema, exclude: str) -> list[str]:
             continue
         out.extend(_field_labels(other))
     return out
+
+
+def _table_confidence(result: DocumentResult, table_name: str) -> float:
+    """A single confidence for a table's cells, from row-level evidence only.
+
+    Deliberately coarse and deliberately pessimistic: the fraction of rows whose key column
+    could be located, halved when the two readings disagree about the row count. It is not a
+    calibrated per-cell score and is not presented as one.
+    """
+    payload = result.tables.get(table_name) or {}
+    n_rows = payload.get("n_rows", 0) or 0
+    if n_rows == 0:
+        return 0.0
+    score = (payload.get("anchored_rows", 0) or 0) / n_rows
+    if payload.get("row_count_agrees") is False:
+        score *= 0.5
+    return round(max(0.0, min(1.0, score)), 6)
 
 
 def _field_labels(spec: Any) -> list[str]:
@@ -541,8 +612,23 @@ def field_outcomes_from(
     knows how a `FieldResult` maps onto a `FieldOutcome`.
     """
     from ledger.metrics import FieldOutcome
+    from ledger.tables import compare_tables, table_field_outcomes
 
     outcomes = []
+    for tspec in schema.tables:
+        comparison = compare_tables(
+            {tspec.name: (result.tables.get(tspec.name, {}) or {}).get("rows", [])},
+            gold, schema,
+        )[tspec.name]
+        # Rows inherit the document-level table confidence. Per-row confidence would need a
+        # per-row calibration set, which no client corpus provides at this size; claiming one
+        # would be inventing precision we cannot support.
+        row_confidence = _table_confidence(result, tspec.name)
+        outcomes.extend(
+            table_field_outcomes(result.doc_id, comparison, tspec, schema,
+                                 confidence=row_confidence)
+        )
+
     for f in result.fields:
         spec = schema.field(f.name)
         gold_value = gold.get(f.name)

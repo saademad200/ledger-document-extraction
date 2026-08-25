@@ -1,0 +1,42 @@
+{
+  "id": "cord_receipt.v1",
+  "name": "Retail receipt (CORD)",
+  "description": "A photographed retail or restaurant receipt, as in the CORD-v2 corpus. Prices are Indonesian Rupiah written with dots as thousands separators.",
+  "locale": "de",
+  "date_order": "DMY",
+  "fields": [
+    {"name": "subtotal_price", "type": "money",
+     "description": "The subtotal before tax and service charge, exactly as printed. Not the final total.",
+     "aliases": ["Subtotal", "Sub Total", "Sub-total", "Jumlah"]},
+    {"name": "tax_price", "type": "money",
+     "description": "Tax or VAT charged, exactly as printed. Return null if the receipt shows no tax line.",
+     "aliases": ["Tax", "PB1", "PPN", "Pajak", "VAT"]},
+    {"name": "service_price", "type": "money",
+     "description": "Service charge, exactly as printed. Many receipts have none; return null then.",
+     "aliases": ["Service", "Service Charge", "Svc"]},
+    {"name": "total_price", "type": "money", "required": true,
+     "description": "The final total payable, exactly as printed. Not the subtotal and not the cash tendered.",
+     "aliases": ["Total", "Grand Total", "Total Bayar", "TOTAL"]},
+    {"name": "cash_price", "type": "money",
+     "description": "Cash tendered by the customer, exactly as printed. Return null if not shown.",
+     "aliases": ["Cash", "Tunai", "Bayar", "CASH"]},
+    {"name": "change_price", "type": "money",
+     "description": "Change given back to the customer, exactly as printed. Return null if not shown.",
+     "aliases": ["Change", "Kembali", "Kembalian"]}
+  ],
+  "tables": [
+    {
+      "name": "line_items",
+      "description": "One row per purchased item, in the order printed on the receipt.",
+      "columns": [
+        {"name": "name", "type": "string", "description": "The item description exactly as printed."},
+        {"name": "quantity", "type": "string", "description": "Quantity purchased, exactly as printed. Null if the receipt does not show one."},
+        {"name": "unit_price", "type": "money", "description": "Price per unit, exactly as printed. Null if only a line total is shown."},
+        {"name": "line_total", "type": "money", "description": "Total for this line, exactly as printed."}
+      ]
+    }
+  ],
+  "rules": [
+    {"name": "total_is_positive", "kind": "range", "fields": ["total_price"], "minimum": 0, "severity": "warning"}
+  ]
+}
