@@ -1,0 +1,423 @@
+"""Anchoring -- deterministic provenance, and the strongest hallucination signal we have.
+
+Given a value the model returned and the page evidence it claims to have read, this module
+answers: **does that value actually appear on that page?**
+
+Two things fall out of one computation:
+
+* **Provenance** -- page number, character span and bounding box, computed by us and
+  therefore not hallucinable. Model-emitted citations came back empty in probing, and even
+  when they work they are the model's own claim about itself. This is not.
+* **Confidence** -- `match_kind == "absent"` means the value appears nowhere on the page it
+  was allegedly read from. That is invention, detected with zero model calls, and it is the
+  primary defence against the deadliest failure mode in this product.
+
+Fuzzy matching lives here and **only** here. It is used to *locate* a value and to grade how
+cleanly it was found; it never decides whether an extraction is correct. Scoring stays exact
+(`ledger.normalise`). Letting fuzziness cross that line is the standard way document-AI
+accuracy gets quietly inflated.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from decimal import Decimal
+from difflib import SequenceMatcher
+from typing import TYPE_CHECKING, Any, Literal
+
+from ledger.normalise import Absent, FieldType, normalise
+
+if TYPE_CHECKING:
+    from ledger.ingest import PageEvidence, Token
+
+__all__ = ["Anchor", "MatchKind", "anchor_value", "match_quality"]
+
+MatchKind = Literal["exact", "normalised", "fuzzy", "absent", "no_text"]
+
+# A fuzzy match below this similarity is not evidence of anything.
+FUZZY_THRESHOLD = 0.85
+# Longest token span considered when looking for a multi-word value.
+MAX_NGRAM = 8
+
+_STRENGTH: dict[MatchKind, float] = {
+    "exact": 1.0,
+    "normalised": 0.9,
+    "fuzzy": 0.55,
+    "no_text": 0.35,  # we could not check: neither evidence for nor against
+    "absent": 0.0,
+}
+
+
+@dataclass(frozen=True)
+class Anchor:
+    """Where a value was found, and how convincingly."""
+
+    match_kind: MatchKind
+    page_number: int | None = None
+    char_start: int | None = None
+    char_end: int | None = None
+    bbox: tuple[float, float, float, float] | None = None
+    similarity: float = 0.0
+    occurrences: int = 0
+    context: str = ""
+    meta: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def found(self) -> bool:
+        return self.match_kind in {"exact", "normalised", "fuzzy"}
+
+    @property
+    def is_invention_signal(self) -> bool:
+        """The value appears nowhere on a page whose text we could actually read."""
+        return self.match_kind == "absent"
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "match_kind": self.match_kind,
+            "page_number": self.page_number,
+            "char_start": self.char_start,
+            "char_end": self.char_end,
+            "bbox": list(self.bbox) if self.bbox else None,
+            "similarity": round(self.similarity, 4),
+            "occurrences": self.occurrences,
+            "context": self.context,
+        }
+
+
+def match_quality(anchor: Anchor) -> float:
+    """Continuous anchor quality in [0, 1] -- a confidence feature, not a verdict.
+
+    Continuity matters: a discrete signal collapses the fused score onto a handful of tied
+    values, which destroys threshold calibration *without raising an error*. So strength is
+    blended with similarity and damped by ambiguity rather than returned as a category.
+
+    Ambiguity damping: a value found in twelve places on the page (`0.00`, a repeated date)
+    is much weaker evidence than one found once, because "it appears somewhere" stops
+    discriminating.
+    """
+    base = _STRENGTH[anchor.match_kind]
+    if not anchor.found:
+        return base
+
+    blended = 0.7 * base + 0.3 * anchor.similarity
+    if anchor.occurrences > 1:
+        # Halve the *shortfall from certainty* growth: 1 occurrence keeps full strength,
+        # many occurrences decay smoothly towards ~0.6 of it rather than falling off a cliff.
+        blended *= 1.0 / (1.0 + 0.12 * (anchor.occurrences - 1))
+    return max(0.0, min(1.0, blended))
+
+
+# --- text helpers -----------------------------------------------------------------------
+
+_WS = re.compile(r"\s+")
+
+
+def _squash(text: str) -> str:
+    return _WS.sub(" ", text).strip().casefold()
+
+
+def _bbox_for_tokens(tokens: list[Token]) -> tuple[float, float, float, float] | None:
+    if not tokens:
+        return None
+    return (
+        min(t.x0 for t in tokens),
+        min(t.top for t in tokens),
+        max(t.x1 for t in tokens),
+        max(t.bottom for t in tokens),
+    )
+
+
+def _context(text: str, start: int, end: int, window: int = 40) -> str:
+    lo = max(0, start - window)
+    hi = min(len(text), end + window)
+    return _WS.sub(" ", text[lo:hi]).strip()
+
+
+def _ngrams(tokens: list[Token], max_n: int = MAX_NGRAM) -> list[tuple[list[Token], str]]:
+    """Contiguous token runs and their joined text."""
+    out: list[tuple[list[Token], str]] = []
+    for n in range(1, max_n + 1):
+        for i in range(len(tokens) - n + 1):
+            run = tokens[i : i + n]
+            out.append((run, " ".join(t.text for t in run)))
+    return out
+
+
+# --- the matcher ------------------------------------------------------------------------
+
+
+def anchor_value(
+    value: object,
+    pages: list[PageEvidence],
+    *,
+    field_type: FieldType | str = FieldType.STRING,
+    locale: str = "en",
+    date_order: str = "DMY",
+    enum_values: list[str] | None = None,
+    preferred_page: int | None = None,
+) -> Anchor:
+    """Locate `value` in the page evidence.
+
+    Search order is strongest-first, and stops as soon as a tier matches, so the reported
+    `match_kind` is always the best available explanation for where the value came from.
+
+    Returns `no_text` -- not `absent` -- when no page had readable text. The distinction is
+    load-bearing: "we looked and it is not there" is evidence of invention, while "we could
+    not look" is merely absence of evidence, and conflating them would punish every scanned
+    document for a limitation of our own pipeline.
+    """
+    norm_target = normalise(
+        value, field_type, locale=locale, date_order=date_order, enum_values=enum_values
+    )
+    if isinstance(norm_target, Absent):
+        # Nothing to locate. Returning a value for an absent field is caught elsewhere;
+        # here, correctly returning nothing is simply not an anchoring question.
+        return Anchor(match_kind="absent", meta={"reason": "value_is_absent"})
+
+    searchable = [p for p in pages if p.has_text]
+    if not searchable:
+        return Anchor(match_kind="no_text", meta={"reason": "no_page_had_readable_text"})
+
+    ordered = _page_order(searchable, preferred_page)
+    raw = str(value)
+
+    for tier in (_try_exact, _try_normalised, _try_fuzzy):
+        for page in ordered:
+            hit = tier(
+                raw,
+                norm_target,
+                page,
+                field_type=field_type,
+                locale=locale,
+                date_order=date_order,
+                enum_values=enum_values,
+            )
+            if hit is not None:
+                return hit
+
+    return Anchor(match_kind="absent", occurrences=0,
+                  meta={"pages_searched": [p.page_number for p in searchable]})
+
+
+def _page_order(pages: list[PageEvidence], preferred: int | None) -> list[PageEvidence]:
+    if preferred is None:
+        return pages
+    return sorted(pages, key=lambda p: (p.page_number != preferred, p.page_number))
+
+
+def _try_exact(
+    raw: str,
+    norm_target: object,
+    page: PageEvidence,
+    **_: Any,
+) -> Anchor | None:
+    """Literal substring, case-insensitively, exactly as the model returned it."""
+    hay = _squash(page.text)
+    needle = _squash(raw)
+    if not needle or needle not in hay:
+        return None
+
+    occurrences = hay.count(needle)
+    start = hay.find(needle)
+    tokens = _tokens_covering(page, needle)
+    return Anchor(
+        match_kind="exact",
+        page_number=page.page_number,
+        char_start=start,
+        char_end=start + len(needle),
+        bbox=_bbox_for_tokens(tokens),
+        similarity=1.0,
+        occurrences=occurrences,
+        context=_context(hay, start, start + len(needle)),
+    )
+
+
+def _try_normalised(
+    raw: str,
+    norm_target: object,
+    page: PageEvidence,
+    *,
+    field_type: FieldType | str = FieldType.STRING,
+    locale: str = "en",
+    date_order: str = "DMY",
+    enum_values: list[str] | None = None,
+) -> Anchor | None:
+    """Match after normalisation -- `1,368.00` on the page vs `1368.00` from the model.
+
+    This tier is why a correctly-read money field does not get flagged as invention merely
+    because the model dropped a thousands separator.
+    """
+    if not page.tokens:
+        return _normalised_via_text(raw, norm_target, page, field_type=field_type,
+                                    locale=locale, date_order=date_order,
+                                    enum_values=enum_values)
+
+    matches: list[tuple[list[Token], str]] = []
+    for run, joined in _ngrams(page.tokens):
+        candidate = normalise(
+            joined, field_type, locale=locale, date_order=date_order, enum_values=enum_values
+        )
+        if isinstance(candidate, Absent):
+            continue
+        if _equal_normalised(candidate, norm_target):
+            matches.append((run, joined))
+
+    if not matches:
+        return None
+
+    # Prefer the shortest run: "1,368.00" beats "TOTAL DUE: 1,368.00" as a value location.
+    matches.sort(key=lambda m: (len(m[0]), m[0][0].top, m[0][0].x0))
+    run, joined = matches[0]
+    hay = _squash(page.text)
+    start = hay.find(_squash(joined))
+    return Anchor(
+        match_kind="normalised",
+        page_number=page.page_number,
+        char_start=start if start >= 0 else None,
+        char_end=(start + len(_squash(joined))) if start >= 0 else None,
+        bbox=_bbox_for_tokens(run),
+        similarity=1.0,
+        occurrences=len({tuple(t.bbox for t in m[0]) for m in matches}),
+        context=_context(hay, start, start + len(joined)) if start >= 0 else joined,
+    )
+
+
+def _normalised_via_text(
+    raw: str,
+    norm_target: object,
+    page: PageEvidence,
+    *,
+    field_type: FieldType | str,
+    locale: str,
+    date_order: str,
+    enum_values: list[str] | None,
+) -> Anchor | None:
+    """Fallback when a page has text but no token boxes (so: no bbox, still real provenance)."""
+    words = page.text.split()
+    for n in range(1, MAX_NGRAM + 1):
+        for i in range(len(words) - n + 1):
+            joined = " ".join(words[i : i + n])
+            candidate = normalise(
+                joined, field_type, locale=locale, date_order=date_order,
+                enum_values=enum_values,
+            )
+            if isinstance(candidate, Absent):
+                continue
+            if _equal_normalised(candidate, norm_target):
+                hay = _squash(page.text)
+                start = hay.find(_squash(joined))
+                return Anchor(
+                    match_kind="normalised",
+                    page_number=page.page_number,
+                    char_start=start if start >= 0 else None,
+                    char_end=(start + len(joined)) if start >= 0 else None,
+                    similarity=1.0,
+                    occurrences=1,
+                    context=joined,
+                )
+    return None
+
+
+def _try_fuzzy(
+    raw: str,
+    norm_target: object,
+    page: PageEvidence,
+    **_: Any,
+) -> Anchor | None:
+    """Near-miss location -- an OCR slip, a hyphen the model dropped.
+
+    A fuzzy hit is deliberately weak evidence (`_STRENGTH["fuzzy"] == 0.55`): it says the
+    value is *probably* on the page, which is a reason to send the field to review, not a
+    reason to accept it.
+    """
+    needle = _squash(raw)
+    if len(needle) < 4:
+        # Short strings fuzzy-match far too easily; a 2-character near-miss is noise.
+        return None
+
+    best_ratio = 0.0
+    best_run: list[Token] = []
+    best_text = ""
+
+    candidates: list[tuple[list[Token], str]] = (
+        _ngrams(page.tokens)
+        if page.tokens
+        else [([], " ".join(page.text.split()[i : i + n]))
+              for n in range(1, MAX_NGRAM + 1)
+              for i in range(max(0, len(page.text.split()) - n + 1))]
+    )
+
+    for run, joined in candidates:
+        squashed = _squash(joined)
+        # Cheap length prefilter: a candidate half or double the length cannot clear 0.85.
+        if not squashed or not (0.5 <= len(squashed) / len(needle) <= 2.0):
+            continue
+        ratio = SequenceMatcher(None, needle, squashed).ratio()
+        if ratio > best_ratio:
+            best_ratio, best_run, best_text = ratio, run, joined
+
+    if best_ratio < FUZZY_THRESHOLD:
+        return None
+
+    hay = _squash(page.text)
+    start = hay.find(_squash(best_text))
+    return Anchor(
+        match_kind="fuzzy",
+        page_number=page.page_number,
+        char_start=start if start >= 0 else None,
+        char_end=(start + len(best_text)) if start >= 0 else None,
+        bbox=_bbox_for_tokens(best_run),
+        similarity=best_ratio,
+        occurrences=1,
+        context=best_text,
+    )
+
+
+def _equal_normalised(a: object, b: object) -> bool:
+    if isinstance(a, Decimal) and isinstance(b, Decimal):
+        return a == b
+    if isinstance(a, Absent) or isinstance(b, Absent):
+        return isinstance(a, Absent) and isinstance(b, Absent)
+    return type(a) is type(b) and a == b
+
+
+def _tokens_covering(page: PageEvidence, needle: str) -> list[Token]:
+    """Token run whose joined text contains `needle` -- best effort, for the bounding box."""
+    if not page.tokens:
+        return []
+    for run, joined in _ngrams(page.tokens):
+        if needle in _squash(joined):
+            return run
+    return []
+
+
+def spatial_coherence(anchors: list[Anchor]) -> float:
+    """How plausibly a group of related fields sits together on the page, in [0, 1].
+
+    Catches the failure that arithmetic validation cannot: subtotal, tax and total that all
+    check out numerically because all three were read from the *wrong column*. Values that
+    belong to one total block should be near each other; values scattered across pages or
+    across the full page height are suspicious even when the sums work.
+
+    Returns 1.0 when there is nothing to compare (fewer than two located anchors) -- absence
+    of a signal must not read as a negative signal.
+    """
+    located = [a for a in anchors if a.found and a.bbox is not None]
+    if len(located) < 2:
+        return 1.0
+
+    pages = {a.page_number for a in located}
+    if len(pages) > 1:
+        return 0.3  # related totals split across pages is a genuine red flag
+
+    tops = [a.bbox[1] for a in located if a.bbox]
+    lefts = [a.bbox[0] for a in located if a.bbox]
+    vertical_spread = max(tops) - min(tops)
+    horizontal_spread = max(lefts) - min(lefts)
+
+    # Normalise against a typical A4 page (595 x 842 pt). A total block spanning more than
+    # half the page height is not a block.
+    v = max(0.0, 1.0 - vertical_spread / 400.0)
+    h = max(0.0, 1.0 - horizontal_spread / 300.0)
+    return round(0.6 * v + 0.4 * h, 4)
