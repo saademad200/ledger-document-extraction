@@ -353,8 +353,21 @@ class BenchRunner:
             thresh_docs, certificate=None, confidence_model=model, label="cal-thresh"
         )
 
+        # Calibrate on SCALAR outcomes only, for two independent reasons:
+        #
+        # 1. Line items are outside the certified claim (they invent on a third of absent
+        #    cells on CORD), so calibrating a guarantee against a field class the guarantee
+        #    does not cover would be measuring the wrong population.
+        # 2. Every cell in a table shares one per-document confidence, so a few hundred tied
+        #    values dominate the threshold grid and collapse it -- which is exactly what the
+        #    tie-mass gate fired on. Excluding them is the fix; loosening the gate would have
+        #    been the bug.
+        #
+        # Line-item accuracy is still measured and reported in full; it is simply not what
+        # the threshold is chosen against.
+        scalar_thresh = [o for o in thresh_run.outcomes if o.field_class == "scalar"]
         certificate, failures = calibrate(
-            thresh_run.outcomes,
+            scalar_thresh,
             schema_id=self.schema.id,
             schema_version=self.schema.version_hash(),
             corpus_name=self.corpus.name,
@@ -402,6 +415,22 @@ class BenchRunner:
             alpha=self.alpha,
             threshold=certificate.threshold if certificate else None,
         )
+        # Coverage and selective risk describe what the certificate actually covers, so they
+        # are computed over scalar fields alone. Reporting a coverage figure that silently
+        # included uncertified line-item cells would overstate the guarantee's reach.
+        scalar_only = [o for o in run.outcomes if o.field_class == "scalar"]
+        if scalar_only and len(scalar_only) != len(run.outcomes):
+            scalar_metrics = summarise(
+                scalar_only, alpha=self.alpha,
+                threshold=certificate.threshold if certificate else None,
+            )
+            for key in ("coverage", "selective_risk", "document_stp", "n_accepted",
+                        "n_errors_accepted", "certified", "threshold"):
+                if key in scalar_metrics:
+                    metrics[key] = scalar_metrics[key]
+            metrics["coverage_scope"] = "scalar_fields_only"
+            metrics["n_certified_scope_fields"] = len(scalar_only)
+            metrics["line_items_excluded_from_certification"] = True
         kill = evaluate_kill_criteria(
             metrics, alpha=self.alpha, certified=certificate is not None
         )

@@ -146,6 +146,16 @@ def render_markdown(report: BenchReport) -> str:
             "**and correct**; reading field coverage as a straight-through rate overstates "
             "what a client will actually see."
         )
+        if m.get("line_items_excluded_from_certification"):
+            lines.append("")
+            lines.append(
+                f"> ⚠️ **The certificate covers scalar fields only** "
+                f"({m.get('n_certified_scope_fields')} of {m.get('n_fields')} scored "
+                f"fields). Line-item cells are extracted, measured and reported below, but "
+                f"they are **not** covered by this error bound — they invent on a large "
+                f"fraction of absent cells, and every cell in a table shares one "
+                f"per-document confidence, which is not a calibratable score."
+            )
     else:
         lines.append("**UNCERTIFIED.** No calibration certificate was issued for this run.")
         lines.append("")
