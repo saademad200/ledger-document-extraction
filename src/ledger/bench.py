@@ -33,6 +33,7 @@ from ledger.ingest import Ingestor
 from ledger.metrics import FieldOutcome, summarise
 from ledger.normalise import spec_hash
 from ledger.report import BenchReport
+from ledger.tables import compare_tables
 
 if TYPE_CHECKING:
     from ledger.backends import Backend
@@ -168,6 +169,7 @@ class SplitRun:
     signals: list[Signals]
     labels: list[bool]
     evidence_mix: dict[str, int] = dataclass_field(default_factory=dict)
+    row_stats: dict[str, int] = dataclass_field(default_factory=dict)
 
 
 class BenchRunner:
@@ -275,6 +277,7 @@ class BenchRunner:
         outcomes: list[FieldOutcome] = []
         signals: list[Signals] = []
         labels: list[bool] = []
+        row_stats: dict[str, int] = {}
         cost = 0.0
         tokens = 0
         cache_hits = 0
@@ -294,6 +297,33 @@ class BenchRunner:
 
             doc_outcomes = field_outcomes_from(result, doc.gold, self.schema)
             outcomes.extend(doc_outcomes)
+
+            # Row-level honesty. These were computed and thrown away: invented and missed
+            # ROWS never reached any report, so the one line-item failure the docstring
+            # calls "the form of the failure this product exists to prevent" was invisible
+            # in every published artifact.
+            for tspec in self.schema.tables:
+                pred_rows = (result.tables.get(tspec.name) or {}).get("rows", [])
+                comparison = compare_tables(
+                    {tspec.name: pred_rows}, doc.gold, self.schema
+                )[tspec.name]
+                row_stats["gold_rows"] = row_stats.get("gold_rows", 0) + comparison.n_gold_rows
+                row_stats["predicted_rows"] = (
+                    row_stats.get("predicted_rows", 0) + comparison.n_predicted_rows
+                )
+                row_stats["matched_rows"] = (
+                    row_stats.get("matched_rows", 0) + comparison.n_matched
+                )
+                row_stats["invented_rows"] = (
+                    row_stats.get("invented_rows", 0) + comparison.n_invented_rows
+                )
+                row_stats["missed_rows"] = (
+                    row_stats.get("missed_rows", 0) + comparison.n_missed_rows
+                )
+                row_stats["documents_with_exact_row_count"] = (
+                    row_stats.get("documents_with_exact_row_count", 0)
+                    + int(comparison.row_count_exact)
+                )
 
             # Only SCALAR outcomes pair with FieldResults. Table cells have no per-cell
             # signal vector -- their confidence is derived at table level -- so including
@@ -317,6 +347,7 @@ class BenchRunner:
             signals=signals,
             labels=labels,
             evidence_mix=evidence_mix,
+            row_stats=row_stats,
         )
 
     def fit_and_certify(
@@ -431,6 +462,15 @@ class BenchRunner:
             metrics["coverage_scope"] = "scalar_fields_only"
             metrics["n_certified_scope_fields"] = len(scalar_only)
             metrics["line_items_excluded_from_certification"] = True
+        if run.row_stats:
+            gold_rows = run.row_stats.get("gold_rows", 0)
+            pred_rows = run.row_stats.get("predicted_rows", 0)
+            matched = run.row_stats.get("matched_rows", 0)
+            metrics["line_item_rows"] = dict(run.row_stats) | {
+                "row_recall": round(matched / gold_rows, 4) if gold_rows else 0.0,
+                "row_precision": round(matched / pred_rows, 4) if pred_rows else 0.0,
+            }
+
         kill = evaluate_kill_criteria(
             metrics, alpha=self.alpha, certified=certificate is not None
         )

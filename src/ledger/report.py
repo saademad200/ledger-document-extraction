@@ -221,6 +221,32 @@ def render_markdown(report: BenchReport) -> str:
         )
         lines.append("")
 
+    rows = m.get("line_item_rows")
+    if rows:
+        lines.append("## Line-item rows")
+        lines.append("")
+        lines.append("| Metric | Value |")
+        lines.append("|---|---|")
+        lines.append(f"| Gold rows | {rows.get('gold_rows', 0)} |")
+        lines.append(f"| Predicted rows | {rows.get('predicted_rows', 0)} |")
+        lines.append(f"| Matched | {rows.get('matched_rows', 0)} |")
+        lines.append(f"| **Invented rows** | {rows.get('invented_rows', 0)} |")
+        lines.append(f"| **Missed rows** | {rows.get('missed_rows', 0)} |")
+        lines.append(f"| Row precision | {_pct(rows.get('row_precision'))} |")
+        lines.append(f"| Row recall | {_pct(rows.get('row_recall'))} |")
+        lines.append(
+            f"| Documents with an exact row count | "
+            f"{rows.get('documents_with_exact_row_count', 0)} of {report.n_documents} |"
+        )
+        lines.append("")
+        lines.append(
+            "> **Missed rows matter as much as invented ones.** Suppressing invented rows is "
+            "easy — instruct the model to emit fewer — and it moves the invention rate the "
+            "right way while quietly dropping real rows. Both are reported so that trade is "
+            "visible rather than sold as a pure improvement."
+        )
+        lines.append("")
+
     # --- per field --------------------------------------------------------------------
     per_field = m.get("per_field", {})
     if per_field:

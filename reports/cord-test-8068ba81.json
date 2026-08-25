@@ -1,6 +1,6 @@
 {
-  "run_id": "cord-test-eed55f4b",
-  "created_at": "2026-08-25T18:24:43.364357+00:00",
+  "run_id": "cord-test-8068ba81",
+  "created_at": "2026-08-25T19:35:34.764314+00:00",
   "corpus": "cord",
   "split": "test",
   "schema_id": "cord_receipt.v2",
@@ -112,7 +112,7 @@
         "n_predicted": 40.0
       }
     },
-    "expected_calibration_error": 0.05935526411668729,
+    "expected_calibration_error": 0.059391556432820944,
     "calibration_bins": [
       {
         "bin_lower": 0.0,
@@ -181,7 +181,7 @@
         "bin_lower": 0.9,
         "bin_upper": 1.0,
         "n": 500.0,
-        "mean_confidence": 0.9728521303753572,
+        "mean_confidence": 0.9728942294620723,
         "accuracy": 0.966
       }
     ],
@@ -194,7 +194,7 @@
     "alpha": 0.05,
     "threshold_source": "derived_in_sample",
     "certified": false,
-    "threshold": 0.9112031461147292,
+    "threshold": 0.9128178949204564,
     "coverage": 1.0,
     "selective_risk": 0.008333333333333333,
     "n_accepted": 240,
@@ -207,12 +207,22 @@
     },
     "coverage_scope": "scalar_fields_only",
     "n_certified_scope_fields": 240,
-    "line_items_excluded_from_certification": true
+    "line_items_excluded_from_certification": true,
+    "line_item_rows": {
+      "gold_rows": 83,
+      "predicted_rows": 84,
+      "matched_rows": 82,
+      "invented_rows": 2,
+      "missed_rows": 1,
+      "documents_with_exact_row_count": 37,
+      "row_recall": 0.988,
+      "row_precision": 0.9762
+    }
   },
   "cost_usd": 1.801437,
   "cost_per_1000_docs": 45.0359,
   "tokens": 529925,
-  "wall_seconds": 998.85,
+  "wall_seconds": 1.17,
   "cache_hits": 0,
   "kill_criteria": {
     "K1": {

@@ -1,6 +1,6 @@
 # Accuracy report — cord (test)
 
-`cord-test-eed55f4b` · 2026-08-25T18:24:43.364357+00:00
+`cord-test-8068ba81` · 2026-08-25T19:35:34.764314+00:00
 
 ## Headline
 
@@ -29,6 +29,21 @@ Refused because:
 
 > Scalar fields and line-item cells are reported **separately** and never averaged. A receipt with 6 scalar fields and 30 table cells is 83% line items by count, so one number over both would describe the table and be read as describing the header.
 
+## Line-item rows
+
+| Metric | Value |
+|---|---|
+| Gold rows | 83 |
+| Predicted rows | 84 |
+| Matched | 82 |
+| **Invented rows** | 2 |
+| **Missed rows** | 1 |
+| Row precision | 97.6% |
+| Row recall | 98.8% |
+| Documents with an exact row count | 37 of 40 |
+
+> **Missed rows matter as much as invented ones.** Suppressing invented rows is easy — instruct the model to emit fewer — and it moves the invention rate the right way while quietly dropping real rows. Both are reported so that trade is visible rather than sold as a pure improvement.
+
 ## Per field
 
 | Field | Precision | Recall | F1 | Support |
@@ -51,7 +66,7 @@ Refused because:
 | Cost / 1,000 documents | $45.04 |
 | Total cost this run | $1.8014 |
 | Tokens (all four usage fields) | 529,925 |
-| Wall time | 998.9s |
+| Wall time | 1.2s |
 | Cache hits | 0 |
 
 ## Pre-registered kill criteria
