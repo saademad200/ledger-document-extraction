@@ -294,7 +294,17 @@ class BenchRunner:
 
             doc_outcomes = field_outcomes_from(result, doc.gold, self.schema)
             outcomes.extend(doc_outcomes)
-            for f, o in zip(result.fields, doc_outcomes, strict=True):
+
+            # Only SCALAR outcomes pair with FieldResults. Table cells have no per-cell
+            # signal vector -- their confidence is derived at table level -- so including
+            # them here would misalign the zip and, worse, feed the confidence model
+            # features that were never computed for them.
+            scalar_outcomes = [o for o in doc_outcomes if o.field_class == "scalar"]
+            by_name = {o.field_name: o for o in scalar_outcomes}
+            for f in result.fields:
+                o = by_name.get(f.name)
+                if o is None:
+                    continue
                 signals.append(f.signals)
                 labels.append(o.correct)
 

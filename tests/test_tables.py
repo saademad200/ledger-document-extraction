@@ -148,3 +148,27 @@ class TestSchemaIntegration:
         c = compare_tables({"line_items": {"name": "x"}}, {"line_items": GOLD}, schema)
         assert c["line_items"].n_predicted_rows == 0
         assert c["line_items"].n_missed_rows == 3
+
+
+class TestBenchIntegration:
+    """Regression: adding table outcomes broke the bench runner's field/outcome pairing.
+
+    `field_outcomes_from` returns table cells alongside scalar fields, so a positional zip
+    against `result.fields` raised `zip() argument 2 is longer than argument 1` — and had it
+    not been strict, it would have silently fed the confidence model features belonging to a
+    different field.
+    """
+
+    def test_scalar_and_line_item_outcomes_are_distinguishable(
+        self, schema: DocumentSchema
+    ) -> None:
+        c = compare_tables({"line_items": GOLD}, {"line_items": GOLD}, schema)["line_items"]
+        table_outcomes = table_field_outcomes("d1", c, schema.tables[0], schema,
+                                              confidence=0.9)
+        assert {o.field_class for o in table_outcomes} == {"line_item"}
+
+    def test_table_field_names_are_namespaced(self, schema: DocumentSchema) -> None:
+        """`line_items[].name` cannot collide with a scalar field called `name`."""
+        c = compare_tables({"line_items": GOLD}, {"line_items": GOLD}, schema)["line_items"]
+        outcomes = table_field_outcomes("d1", c, schema.tables[0], schema, confidence=0.9)
+        assert all(o.field_name.startswith("line_items[].") for o in outcomes)
