@@ -40,13 +40,49 @@ numbers are comparable at all.
 - **Token accounting under-reported ~200×** when only `input_tokens + output_tokens` were
   summed; the system prompt lands in `cache_creation_input_tokens`.
 
+### Fixed (defects found by an independent adversarial audit)
+An auditor was tasked with killing the five central claims. Against a fully green 279-test
+suite it confirmed four, each with a working reproduction. All are fixed, and each is locked
+by a regression test written from the auditor's own script.
+
+- **Presence is not provenance.** A payment-due date returned as the invoice date scored
+  0.9798, outscored four correct fields on the same document, auto-accepted at every
+  threshold from 0.5 to 0.9, and took the fast path — so the cross-check was skipped
+  *because of* the error. The anchor already held the disproof in its context and discarded
+  it. Values are now checked against the label they sit under, using the document's line
+  structure. Alias matching is direction-sensitive: `VAT` explains a printed `VAT 20%`
+  (word-prefix), `Date` must not explain `Payment Due Date` (word-suffix).
+- **The PAC bound was violated on 14.7% of runs against a claimed 5%.** `design_effect()`
+  returned 1.0 on a zero-error calibration set — precisely when a certificate is reachable —
+  so the cluster correction was disabled on every run it was meant to govern. It now falls
+  back to the conservative bound. Re-running the auditor's attack: 0/400 violations.
+- **Unverifiable fields were auto-accepted**, while the result's own warnings said they could
+  not be. `no_text` and `null_unverified` now route to review regardless of score.
+- **The validation guard was an AND** that any agreeing pair disabled, including on the
+  unverifiable anchor it named. The anchor alone now decides.
+- A missed field was accepted as a "corroborated null" at 0.92 whenever the schema lacked the
+  supplier's exact wording; `score_capped` made the score a function of the threshold being
+  calibrated; K5 and K7 were pre-registered and silently absent from the harness; the leakage
+  guard was correct but untested at the boundary.
+
+One finding was **examined and rejected** rather than fixed to look responsive: requiring the
+conformal satisfying set to be contiguous returns None on every input, including a flawless
+one, because with the plus-one the highest threshold accepts one field at (1+0)/(1+1) = 0.5.
+
+Claims that survived: no test-set leakage path exists; `metrics.py` is genuinely hand-verified.
+
 ### Known limitations (stated, not hidden)
 - **No CORD number yet.** The headline claim waits on it. The synthetic corpus is saturated
   (100.0% field exact match) and cannot support a product claim.
 - **Not deterministic.** The subscription backend exposes no temperature or seed;
   reproducibility comes from the transcript cache and provenance says `sampling_control: none`.
 - **Line items / tables not yet implemented** (P3). Scalar fields only.
-- **Review queue store not yet implemented** (P5). Decisions are emitted; persistence is next.
+- **A value repeated only in unlabelled table rows** is damped but not blocked. One
+  occurrence under the field's own label clears it; a value that never appears under any
+  identifiable label is scored down rather than overridden, because doing otherwise flagged
+  correct extractions.
+- **Certified at Tier 1, not Tier 3.** 30 calibration documents cannot reach a PAC bound at
+  α=0.05, δ=0.05; the engine says so and names the sample size that would.
 
 ### Spec hashes
 | Date | `spec_hash` | Change |

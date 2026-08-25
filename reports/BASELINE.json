@@ -1,6 +1,6 @@
 {
-  "run_id": "hard-photos-test-a4cd627b",
-  "created_at": "2026-08-25T13:21:17.254149+00:00",
+  "run_id": "hard-photos-test-c7b4b14b",
+  "created_at": "2026-08-25T13:39:03.090560+00:00",
   "corpus": "hard-photos",
   "split": "test",
   "schema_id": "invoice.v1",
@@ -19,7 +19,7 @@
     "alpha": 0.05,
     "delta": 0.05,
     "tier": "tier1_practical",
-    "threshold": 0.9560761429214228,
+    "threshold": 0.9579912534624557,
     "coverage": 1.0,
     "achieved_risk": 0.014285714285714285,
     "n_calibration_documents": 30,
@@ -27,8 +27,8 @@
     "n_accepted": 210,
     "design_effect": 1.6442,
     "n_effective": 127.72,
-    "distinct_score_values": 152,
-    "tier1_threshold": 0.9560761429214228,
+    "distinct_score_values": 162,
+    "tier1_threshold": 0.9579912534624557,
     "tier1_coverage": 1.0,
     "tier3_threshold": null,
     "tier3_coverage": null,
@@ -40,10 +40,10 @@
     "evidence_mix": {
       "ocr": 30
     },
-    "created_at": "2026-08-25T13:21:16.212848+00:00",
+    "created_at": "2026-08-25T13:39:02.012696+00:00",
     "flags": []
   },
-  "certificate_id": "8b03b6894463a523",
+  "certificate_id": "c4a6f7431d792642",
   "gate_failures": [],
   "metrics": {
     "n_fields": 448,
@@ -104,7 +104,7 @@
         "n_predicted": 64.0
       }
     },
-    "expected_calibration_error": 0.011486796157105683,
+    "expected_calibration_error": 0.01072147550623015,
     "calibration_bins": [
       {
         "bin_lower": 0.0,
@@ -173,7 +173,7 @@
         "bin_lower": 0.9,
         "bin_upper": 1.0,
         "n": 448.0,
-        "mean_confidence": 0.9751203467000372,
+        "mean_confidence": 0.9758856673509128,
         "accuracy": 0.9866071428571429
       }
     ],
@@ -182,26 +182,26 @@
       "n_validated": 252.0,
       "n_wrong": 2.0
     },
-    "distinct_score_values": 318,
+    "distinct_score_values": 355,
     "alpha": 0.05,
     "threshold_source": "external_calibration",
     "certified": true,
-    "threshold": 0.9560761429214228,
-    "coverage": 0.9620535714285714,
-    "selective_risk": 0.004640371229698376,
-    "n_accepted": 431,
-    "n_errors_accepted": 2,
+    "threshold": 0.9579912534624557,
+    "coverage": 0.9977678571428571,
+    "selective_risk": 0.011185682326621925,
+    "n_accepted": 447,
+    "n_errors_accepted": 5,
     "document_stp": {
-      "stp": 0.90625,
-      "stp_accepted": 0.90625,
+      "stp": 0.953125,
+      "stp_accepted": 0.984375,
       "n_documents": 64.0,
-      "n_silent_failures": 0.0
+      "n_silent_failures": 2.0
     }
   },
   "cost_usd": 1.411421,
   "cost_per_1000_docs": 22.0535,
   "tokens": 474710,
-  "wall_seconds": 2.53,
+  "wall_seconds": 2.64,
   "cache_hits": 0,
   "kill_criteria": {
     "K1": {
@@ -215,16 +215,16 @@
     "K2": {
       "criterion": "certified coverage at alpha=0.05 < 0.30",
       "release_blocker": false,
-      "observed": 0.9620535714285714,
-      "observed_str": "0.9621",
+      "observed": 0.9977678571428571,
+      "observed_str": "0.9978",
       "bound": 0.3,
       "tripped": false
     },
     "K3": {
       "criterion": "observed selective risk on test exceeds alpha",
       "release_blocker": true,
-      "observed": 0.004640371229698376,
-      "observed_str": "0.0046",
+      "observed": 0.011185682326621925,
+      "observed_str": "0.0112",
       "bound": 0.05,
       "tripped": false
     },
@@ -242,6 +242,20 @@
       "observed": 0.007936507936507936,
       "observed_str": "0.0079",
       "bound": 0.1,
+      "tripped": false
+    },
+    "K5": {
+      "criterion": "fails to beat free OCR + rules on the hard-case corpus",
+      "release_blocker": false,
+      "observed": null,
+      "observed_str": "external \u2014 see scripts/head_to_head.py",
+      "tripped": false
+    },
+    "K7": {
+      "criterion": "cost/1000 docs exceeds a paid per-page OCR baseline",
+      "release_blocker": false,
+      "observed": null,
+      "observed_str": "external \u2014 see reported as cost_per_1000_docs; compare against the vendor's rate card",
       "tripped": false
     }
   },

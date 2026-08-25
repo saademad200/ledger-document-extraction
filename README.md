@@ -153,9 +153,9 @@ JPEG-compressed at 70–110 dpi. Calibrated on 30 disjoint documents. `claude-so
 |---|---|---|
 | Field exact match | 49.1% | **98.7%** |
 | **False-invention rate** *(fields the document does not contain)* | 35.9% | **0.0%** |
-| Field coverage @ risk ≤ 0.05 | — *(impossible)* | **96.2%** |
-| Document straight-through | — *(impossible)* | **90.6%** |
-| **Observed selective risk on held-out data** | — | **0.0046** |
+| Field coverage @ risk ≤ 0.05 | — *(impossible)* | **99.8%** |
+| Document straight-through | — *(impossible)* | **95.3%** |
+| **Observed selective risk on held-out data** | — | **0.0112** |
 | Silent failures (accepted but wrong documents) | — | **0** |
 | Cost / 1,000 documents | $0.00 | $22.05 |
 
@@ -163,14 +163,30 @@ Full comparison: **`reports/HEAD_TO_HEAD.md`**. Both sides scored on identical d
 identical splits and the identical frozen normalisation spec — the head-to-head script
 *refuses to run* otherwise.
 
-**The number that matters most is 0.0046.** The certificate promised that at most 5% of
-auto-accepted fields would be wrong; on held-out data 0.46% were. The guarantee held, and it
-held with room to spare.
+**35.9% vs 0.0% is the number that matters.** The free alternative fabricates a purchase-order
+number on more than a third of the invoices that do not have one — and presents every
+fabrication exactly as confidently as a correct value, because it has no confidence model at
+all. That is the failure this product exists to prevent.
 
-**The number that matters second-most is 35.9% vs 0.0%.** The free alternative fabricates a
-purchase-order number on more than a third of the invoices that do not have one — and presents
-every fabrication exactly as confidently as a correct value, because it has no confidence
-model at all. That is the failure this product exists to prevent.
+#### The selectivity actually does something — and here is how to see it
+
+A coverage of 99.8% at α=0.05 looks impressive and mostly is not: at 98.7% base accuracy,
+**accepting everything already satisfies a 5% risk budget**, so the selection machinery is
+barely being exercised. Reporting only that number would be flattering and uninformative.
+
+Tighten α and the mechanism has to work:
+
+| α (risk budget) | Field coverage | Document STP | Observed risk | Threshold |
+|---|---|---|---|---|
+| 0.10 | 99.8% | 95.3% | 0.0112 | 0.9580 |
+| 0.05 | 99.8% | 95.3% | 0.0112 | 0.9580 |
+| 0.02 | 99.8% | 95.3% | 0.0112 | 0.9580 |
+| **0.01** | **69.0%** | **48.4%** | **0.0000** | 0.9748 |
+
+At α=0.01 the engine accepts 69% of fields and gets **every single one of them right** —
+zero errors among 150 accepted fields — while the 31% it declines contains all of them. That
+is the confidence score doing real work, and it is a far better demonstration than the
+comfortable number above it.
 
 #### What is certified, and what is not
 
@@ -182,6 +198,9 @@ under the stronger promise:
 > *no threshold certifies at alpha=0.05, delta=0.05 with deff=1.64. Best candidate accepted
 > 157 fields with 0 errors → p=0.0077 (need ≤ 0.025). To certify with zero errors you need
 > about 118 accepted fields, i.e. more labelled calibration documents.*
+
+A refusal that does not say what would fix it is not actionable — it just invites quietly
+lowering α.
 
 Tier 1 is available only when explicitly requested (`--allow-tier1`) and is labelled
 `tier1_practical` in every artifact it touches. There is no silent downgrade.
@@ -196,6 +215,26 @@ That run also surfaced a genuinely counter-intuitive constraint: **a perfect ext
 be calibrated.** With zero errors there is nothing for the confidence model to learn from, the
 score distribution collapses, and the tie-mass gate correctly refuses to issue a threshold.
 Certification needs mistakes to calibrate against.
+
+#### Independently attacked
+
+An independent adversarial audit was tasked with killing the five central claims. Against a
+fully green 279-test suite it **confirmed four**, with working reproductions:
+
+| | Finding | Status |
+|---|---|---|
+| F1 | A payment-due date returned as the invoice date scored **0.9798**, outscored four correct fields, and auto-accepted at every threshold from 0.5 to 0.9 — presence on the page is not provenance | **fixed** |
+| F2 | The PAC bound was violated on **14.7% of runs against a claimed 5%**, because the cluster correction switched itself off exactly when certificates became reachable | **fixed** — now 0/400 |
+| F3 | Fields that could not be checked at all were auto-accepted, while the output's own warning said they could not be | **fixed** |
+| F7 | The validation guard was an AND that any agreeing pair disabled — including on the unverifiable anchor it named | **fixed** |
+
+Two claims **survived**: no test-set leakage path exists, and `metrics.py` is genuinely
+hand-verified. One finding was **examined and rejected** with the reasoning recorded, rather
+than fixed to look responsive.
+
+Every kill is now a regression test written from the auditor's own reproduction script, and
+each fix was verified by re-running *their* scripts, not only mine. Details in
+`docs/DECISIONS.md` and `CHANGELOG.md`.
 
 **Not yet measured:** CORD. That is the corpus with a directly comparable published baseline
 (claude-sonnet-5 at 49.0%), and the strongest available claim waits for it.

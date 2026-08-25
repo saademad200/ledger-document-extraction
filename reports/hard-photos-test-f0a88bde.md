@@ -1,18 +1,18 @@
 # Accuracy report — hard-photos (test)
 
-`hard-photos-test-a4cd627b` · 2026-08-25T13:21:17.254149+00:00
+`hard-photos-test-f0a88bde` · 2026-08-25T13:40:42.757189+00:00
 
 ## Headline
 
-**Certified at α=0.05, δ=0.05 (tier1_practical).** Of the fields auto-accepted, at most 5% are expected to be wrong.
+**Certified at α=0.1, δ=0.05 (tier3_rigorous).** Of the fields auto-accepted, at most 10% are expected to be wrong.
 
 | Metric | Value | Unit |
 |---|---|---|
-| **Field coverage @ risk** | 96.2% | fields |
-| **Document straight-through** | 90.6% | documents |
-| Observed selective risk | 0.0046 | — |
-| Accept threshold | 0.9561 | score |
-| Silent failures (accepted but wrong docs) | 0 | documents |
+| **Field coverage @ risk** | 99.8% | fields |
+| **Document straight-through** | 95.3% | documents |
+| Observed selective risk | 0.0112 | — |
+| Accept threshold | 0.9580 | score |
+| Silent failures (accepted but wrong docs) | 2 | documents |
 
 > Field coverage and document straight-through are **different numbers**. A document goes straight through only when *every* required field is accepted **and correct**; reading field coverage as a straight-through rate overstates what a client will actually see.
 
@@ -24,7 +24,7 @@
 | Field exact match (scalar) | 98.7% |
 | **False-invention rate** (on absent fields) | 0.0% (n=39) |
 | Validated-but-wrong rate | 0.8% (n=252) |
-| Expected calibration error | 0.0115 |
+| Expected calibration error | 0.0107 |
 | Fields scored | 448 |
 | Documents | 64 |
 
@@ -44,12 +44,12 @@
 
 | Property | Value |
 |---|---|
-| Tier | tier1_practical |
-| Tier 1 (practical, expected risk) | τ=0.9561, coverage 100.0% |
-| Tier 3 (rigorous, PAC) | τ=n/a, coverage n/a |
+| Tier | tier3_rigorous |
+| Tier 1 (practical, expected risk) | τ=0.9580, coverage 100.0% |
+| Tier 3 (rigorous, PAC) | τ=0.9580, coverage 100.0% |
 | Measured design effect | 1.64 |
 | Effective sample size | 128 of 210 fields |
-| Distinct score values | 152 |
+| Distinct score values | 162 |
 | Calibration documents | 30 |
 
 > The gap between Tier 1 and Tier 3 coverage is the price of a real guarantee. Both are published; quoting only Tier 1 would overstate what is certified.
@@ -61,7 +61,7 @@
 | Cost / 1,000 documents | $22.05 |
 | Total cost this run | $1.4114 |
 | Tokens (all four usage fields) | 474,710 |
-| Wall time | 2.5s |
+| Wall time | 2.8s |
 | Cache hits | 0 |
 
 ## Pre-registered kill criteria
@@ -69,10 +69,12 @@
 | # | Criterion | Observed | Status |
 |---|---|---|---|
 | K1 | field exact match on clean native-text documents < 70% | 0.9866 | 🟢 clear |
-| K2 | certified coverage at alpha=0.05 < 0.30 | 0.9621 | 🟢 clear |
-| K3 | observed selective risk on test exceeds alpha | 0.0046 | 🟢 clear |
+| K2 | certified coverage at alpha=0.05 < 0.30 | 0.9978 | 🟢 clear |
+| K3 | observed selective risk on test exceeds alpha | 0.0112 | 🟢 clear |
 | K4 | false-invention rate on absent fields > 5% | 0.0000 | 🟢 clear |
+| K5 | fails to beat free OCR + rules on the hard-case corpus | external — see scripts/head_to_head.py | ⚪ not evaluated |
 | K6 | validated-but-wrong rate > 10% | 0.0079 | 🟢 clear |
+| K7 | cost/1000 docs exceeds a paid per-page OCR baseline | external — see reported as cost_per_1000_docs; compare against the vendor's rate card | ⚪ not evaluated |
 
 ## Provenance
 
