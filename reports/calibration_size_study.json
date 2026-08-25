@@ -1,0 +1,68 @@
+{
+  "corpus": "hard-photos",
+  "split": "train",
+  "alpha": 0.05,
+  "delta": 0.05,
+  "draws_per_size": 40,
+  "n_documents_available": 70,
+  "normalisation_spec_hash": "c4affa3d33e9e26f",
+  "rows": [
+    {
+      "n_documents": 10,
+      "n_fields": 70,
+      "p_certifies": 0.0,
+      "median_coverage": 0.0,
+      "top_blocker": "tie_mass"
+    },
+    {
+      "n_documents": 15,
+      "n_fields": 105,
+      "p_certifies": 0.0,
+      "median_coverage": 0.0,
+      "top_blocker": "calibration_size"
+    },
+    {
+      "n_documents": 20,
+      "n_fields": 140,
+      "p_certifies": 0.0,
+      "median_coverage": 0.0,
+      "top_blocker": "calibration_size"
+    },
+    {
+      "n_documents": 25,
+      "n_fields": 175,
+      "p_certifies": 0.0,
+      "median_coverage": 0.0,
+      "top_blocker": "calibration_size"
+    },
+    {
+      "n_documents": 30,
+      "n_fields": 210,
+      "p_certifies": 0.475,
+      "median_coverage": 0.2714285714285714,
+      "top_blocker": "accepted_size"
+    },
+    {
+      "n_documents": 40,
+      "n_fields": 280,
+      "p_certifies": 0.95,
+      "median_coverage": 0.2375,
+      "top_blocker": "tie_mass"
+    },
+    {
+      "n_documents": 50,
+      "n_fields": 350,
+      "p_certifies": 0.95,
+      "median_coverage": 0.2342857142857143,
+      "top_blocker": "tie_mass"
+    },
+    {
+      "n_documents": 60,
+      "n_fields": 420,
+      "p_certifies": 1.0,
+      "median_coverage": 0.24047619047619048,
+      "top_blocker": null
+    }
+  ],
+  "method_note": "Subsets are drawn BY DOCUMENT, never by field. Fields cluster within a document, so drawing fields would fabricate independence the data does not have and would make certification look reachable at smaller sizes than it is."
+}

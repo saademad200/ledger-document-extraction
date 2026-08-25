@@ -157,13 +157,30 @@ A rule that cannot run — because an operand is missing — is recorded as `ski
 
 ## How much labelled data before anything is certified
 
-Honest answer, and it is a real constraint rather than an upsell:
+**Measured, not estimated.** `scripts/calibration_size_study.py` draws random subsets of
+increasing size (by document, never by field) and asks whether each certifies:
+
+| Calibration documents | P(certifies) | Median coverage | What blocks it |
+|---|---|---|---|
+| 10–25 | 0.00 | — | too few documents |
+| 30 | 0.47 | 0.27 | too few accepted fields |
+| **40** | **0.95** | 0.24 | — |
+| 60 | 1.00 | 0.24 | — |
+
+**~40 calibration documents certify reliably at α=0.05, which is ~200 labelled documents
+overall** at the 60/20/20 split.
+
+An earlier version of this guide said ~150, derived from the code's own gate constants rather
+than from evidence. The measurement says 150 is not enough: at 30 calibration documents only
+47% of draws certify. The number here is the measured one.
+
+The gates themselves:
 
 | Gate | Requirement |
 |---|---|
-| Calibration documents | **≥ 30** in the threshold half — so **≥ 150 labelled documents** overall at the 60/20/20 split |
+| Calibration documents | ≥ 30 in the threshold half (necessary, and per the study not sufficient) |
 | Accepted fields at the chosen threshold | ≥ 50 |
-| Distinct confidence values | ≥ 200 |
+| Distinct confidence values | ≥ half the sample, floor 50, ceiling 200 |
 
 Below that, the schema stays **`UNCALIBRATED`**: the engine still extracts, still anchors and
 still scores, but **nothing is auto-accepted** and every output says so. That is not a

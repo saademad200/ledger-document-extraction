@@ -122,7 +122,7 @@ your machine. Objective, checkable, agreed before work starts.
 below it on held-out data. If your corpus cannot support the agreed α, I report the achievable
 level and we agree it before delivery — I do not weaken the guarantee to hit a number.
 
-*Requires: 150+ representative documents, 100+ with correct values labelled.*
+*Requires: 200+ representative documents, with correct values labelled. This is a measured figure, not a round number — see `reports/calibration_size_study.json`.*
 
 ---
 
@@ -144,7 +144,7 @@ level and we agree it before delivery — I do not weaken the guarantee to hit a
 **Acceptance test:** all of Tier 2, plus the deployed service processes a live batch and the
 regression gate demonstrably fails a deliberately degraded build.
 
-*Requires: 150+ labelled documents per document type; deployment target access.*
+*Requires: 200+ labelled documents per document type; deployment target access.*
 
 ---
 
@@ -154,6 +154,10 @@ regression gate demonstrably fails a deliberately degraded build.
   procedure; without labelled held-out documents there is nothing to calibrate against and the
   pipeline will correctly refuse to auto-accept anything. Tiers 2 and 3 cannot be delivered
   without it, and I would rather say that in the listing than in week three.
+- **Line-item / table extraction is BETA and excluded from the certified guarantee.** Measured
+  on CORD: scalar fields invent nothing (0 of 98 absent cells), line-item cells invent on 33.7%
+  of absent cells because the model emits more rows than the document has. Tables are
+  delivered and measured; they are not covered by the error bound until that is fixed.
 - **Handwriting**: supported, but accuracy is materially lower and is measured separately.
   Discussed before the tier is agreed.
 - **Line items / tables**: quoted separately — row-level extraction is a different accuracy
@@ -163,7 +167,7 @@ regression gate demonstrably fails a deliberately degraded build.
 - **Client data is processed locally and never used to train anything.**
 
 ### Requirements from you before day one
-1. 30 (Tier 1) or 150+ (Tiers 2–3) representative documents.
+1. 30 (Tier 1) or 200+ (Tiers 2–3) representative documents. The 200 is measured: at 30 calibration documents only 47% of random draws certify at α=0.05.
 2. Correct values for a subset, in any tabular format.
 3. The field list, and which fields must be right for a document to be posted unattended.
 4. Your target error rate (default 5%) and an API key for the model provider.
