@@ -297,6 +297,23 @@ running the diagnosis separated them.
 
 ---
 
+## D-20 · A comparison across unequal populations is not a comparison
+**Date:** 2026-08-26
+
+The head-to-head compared aggregate numbers while the two sides attempted different field
+sets: the OCR baseline extracts scalar fields only, so its absent-field denominator was 98
+against Ledger's 175. That made Ledger's invention rate read **0.4pp worse** than the
+baseline's when, on the fields both sides actually attempt, it is **0.0% against 3.1%**.
+
+Comparisons are now restricted to the shared scope, with the extra work reported separately
+as something the baseline does not attempt.
+
+Worth recording because the error ran *against* us. It would have been easy to leave alone —
+an understated number attracts no scrutiny — and that is exactly why it needed fixing. A
+comparison across unequal populations is invalid in whichever direction it happens to point.
+
+---
+
 ## Open
 
 - **CORD not yet run.** The headline claim waits on it; it is the corpus with a directly

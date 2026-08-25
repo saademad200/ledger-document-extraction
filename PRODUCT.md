@@ -43,6 +43,8 @@ these guarantees silently break — within-document clustering, score-refit leak
 score-distribution collapse — designed against from the first commit.
 
 ### Evidence to attach
+- `reports/HEAD_TO_HEAD_CORD.md` — vs free OCR on a public corpus: **99.2% vs 67.1%** exact
+  match and **0.0% vs 3.1%** invention, on the identical field set
 - `reports/` — accuracy reports with normalisation-spec and split-manifest hashes
 - `docs/RESEARCH.md` — landscape and the reproducible capability probes
 - `docs/ACCURACY_SPEC.md` — measurement spec, frozen *before* the first measurement
@@ -154,10 +156,12 @@ regression gate demonstrably fails a deliberately degraded build.
   procedure; without labelled held-out documents there is nothing to calibrate against and the
   pipeline will correctly refuse to auto-accept anything. Tiers 2 and 3 cannot be delivered
   without it, and I would rather say that in the listing than in week three.
-- **Line-item / table extraction is BETA and excluded from the certified guarantee.** Measured
-  on CORD: scalar fields invent nothing (0 of 98 absent cells), line-item cells invent on 33.7%
-  of absent cells because the model emits more rows than the document has. Tables are
-  delivered and measured; they are not covered by the error bound until that is fixed.
+- **Line items are delivered and measured, but not covered by the error bound.** Measured on
+  CORD: 92.9% cell-level exact match, inventing on 7.8% of absent cells against 0.0% for
+  scalar fields. The reason they are outside the guarantee is not that they are unreliable —
+  it is that **every cell in a table shares one per-document confidence**, and a single tied
+  value cannot be calibrated into a per-cell error bound. Certifying line items needs a
+  per-cell confidence signal, which is honest future work rather than a switch to flip.
 - **Handwriting**: supported, but accuracy is materially lower and is measured separately.
   Discussed before the tier is agreed.
 - **Line items / tables**: quoted separately — row-level extraction is a different accuracy
