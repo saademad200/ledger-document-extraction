@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+build/
+
+# Data & artifacts (never commit client documents or corpora)
+data/raw/
+data/corpora/
+data/client/
+out/
+*.sqlite
+*.sqlite3
+.cache/
+.ledger_cache/
+
+# Secrets
+.env
+*.key
+credentials.json
+
+# OS
+.DS_Store
