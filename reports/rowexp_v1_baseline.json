@@ -1,0 +1,416 @@
+{
+  "schema": "configs/cord_receipt.json",
+  "schema_version": "e1736030291e0ddb",
+  "model": "claude-sonnet-5",
+  "n_documents": 50,
+  "docs_over_generating": 6,
+  "docs_under_generating": 0,
+  "docs_exact": 44,
+  "surplus_rows": 10,
+  "missing_rows": 0,
+  "total_gold_rows": 124,
+  "total_invented_rows": 10,
+  "over_generation_rate": 0.12,
+  "per_document": [
+    {
+      "doc_id": "cord-test-0000",
+      "n_pred": 1,
+      "n_gold": 1,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0001",
+      "n_pred": 3,
+      "n_gold": 3,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0003",
+      "n_pred": 1,
+      "n_gold": 1,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0005",
+      "n_pred": 1,
+      "n_gold": 1,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0007",
+      "n_pred": 2,
+      "n_gold": 1,
+      "delta": 1,
+      "invented_rows": 1,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0009",
+      "n_pred": 1,
+      "n_gold": 1,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0012",
+      "n_pred": 2,
+      "n_gold": 2,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0015",
+      "n_pred": 2,
+      "n_gold": 2,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0018",
+      "n_pred": 1,
+      "n_gold": 1,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0019",
+      "n_pred": 2,
+      "n_gold": 2,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0021",
+      "n_pred": 2,
+      "n_gold": 2,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0022",
+      "n_pred": 2,
+      "n_gold": 2,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0023",
+      "n_pred": 2,
+      "n_gold": 2,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0024",
+      "n_pred": 3,
+      "n_gold": 3,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0025",
+      "n_pred": 3,
+      "n_gold": 3,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0026",
+      "n_pred": 3,
+      "n_gold": 3,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0027",
+      "n_pred": 2,
+      "n_gold": 2,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0028",
+      "n_pred": 3,
+      "n_gold": 3,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0029",
+      "n_pred": 8,
+      "n_gold": 6,
+      "delta": 2,
+      "invented_rows": 2,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0030",
+      "n_pred": 1,
+      "n_gold": 1,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0031",
+      "n_pred": 3,
+      "n_gold": 2,
+      "delta": 1,
+      "invented_rows": 1,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0032",
+      "n_pred": 1,
+      "n_gold": 1,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0033",
+      "n_pred": 4,
+      "n_gold": 3,
+      "delta": 1,
+      "invented_rows": 1,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0034",
+      "n_pred": 2,
+      "n_gold": 2,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0035",
+      "n_pred": 4,
+      "n_gold": 4,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0037",
+      "n_pred": 1,
+      "n_gold": 1,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0039",
+      "n_pred": 6,
+      "n_gold": 3,
+      "delta": 3,
+      "invented_rows": 3,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0041",
+      "n_pred": 10,
+      "n_gold": 10,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0042",
+      "n_pred": 1,
+      "n_gold": 1,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0044",
+      "n_pred": 1,
+      "n_gold": 1,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0046",
+      "n_pred": 2,
+      "n_gold": 2,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0048",
+      "n_pred": 1,
+      "n_gold": 1,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0049",
+      "n_pred": 2,
+      "n_gold": 2,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0050",
+      "n_pred": 1,
+      "n_gold": 1,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0052",
+      "n_pred": 2,
+      "n_gold": 2,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0053",
+      "n_pred": 3,
+      "n_gold": 3,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0055",
+      "n_pred": 2,
+      "n_gold": 2,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0057",
+      "n_pred": 2,
+      "n_gold": 2,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0058",
+      "n_pred": 1,
+      "n_gold": 1,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0059",
+      "n_pred": 9,
+      "n_gold": 9,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0061",
+      "n_pred": 6,
+      "n_gold": 6,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0063",
+      "n_pred": 2,
+      "n_gold": 2,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0064",
+      "n_pred": 1,
+      "n_gold": 1,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0065",
+      "n_pred": 1,
+      "n_gold": 1,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0067",
+      "n_pred": 1,
+      "n_gold": 1,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0069",
+      "n_pred": 3,
+      "n_gold": 3,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0071",
+      "n_pred": 1,
+      "n_gold": 1,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0074",
+      "n_pred": 6,
+      "n_gold": 4,
+      "delta": 2,
+      "invented_rows": 2,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0075",
+      "n_pred": 6,
+      "n_gold": 6,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    },
+    {
+      "doc_id": "cord-test-0076",
+      "n_pred": 4,
+      "n_gold": 4,
+      "delta": 0,
+      "invented_rows": 0,
+      "missed_rows": 0
+    }
+  ]
+}

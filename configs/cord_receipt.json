@@ -1,42 +1,114 @@
 {
-  "id": "cord_receipt.v1",
+  "id": "cord_receipt.v2",
   "name": "Retail receipt (CORD)",
-  "description": "A photographed retail or restaurant receipt, as in the CORD-v2 corpus. Prices are Indonesian Rupiah written with dots as thousands separators.",
+  "description": "A photographed retail or restaurant receipt, as in the CORD-v2 corpus. Prices are Indonesian Rupiah written with dots as thousands separators. Receipts often print modifier lines (add-ons, toppings, options, per-item discounts) indented beneath the product they belong to.",
   "locale": "de",
   "date_order": "DMY",
   "fields": [
-    {"name": "subtotal_price", "type": "money",
-     "description": "The subtotal before tax and service charge, exactly as printed. Not the final total.",
-     "aliases": ["Subtotal", "Sub Total", "Sub-total", "Jumlah"]},
-    {"name": "tax_price", "type": "money",
-     "description": "Tax or VAT charged, exactly as printed. Return null if the receipt shows no tax line.",
-     "aliases": ["Tax", "PB1", "PPN", "Pajak", "VAT"]},
-    {"name": "service_price", "type": "money",
-     "description": "Service charge, exactly as printed. Many receipts have none; return null then.",
-     "aliases": ["Service", "Service Charge", "Svc"]},
-    {"name": "total_price", "type": "money", "required": true,
-     "description": "The final total payable, exactly as printed. Not the subtotal and not the cash tendered.",
-     "aliases": ["Total", "Grand Total", "Total Bayar", "TOTAL"]},
-    {"name": "cash_price", "type": "money",
-     "description": "Cash tendered by the customer, exactly as printed. Return null if not shown.",
-     "aliases": ["Cash", "Tunai", "Bayar", "CASH"]},
-    {"name": "change_price", "type": "money",
-     "description": "Change given back to the customer, exactly as printed. Return null if not shown.",
-     "aliases": ["Change", "Kembali", "Kembalian"]}
+    {
+      "name": "subtotal_price",
+      "type": "money",
+      "description": "The subtotal before tax and service charge, exactly as printed. Not the final total.",
+      "aliases": [
+        "Subtotal",
+        "Sub Total",
+        "Sub-total",
+        "Jumlah"
+      ]
+    },
+    {
+      "name": "tax_price",
+      "type": "money",
+      "description": "Tax or VAT charged, exactly as printed. Return null if the receipt shows no tax line.",
+      "aliases": [
+        "Tax",
+        "PB1",
+        "PPN",
+        "Pajak",
+        "VAT"
+      ]
+    },
+    {
+      "name": "service_price",
+      "type": "money",
+      "description": "Service charge, exactly as printed. Many receipts have none; return null then.",
+      "aliases": [
+        "Service",
+        "Service Charge",
+        "Svc"
+      ]
+    },
+    {
+      "name": "total_price",
+      "type": "money",
+      "required": true,
+      "description": "The final total payable, exactly as printed. Not the subtotal and not the cash tendered.",
+      "aliases": [
+        "Total",
+        "Grand Total",
+        "Total Bayar",
+        "TOTAL"
+      ]
+    },
+    {
+      "name": "cash_price",
+      "type": "money",
+      "description": "Cash tendered by the customer, exactly as printed. Return null if not shown.",
+      "aliases": [
+        "Cash",
+        "Tunai",
+        "Bayar",
+        "CASH"
+      ]
+    },
+    {
+      "name": "change_price",
+      "type": "money",
+      "description": "Change given back to the customer, exactly as printed. Return null if not shown.",
+      "aliases": [
+        "Change",
+        "Kembali",
+        "Kembalian"
+      ]
+    }
   ],
   "tables": [
     {
       "name": "line_items",
-      "description": "One row per purchased item, in the order printed on the receipt.",
+      "description": "One row per purchased product, in the order printed on the receipt. A line that MODIFIES the product above it is not a row of its own: add-ons, toppings, options, size or preparation notes, and per-item discounts all belong to the product they sit under. Count a line as a row only if it is itself a product the customer bought. Never create rows for subtotal, tax, service, total, cash or change lines - those are the scalar fields. If you are unsure whether a line is its own product or a modifier of the one above it, treat it as a modifier and do not emit a row.",
       "columns": [
-        {"name": "name", "type": "string", "description": "The item description exactly as printed."},
-        {"name": "quantity", "type": "string", "description": "Quantity purchased, exactly as printed. Null if the receipt does not show one."},
-        {"name": "unit_price", "type": "money", "description": "Price per unit, exactly as printed. Null if only a line total is shown."},
-        {"name": "line_total", "type": "money", "description": "Total for this line, exactly as printed."}
+        {
+          "name": "name",
+          "type": "string",
+          "description": "The product description exactly as printed. Where the product has modifier lines beneath it, use only the product's own name."
+        },
+        {
+          "name": "quantity",
+          "type": "string",
+          "description": "Quantity purchased, exactly as printed. Null if the receipt does not show one."
+        },
+        {
+          "name": "unit_price",
+          "type": "money",
+          "description": "Price per unit, exactly as printed. Null if only a line total is shown."
+        },
+        {
+          "name": "line_total",
+          "type": "money",
+          "description": "The amount charged for this row exactly as printed. Where a product has modifier lines, this is the amount printed against the product itself."
+        }
       ]
     }
   ],
   "rules": [
-    {"name": "total_is_positive", "kind": "range", "fields": ["total_price"], "minimum": 0, "severity": "warning"}
+    {
+      "name": "total_is_positive",
+      "kind": "range",
+      "fields": [
+        "total_price"
+      ],
+      "minimum": 0,
+      "severity": "warning"
+    }
   ]
 }
