@@ -30,6 +30,7 @@ __all__ = [
     "expected_calibration_error",
     "false_invention_rate",
     "field_exact_match",
+    "invention_by_class",
     "per_field_prf",
     "selective_risk",
     "summarise",
@@ -112,6 +113,29 @@ def false_invention_rate(outcomes: Sequence[FieldOutcome]) -> float:
     if not absent:
         return 0.0
     return sum(o.invented for o in absent) / len(absent)
+
+
+def invention_by_class(outcomes: Sequence[FieldOutcome]) -> dict[str, dict[str, float]]:
+    """False-invention rate split by field class, with denominators.
+
+    Added after the aggregate rate tripped a release blocker on CORD at 21.9% and the single
+    number said nothing about *where*. Split by class it was unambiguous: 61 of 61 inventions
+    were line-item cells and scalar over-prediction was exactly zero.
+
+    This is REPORTING, not a redefinition. Kill criterion K4 remains the pre-registered
+    aggregate; a criterion that gets narrowed the moment it trips is not a criterion.
+    """
+    out: dict[str, dict[str, float]] = {}
+    classes = {o.field_class for o in outcomes} | {"scalar", "line_item"}
+    for cls in sorted(classes):
+        absent = [o for o in outcomes if not o.gold_present and o.field_class == cls]
+        invented = sum(o.invented for o in absent)
+        out[cls] = {
+            "rate": invented / len(absent) if absent else 0.0,
+            "n_absent": float(len(absent)),
+            "n_invented": float(invented),
+        }
+    return out
 
 
 def per_field_prf(outcomes: Sequence[FieldOutcome]) -> dict[str, dict[str, float]]:
@@ -364,6 +388,7 @@ def summarise(
         "field_exact_match_scalar": field_exact_match(scalars),
         "field_exact_match_line_item": field_exact_match(line_items) if line_items else None,
         "false_invention_rate": false_invention_rate(outcomes),
+        "false_invention_by_class": invention_by_class(outcomes),
         "n_absent_gold_fields": len(absent),
         "per_field": per_field_prf(outcomes),
         "expected_calibration_error": expected_calibration_error(outcomes),

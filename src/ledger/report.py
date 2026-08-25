@@ -178,6 +178,12 @@ def render_markdown(report: BenchReport) -> str:
         f"{_pct(m.get('false_invention_rate'))} "
         f"(n={m.get('n_absent_gold_fields', 0)}) |"
     )
+    for cls, row in sorted((m.get("false_invention_by_class") or {}).items()):
+        if row["n_absent"]:
+            lines.append(
+                f"| &nbsp;&nbsp;↳ {cls} | {_pct(row['rate'])} "
+                f"({int(row['n_invented'])} of {int(row['n_absent'])}) |"
+            )
     lines.append(
         f"| Validated-but-wrong rate | "
         f"{_pct(m.get('validated_but_wrong', {}).get('rate'))} "

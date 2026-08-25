@@ -236,6 +236,45 @@ Every kill is now a regression test written from the auditor's own reproduction 
 each fix was verified by re-running *their* scripts, not only mine. Details in
 `docs/DECISIONS.md` and `CHANGELOG.md`.
 
+#### CORD: the release blocker fired
+
+The first genuinely third-party corpus — CORD-v2, 40 held-out receipts, 362 fields —
+**tripped a pre-registered release blocker**, and it is reported here rather than quietly
+re-scoped:
+
+| Metric | Value |
+|---|---|
+| Field exact match (all) | 83.8% |
+| &nbsp;&nbsp;↳ scalar fields | **90.0%** |
+| &nbsp;&nbsp;↳ line-item cells | 80.4% |
+| **False-invention rate** | **21.9%** (61 of 279) 🔴 **K4 TRIPPED** |
+| &nbsp;&nbsp;↳ scalar fields | **0.0%** (0 of 98) |
+| &nbsp;&nbsp;↳ line-item cells | 33.7% (61 of 181) |
+| Validated-but-wrong | 17.8% 🔴 K6 tripped |
+| Cost / 1,000 documents | $44.09 |
+
+**All 61 inventions are line-item cells. Scalar over-prediction is exactly zero** — the model
+produces more table rows than the receipt has, mostly by listing modifier lines that CORD's
+ground truth folds into the parent item.
+
+Three things follow, and the first is the uncomfortable one:
+
+1. **The 0.0% invention rate on our own corpora was an artifact of corpus design, not a
+   property of the engine.** Those corpora had a single optional scalar field and no tables.
+   CORD has 279 absent cells across six fields plus line items. A corpus that cannot exercise
+   a failure mode will report that failure mode as absent — which is precisely what happened,
+   and precisely what the earlier warning about saturated instruments was about.
+2. **K4 stands as written.** The per-class split above is *reporting*, not a redefinition. A
+   kill criterion narrowed the moment it trips is not a criterion, and the aggregate remains
+   the blocker.
+3. **Line-item extraction is therefore BETA and outside any certified claim.** The certified
+   guarantee covers scalar fields, where invention is 0 of 98. Tables are shipped, measured,
+   and explicitly excluded until the row over-generation is fixed.
+
+CORD also reports `UNCERTIFIED`: the datasets-server will not serve the CORD train split
+(HTTP 500 at every offset), so the corpus is 200 documents and the calibration split falls
+below the size gate. The gate was not lowered to manufacture a certificate.
+
 **Not measured:** handwriting. The hard corpus is degraded *printed* text — rotation, blur,
 low dpi, JPEG artefacts — not handwritten pages, so no handwriting claim is made here.
 
