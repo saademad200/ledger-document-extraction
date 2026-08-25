@@ -20,6 +20,10 @@ out/
 .cache/
 .ledger_cache/
 
+# The owner's build brief. Carries internal ops paths and commercial floors, and this
+# repository is intended to become a public portfolio showcase.
+prompt.txt
+
 # Secrets
 .env
 *.key
