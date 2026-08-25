@@ -249,6 +249,7 @@ class LedgerEngine:
                 locale=self.schema.field_locale(spec.name),
                 date_order=self.schema.field_date_order(spec.name),
                 enum_values=spec.enum_values,
+                labels=_field_labels(spec),
             )
             if a.match_kind not in {"exact", "normalised"} or a.occurrences > 1:
                 return False
@@ -280,6 +281,7 @@ class LedgerEngine:
                 locale=self.schema.field_locale(spec.name),
                 date_order=self.schema.field_date_order(spec.name),
                 enum_values=spec.enum_values,
+                labels=_field_labels(spec),
             )
 
         coherence = spatial_coherence(list(anchors.values()))
@@ -393,6 +395,17 @@ class LedgerEngine:
             )
             return Decision.REVIEW, reasons
 
+        if anchor.is_miss_signal:
+            # The mirror-image override: nothing was returned, but the field's own label is
+            # printed on the page. Silently accepting the null would drop a value the
+            # document plainly offers.
+            label = anchor.meta.get("label_found", "the field label")
+            reasons.append(
+                f"no value returned, but {label!r} appears on page {anchor.page_number} "
+                f"(possible missed field)"
+            )
+            return Decision.REVIEW, reasons
+
         if pattern == AgreementPattern.HUNTER_ONLY:
             reasons.append(
                 "only the field-guided reading found this value; the document-guided reading "
@@ -404,6 +417,14 @@ class LedgerEngine:
 
         reasons.append(f"score {confidence:.3f} below certified threshold {threshold:.3f}")
         return Decision.REVIEW, reasons
+
+
+def _field_labels(spec: Any) -> list[str]:
+    """Labels a field might be printed under: its aliases, plus a humanised name.
+
+    Used only to corroborate an absence; never to score a value.
+    """
+    return [*spec.aliases, spec.name.replace("_", " ")]
 
 
 def field_outcomes_from(

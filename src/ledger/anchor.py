@@ -21,6 +21,7 @@ accuracy gets quietly inflated.
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 from difflib import SequenceMatcher
@@ -33,7 +34,15 @@ if TYPE_CHECKING:
 
 __all__ = ["Anchor", "MatchKind", "anchor_value", "match_quality"]
 
-MatchKind = Literal["exact", "normalised", "fuzzy", "absent", "no_text"]
+MatchKind = Literal[
+    "exact",
+    "normalised",
+    "fuzzy",
+    "absent",              # a VALUE was returned that appears nowhere -> invention
+    "null_corroborated",   # nothing returned, and the field's label is not on the page either
+    "null_contradicted",   # nothing returned, but the field's label IS on the page -> a miss
+    "no_text",             # we could not look
+]
 
 # A fuzzy match below this similarity is not evidence of anything.
 FUZZY_THRESHOLD = 0.85
@@ -43,9 +52,15 @@ MAX_NGRAM = 8
 _STRENGTH: dict[MatchKind, float] = {
     "exact": 1.0,
     "normalised": 0.9,
+    # Returning nothing for a field whose label does not appear on the page is a CORRECT
+    # answer, and a well-corroborated one. Scoring it like an invention -- which an earlier
+    # version did -- makes correct absence handling unacceptable, which in turn crushes
+    # document straight-through on any schema with optional fields.
+    "null_corroborated": 0.88,
     "fuzzy": 0.55,
-    "no_text": 0.35,  # we could not check: neither evidence for nor against
-    "absent": 0.0,
+    "no_text": 0.35,        # we could not check: neither evidence for nor against
+    "null_contradicted": 0.15,  # the label is right there and nothing was returned
+    "absent": 0.0,          # a value was returned that is on no page we could read
 }
 
 
@@ -69,8 +84,13 @@ class Anchor:
 
     @property
     def is_invention_signal(self) -> bool:
-        """The value appears nowhere on a page whose text we could actually read."""
+        """A returned value appears nowhere on a page whose text we could actually read."""
         return self.match_kind == "absent"
+
+    @property
+    def is_miss_signal(self) -> bool:
+        """Nothing was returned, but the field's own label is printed on the page."""
+        return self.match_kind == "null_contradicted"
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -165,6 +185,7 @@ def anchor_value(
     date_order: str = "DMY",
     enum_values: list[str] | None = None,
     preferred_page: int | None = None,
+    labels: Sequence[str] | None = None,
 ) -> Anchor:
     """Locate `value` in the page evidence.
 
@@ -176,15 +197,19 @@ def anchor_value(
     not look" is merely absence of evidence, and conflating them would punish every scanned
     document for a limitation of our own pipeline.
     """
+    searchable = [p for p in pages if p.has_text]
+
     norm_target = normalise(
         value, field_type, locale=locale, date_order=date_order, enum_values=enum_values
     )
     if isinstance(norm_target, Absent):
-        # Nothing to locate. Returning a value for an absent field is caught elsewhere;
-        # here, correctly returning nothing is simply not an anchoring question.
-        return Anchor(match_kind="absent", meta={"reason": "value_is_absent"})
+        # Nothing was returned. That is a real answer, so check it rather than shrugging:
+        # if the field's own label is printed on the page, returning nothing is probably a
+        # miss; if the label is absent too, the null is corroborated.
+        if not searchable:
+            return Anchor(match_kind="no_text", meta={"reason": "no_page_had_readable_text"})
+        return _check_absence(searchable, labels or [])
 
-    searchable = [p for p in pages if p.has_text]
     if not searchable:
         return Anchor(match_kind="no_text", meta={"reason": "no_page_had_readable_text"})
 
@@ -207,6 +232,44 @@ def anchor_value(
 
     return Anchor(match_kind="absent", occurrences=0,
                   meta={"pages_searched": [p.page_number for p in searchable]})
+
+
+def _check_absence(pages: list[PageEvidence], labels: Sequence[str]) -> Anchor:
+    """Corroborate a returned null by looking for the field's label on the page.
+
+    Symmetry with the presence check: "the model returned nothing" is only good news if the
+    document does not visibly offer that field. With no labels configured we cannot check,
+    so the null is corroborated by default -- being unable to check must not be scored as a
+    failure (the same reasoning as `no_text`).
+    """
+    if not labels:
+        return Anchor(match_kind="null_corroborated", similarity=1.0,
+                      meta={"reason": "no_labels_configured"})
+
+    for page in pages:
+        hay = _squash(page.text)
+        for label in labels:
+            needle = _squash(label)
+            if len(needle) < 3 or needle not in hay:
+                continue
+            start = hay.find(needle)
+            # A label followed by nothing but whitespace or another label is not an offer of
+            # a value; require some content after it on the same line.
+            tail = hay[start + len(needle) : start + len(needle) + 40]
+            if tail.strip(" :\t-"):
+                return Anchor(
+                    match_kind="null_contradicted",
+                    page_number=page.page_number,
+                    char_start=start,
+                    char_end=start + len(needle),
+                    similarity=1.0,
+                    occurrences=1,
+                    context=_context(hay, start, start + len(needle)),
+                    meta={"label_found": label},
+                )
+
+    return Anchor(match_kind="null_corroborated", similarity=1.0,
+                  meta={"labels_checked": list(labels)})
 
 
 def _page_order(pages: list[PageEvidence], preferred: int | None) -> list[PageEvidence]:

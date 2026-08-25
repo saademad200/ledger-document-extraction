@@ -40,7 +40,7 @@ src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
-ignore = ["B008"]
+ignore = ["B008", "RUF001"]  # RUF001: alpha/delta and NBSP are deliberate
 
 [tool.mypy]
 python_version = "3.11"

@@ -201,3 +201,48 @@ class TestSpatialCoherence:
         ]
         anchors[1] = anchor_value("1368.00", [p1, p2], field_type=FieldType.MONEY)
         assert spatial_coherence(anchors) == pytest.approx(0.3)
+
+
+class TestAbsenceIsCheckedNotAssumed:
+    """A returned null is a real answer, so it gets verified like any other.
+
+    Found by running the pipeline for real: a correctly-returned null was scoring 0.263 with
+    match_kind 'absent' -- penalised exactly as hard as a hallucination. That makes correct
+    absence handling unacceptable, which crushes document straight-through on any schema with
+    optional fields.
+    """
+
+    def test_null_is_corroborated_when_the_label_is_not_on_the_page(self) -> None:
+        a = anchor_value(None, [make_page()], labels=["Purchase Order", "PO Number"])
+        assert a.match_kind == "null_corroborated"
+        assert match_quality(a) > 0.8
+        assert not a.is_invention_signal
+
+    def test_null_is_contradicted_when_the_label_IS_on_the_page(self) -> None:
+        """The mirror-image failure: the document offers the field and we returned nothing."""
+        page = make_page(PAGE_TEXT + "Purchase Order: PO-4471\n")
+        a = anchor_value(None, [page], labels=["Purchase Order"])
+        assert a.match_kind == "null_contradicted"
+        assert a.is_miss_signal
+        assert match_quality(a) < 0.3
+
+    def test_a_bare_label_with_no_value_does_not_contradict(self) -> None:
+        """A column heading is not an offer of a value."""
+        page = make_page(PAGE_TEXT + "Purchase Order:\n")
+        assert anchor_value(None, [page], labels=["Purchase Order"]).match_kind == \
+            "null_corroborated"
+
+    def test_unconfigured_labels_cannot_check_so_do_not_penalise(self) -> None:
+        """Being unable to check must not be scored as a failure -- same rule as `no_text`."""
+        a = anchor_value(None, [make_page()], labels=[])
+        assert a.match_kind == "null_corroborated"
+        assert a.meta.get("reason") == "no_labels_configured"
+
+    def test_corroborated_null_ranks_far_above_an_invention(self) -> None:
+        good = anchor_value(None, [make_page()], labels=["Purchase Order"])
+        bad = anchor_value("PO-99999", [make_page()], labels=["Purchase Order"])
+        assert match_quality(good) > 0.8 > match_quality(bad)
+
+    def test_null_with_no_readable_text_is_still_no_text(self) -> None:
+        blank = PageEvidence(page_number=1, text="", text_layer="unavailable")
+        assert anchor_value(None, [blank], labels=["Purchase Order"]).match_kind == "no_text"
