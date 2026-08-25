@@ -36,7 +36,8 @@ def total_of(rows):
     for r in rows or []:
         v = normalise((r or {}).get("line_total"), FieldType.MONEY, locale="de")
         if isinstance(v, Decimal):
-            s += v; n += 1
+            s += v
+            n += 1
     return s, n
 
 pred_wins = gold_wins = neither = both = 0
@@ -55,14 +56,16 @@ for doc in corpus.split("test"):
     if not isinstance(anchor_val, Decimal):
         anchor_val = normalise(doc.gold.get("total_price"), FieldType.MONEY, locale="de")
     if not isinstance(anchor_val, Decimal):
-        neither += 1; continue
+        neither += 1
+        continue
 
     ps, _ = total_of(pred)
     gs, _ = total_of(gold)
     p_ok = abs(ps - anchor_val) <= Decimal("1")
     g_ok = abs(gs - anchor_val) <= Decimal("1")
     if p_ok and not g_ok:
-        pred_wins += 1; extra_rows_corroborated += delta
+        pred_wins += 1
+        extra_rows_corroborated += delta
         print(f"  GOLD INCOMPLETE {doc.doc_id}: pred sum {ps} == printed {anchor_val}, "
               f"gold sum {gs} (+{delta} row(s))")
     elif g_ok and not p_ok:
