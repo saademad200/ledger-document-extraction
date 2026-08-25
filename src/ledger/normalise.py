@@ -78,14 +78,31 @@ _ABSENT_TOKENS: Final[frozenset[str]] = frozenset(
 _ZERO_WIDTH: Final = re.compile(r"[​-‏‪-‮﻿]")
 _WS: Final = re.compile(r"\s+")
 
-# Currency symbols and the ISO codes we strip from money fields before parsing.
-_CURRENCY_SYMBOLS: Final = "$€£¥₹₽₩฿₪₺₦₫R"
+# Currency symbols stripped from money fields before parsing.
+#
+# `R` is deliberately NOT here. It used to be, for the South African Rand, and it silently
+# broke every Indonesian receipt: `Rp. 118.000` had its `R` removed, leaving `p. 118.000`,
+# which failed to parse and scored a correctly-read value as WRONG. 47 of 691 gold values on
+# CORD were unparseable for this reason. Alphabetic currency prefixes are handled by
+# `_CURRENCY_PREFIX` below, which requires a digit to follow and so cannot maul a word.
+_CURRENCY_SYMBOLS: Final = "$€£¥₹₽₩฿₪₺₦₫"
 _CURRENCY_CODES: Final[frozenset[str]] = frozenset(
     {"usd", "eur", "gbp", "jpy", "inr", "cad", "aud", "chf", "cny", "sek", "nok",
-     "pkr", "aed", "sar", "zar", "sgd", "hkd", "nzd", "rub", "try", "krw", "idr", "thb"}
+     "pkr", "aed", "sar", "zar", "sgd", "hkd", "nzd", "rub", "try", "krw", "idr", "thb",
+     "rp", "r", "rs", "kr", "zl", "ft", "lei", "php", "myr", "vnd", "twd", "ils", "egp"}
 )
 
+# A currency written as letters immediately before the amount: `Rp. 118.000`, `Rs 40`,
+# `USD1,234`. Only stripped when a digit or an opening bracket follows, so ordinary words are
+# never touched.
+_CURRENCY_PREFIX: Final = re.compile(r"^([A-Za-z]{1,3})\s*\.?\s*(?=[\d(])")
+
 _TERMINAL_PUNCT: Final = ".,;:"
+
+# Currencies with no circulating sub-unit, where a 3-digit tail after ANY separator is a
+# thousands group rather than a fraction. Indonesian Rupiah is the case that forced this:
+# CORD receipts use `.` and `,` interchangeably for thousands within the same corpus.
+_NO_MINOR_UNIT_LOCALES: Final[frozenset[str]] = frozenset({"id", "vi", "kr", "ko", "ja", "cl"})
 
 # Largest power of ten a document value may plausibly carry. A quantity or an
 # amount beyond 1e30 is a misread, not a number, and accepting it would let a
@@ -127,7 +144,14 @@ def _strip_currency(text: str) -> str:
     out = text
     for sym in _CURRENCY_SYMBOLS:
         out = out.replace(sym, "")
-    # Strip a leading/trailing ISO code ("EUR 1.234,50", "1234.50 USD").
+
+    # A letter prefix glued to the amount, e.g. `Rp.118.000`. Checked against the known-code
+    # set so an unrecognised prefix is left alone rather than silently truncating the value.
+    match = _CURRENCY_PREFIX.match(out.strip())
+    if match and match.group(1).casefold() in _CURRENCY_CODES:
+        out = out.strip()[match.end():]
+
+    # A leading or trailing code separated by whitespace: `EUR 1.234,50`, `1234.50 USD`.
     parts = out.split()
     parts = [p for p in parts if p.casefold().strip(_TERMINAL_PUNCT) not in _CURRENCY_CODES]
     return " ".join(parts).strip()
@@ -169,8 +193,21 @@ def _normalise_number(text: str, *, locale: str) -> Decimal | Absent:
         multiple = body.count(sep) > 1
         # A 3-digit tail is grouping only when it is unambiguous: either the separator
         # repeats (1.234.567) or the locale says that separator groups.
-        locale_group_sep = "." if locale.lower().startswith("de") else ","
-        if multiple or (len(tail) == 3 and tail.isdigit() and sep == locale_group_sep and head):
+        #
+        # NO_MINOR_UNIT locales are the exception and they need one: Indonesian receipts
+        # write `118.000` and `111,000` interchangeably, both meaning 118000 and 111000.
+        # Under `de` the comma form parsed as 111, and under `en` the dot form would parse
+        # as 118 -- either way a thousand-fold error on real money, scored as the model's
+        # mistake. Where the currency has no circulating sub-unit, a 3-digit tail is
+        # grouping whichever separator produced it.
+        lang = locale.lower()
+        if lang.split("-")[0] in _NO_MINOR_UNIT_LOCALES:
+            groups = len(tail) == 3 and tail.isdigit() and bool(head)
+        else:
+            locale_group_sep = "." if lang.startswith("de") else ","
+            groups = len(tail) == 3 and tail.isdigit() and sep == locale_group_sep and head
+
+        if multiple or groups:
             body = body.replace(sep, "")
         else:
             body = body.replace(sep, ".")
@@ -328,9 +365,10 @@ _SPEC_RULES: Final[list[str]] = [
     "v1",
     "nfkc; strip-zero-width; collapse-ws; trim",
     f"absent-tokens={sorted(_ABSENT_TOKENS)}",
-    "number: strip-currency; grouping-vs-decimal by last-separator then locale; "
-    "accounting-parens negative; Decimal exact; trailing zeros dropped; "
-    "magnitude beyond 1e30 is unparseable",
+    "number: strip-currency incl. alphabetic prefixes (Rp./Rs/USD) when a digit follows; "
+    "grouping-vs-decimal by last-separator then locale; no-minor-unit locales treat any "
+    "3-digit tail as grouping; accounting-parens negative; Decimal exact; trailing zeros "
+    "dropped; magnitude beyond 1e30 is unparseable",
     "date: ISO via date_order (default DMY); month names supported; "
     "two-digit years unparseable",
     "string: casefold; strip terminal .,;: ; collapse ws",

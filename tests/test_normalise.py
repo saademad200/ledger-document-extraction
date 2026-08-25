@@ -151,6 +151,60 @@ class TestAbsurdMagnitudes:
         assert normalise("0.01", FieldType.MONEY) == Decimal("0.01")
 
 
+class TestCurrencyPrefixes:
+    """Found on CORD: 47 of 691 gold money values were unparseable by our own spec.
+
+    43 of them because `R` was in the single-symbol strip list for the South African Rand,
+    so `Rp. 118.000` became `p. 118.000` and failed to parse — scoring a correctly read
+    value as WRONG. The model was being blamed for our scorer.
+    """
+
+    @pytest.mark.parametrize(
+        ("raw", "locale", "expected"),
+        [
+            ("Rp. 111,000", "id", Decimal("111000")),
+            ("Rp.118.000", "id", Decimal("118000")),
+            ("Rp 38.000", "id", Decimal("38000")),
+            ("Rp 0", "id", Decimal(0)),
+            ("Rs 40", "en", Decimal(40)),
+            ("USD1,234.50", "en", Decimal("1234.5")),
+            ("1234.50 USD", "en", Decimal("1234.5")),
+        ],
+    )
+    def test_currency_prefixes_are_stripped(
+        self, raw: str, locale: str, expected: Decimal
+    ) -> None:
+        assert normalise(raw, FieldType.MONEY, locale=locale) == expected
+
+    def test_a_word_is_not_mistaken_for_a_currency(self) -> None:
+        """The prefix rule requires a digit to follow, so it cannot maul ordinary text."""
+        assert normalise("Revenue 500", FieldType.MONEY) is ABSENT
+
+    def test_an_unknown_prefix_is_left_alone(self) -> None:
+        """Better to fail to parse than to silently truncate a value."""
+        assert normalise("XYZ123", FieldType.MONEY) is ABSENT
+
+
+class TestNoMinorUnitLocales:
+    """Indonesian receipts write 118.000 and 111,000 interchangeably, both meaning thousands.
+
+    Under `de` the comma form parsed as 111; under `en` the dot form would parse as 118.
+    Either way a thousand-fold error on real money, charged to the model.
+    """
+
+    @pytest.mark.parametrize("raw", ["118.000", "118,000"])
+    def test_either_separator_groups(self, raw: str) -> None:
+        assert normalise(raw, FieldType.MONEY, locale="id") == Decimal("118000")
+
+    def test_other_locales_are_unaffected(self) -> None:
+        assert normalise("1.234", FieldType.MONEY, locale="en") == Decimal("1.234")
+        assert normalise("1.234", FieldType.MONEY, locale="de") == Decimal("1234")
+
+    def test_a_two_digit_tail_is_still_a_fraction(self) -> None:
+        """Only a 3-digit tail is a thousands group; 1.50 stays 1.50 even here."""
+        assert normalise("1.50", FieldType.MONEY, locale="id") == Decimal("1.5")
+
+
 class TestSpecHash:
     def test_hash_is_stable(self) -> None:
         assert spec_hash() == spec_hash()
@@ -162,4 +216,4 @@ class TestSpecHash:
         If this fails you changed comparison semantics: update the pin, record old and new
         in CHANGELOG.md, and re-run every published number (ACCURACY_SPEC preamble).
         """
-        assert spec_hash() == "c4affa3d33e9e26f"
+        assert spec_hash() == "65b1937262d1a89e"

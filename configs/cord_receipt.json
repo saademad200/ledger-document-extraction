@@ -1,8 +1,8 @@
 {
   "id": "cord_receipt.v2",
   "name": "Retail receipt (CORD)",
-  "description": "A photographed retail or restaurant receipt, as in the CORD-v2 corpus. Prices are Indonesian Rupiah written with dots as thousands separators. Receipts often print modifier lines (add-ons, toppings, options, per-item discounts) indented beneath the product they belong to.",
-  "locale": "de",
+  "description": "A photographed retail or restaurant receipt, as in the CORD-v2 corpus. Prices are Indonesian Rupiah; receipts use dots and commas interchangeably as thousands separators, and the currency has no circulating sub-unit. Receipts often print modifier lines (add-ons, toppings, options, per-item discounts) indented beneath the product they belong to.",
+  "locale": "id",
   "date_order": "DMY",
   "fields": [
     {
@@ -102,10 +102,31 @@
   ],
   "rules": [
     {
+      "name": "totals_add_up",
+      "kind": "sum",
+      "fields": [
+        "subtotal_price",
+        "tax_price",
+        "service_price"
+      ],
+      "target": "total_price",
+      "tolerance": 1.0,
+      "severity": "warning"
+    },
+    {
       "name": "total_is_positive",
       "kind": "range",
       "fields": [
         "total_price"
+      ],
+      "minimum": 0,
+      "severity": "warning"
+    },
+    {
+      "name": "cash_covers_total",
+      "kind": "range",
+      "fields": [
+        "change_price"
       ],
       "minimum": 0,
       "severity": "warning"
