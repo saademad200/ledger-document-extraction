@@ -15,10 +15,12 @@ from ledger.calibrate import (
     MIN_ACCEPTED_FIELDS,
     MIN_CAL_DOCUMENTS,
     MIN_DISTINCT_SCORES,
+    MIN_DISTINCT_SCORES_FLOOR,
     binomial_cdf,
     calibrate,
     check_gates,
     design_effect,
+    required_distinct_scores,
     tier1_threshold,
     tier3_threshold,
 )
@@ -230,9 +232,42 @@ class TestCalibrateEndToEnd:
         assert loaded.certificate_id == cert.certificate_id
 
 
+class TestTieMassGateScales:
+    """The gate is a RATIO property. A flat count is unreachable on a small calibration set.
+
+    30 documents x 7 fields = 210 fields, so a flat requirement of 200 distinct scores
+    demanded that essentially every field score uniquely -- it refused certification by
+    construction, not because anything was collapsed.
+    """
+
+    def test_small_sample_requirement_is_reachable(self) -> None:
+        assert required_distinct_scores(210) < 210
+        assert required_distinct_scores(210) == 105
+
+    def test_absolute_floor_applies_to_tiny_samples(self) -> None:
+        assert required_distinct_scores(20) == MIN_DISTINCT_SCORES_FLOOR
+
+    def test_ceiling_applies_to_large_samples(self) -> None:
+        assert required_distinct_scores(100_000) == MIN_DISTINCT_SCORES
+
+    def test_a_genuinely_collapsed_distribution_still_fails(self) -> None:
+        """The gate must still catch what it exists to catch."""
+        collapsed = [outcome(f"d{i}", f"f{j}", True, 0.9)
+                     for i in range(50) for j in range(8)]
+        assert any(f.gate == "tie_mass" for f in check_gates(collapsed, 50, 0.5))
+
+    def test_a_healthy_small_sample_passes(self) -> None:
+        outcomes = synthetic(30, fields_per_doc=7)
+        distinct = len({o.confidence for o in outcomes})
+        assert distinct >= required_distinct_scores(len(outcomes))
+        assert not any(f.gate == "tie_mass"
+                       for f in check_gates(outcomes, 30, tier1_threshold(outcomes, 0.10)))
+
+
 class TestGateConstantsAreMeaningful:
     def test_constants_are_not_trivially_permissive(self) -> None:
         """Guards against someone quietly relaxing a gate to make a run certify."""
         assert MIN_DISTINCT_SCORES >= 100
+        assert MIN_DISTINCT_SCORES_FLOOR >= 30
         assert MIN_CAL_DOCUMENTS >= 20
         assert MIN_ACCEPTED_FIELDS >= 30

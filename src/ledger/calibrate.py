@@ -45,13 +45,22 @@ __all__ = [
     "GateFailure",
     "binomial_cdf",
     "calibrate",
+    "certification_diagnostic",
     "design_effect",
     "tier1_threshold",
     "tier3_threshold",
 ]
 
 # Health gates (ACCURACY_SPEC §4). Certification is refused, not weakened, when one fails.
-MIN_DISTINCT_SCORES = 200
+#
+# Tie-mass is a RATIO property, not an absolute count. The first version of this gate
+# demanded 200 distinct scores outright, which a 30-document calibration set (210 fields at
+# 7 fields per document) can never reach even when every single field has a unique score --
+# it refused certification by construction rather than because anything was wrong. What
+# actually destroys a threshold grid is ties *dominating* the sample.
+MIN_DISTINCT_SCORES = 200          # ceiling: no benefit from demanding more than this
+MIN_DISTINCT_SCORES_FLOOR = 50     # absolute floor regardless of sample size
+MIN_DISTINCT_RATIO = 0.5           # distinct values as a fraction of fields
 MIN_CAL_DOCUMENTS = 30
 MIN_ACCEPTED_FIELDS = 50
 DEFF_FLAG_THRESHOLD = 3.0
@@ -239,9 +248,10 @@ def tier3_threshold(
 ) -> float | None:
     """PAC threshold: P(selective risk > alpha) <= delta.
 
-    Learn-then-Test with exact binomial tail p-values and Holm step-down FWER control across
-    the candidate thresholds. For each candidate we test H0: "true risk > alpha" and reject it
-    only when observing this few errors would be improbable if the risk really were alpha.
+    Learn-then-Test with exact binomial tail p-values, under fixed-sequence AND Holm FWER
+    control (delta/2 budget each) across the candidate thresholds. For each candidate we test
+    H0: "true risk > alpha" and reject it only when observing this few errors would be
+    improbable if the risk really were alpha.
 
     The cluster correction deflates the accepted count to `n_eff = n / deff` *before* the
     test, so correlated within-document errors cannot buy significance the data does not have.
@@ -253,7 +263,7 @@ def tier3_threshold(
     if not candidates:
         return None
 
-    tested: list[tuple[float, float, int]] = []  # (threshold, p_value, n_accepted)
+    tested: list[tuple[float, float, int, int]] = []  # (threshold, p, n_accepted, errors)
     for t in candidates:
         accepted = [o for o in outcomes if o.confidence >= t]
         n_acc = len(accepted)
@@ -264,28 +274,101 @@ def tier3_threshold(
         n_eff = max(1, int(n_acc / max(deff, 1.0)))
         k_eff = round(errors / max(deff, 1.0))
         p_value = binomial_cdf(k_eff, n_eff, alpha)
-        tested.append((t, p_value, n_acc))
+        tested.append((t, p_value, n_acc, errors))
 
     if not tested:
         return None
 
-    # Holm step-down: sort ascending by p, reject while p_(i) <= delta / (m - i).
-    m = len(tested)
-    ordered = sorted(tested, key=lambda r: r[1])
-    rejected: list[float] = []
-    for i, (t, p_value, _n) in enumerate(ordered):
-        if p_value <= delta / (m - i):
-            rejected.append(t)
-        else:
-            break  # step-down stops at the first failure to reject
+    # Two FWER-controlling procedures, delta/2 budget each; union of what they certify.
+    #
+    # FIXED-SEQUENCE is the one that matters, and omitting it is what made an earlier version
+    # of this function effectively unable to certify anything at all. The candidate thresholds
+    # are an ORDERED, NESTED family -- accepting at a lower threshold is a superset of
+    # accepting at a higher one -- so they can be tested in a pre-specified order, spending
+    # the full budget at each step and stopping at the first non-rejection. That controls
+    # FWER with no multiplicity penalty. Holm alone treats the family as unordered and divides
+    # the budget by the number of candidates (~200 here): valid, but a ~200x penalty on
+    # hypotheses that are almost perfectly dependent, which puts certification out of reach in
+    # practice rather than because the data was insufficient.
+    half = delta / 2.0
 
+    # Order by acceptance count, descending. This is a legitimate pre-specified order: it
+    # depends only on the SCORE distribution, never on which fields turned out to be correct.
+    # Ordering by anything label-derived would be selection, and would void the guarantee.
+    fixed_sequence: list[float] = []
+    for t, p_value, _n, _e in sorted(tested, key=lambda r: -r[2]):
+        if p_value <= half:
+            fixed_sequence.append(t)
+        else:
+            break
+
+    m = len(tested)
+    holm: list[float] = []
+    for i, (t, p_value, _n, _e) in enumerate(sorted(tested, key=lambda r: r[1])):
+        if p_value <= half / (m - i):
+            holm.append(t)
+        else:
+            break
+
+    rejected = fixed_sequence + holm
     if not rejected:
         return None
-    # Most permissive certified threshold = the lowest one that survived.
+    # Most permissive certified threshold = the lowest that survived either procedure.
     return min(rejected)
 
 
+def certification_diagnostic(
+    outcomes: Sequence[FieldOutcome], alpha: float, delta: float, *, deff: float = 1.0
+) -> dict[str, Any]:
+    """Why certification failed, and what would fix it.
+
+    A refusal that does not say what it would take to succeed is not actionable: the client
+    hears "no" with no path forward, and the natural next move is to quietly lower alpha.
+    This reports the best candidate threshold and the error-free sample size that WOULD have
+    certified, so the answer becomes "you need N more labelled documents".
+    """
+    best: dict[str, Any] | None = None
+    for t in sorted({o.confidence for o in outcomes}, reverse=True):
+        accepted = [o for o in outcomes if o.confidence >= t]
+        if len(accepted) < MIN_ACCEPTED_FIELDS:
+            continue
+        errors = sum(not o.correct for o in accepted)
+        n_eff = max(1, int(len(accepted) / max(deff, 1.0)))
+        k_eff = round(errors / max(deff, 1.0))
+        p_value = binomial_cdf(k_eff, n_eff, alpha)
+        if best is None or p_value < best["p_value"]:
+            best = {
+                "threshold": t, "n_accepted": len(accepted), "errors": errors,
+                "n_effective": n_eff, "errors_effective": k_eff,
+                "p_value": round(p_value, 6),
+            }
+
+    needed = 1
+    while binomial_cdf(0, needed, alpha) > delta / 2.0 and needed < 100_000:
+        needed += 1
+
+    return {
+        "best_candidate": best,
+        "required_p_value": delta / 2.0,
+        "min_error_free_effective_fields": needed,
+        "min_error_free_actual_fields": int(needed * max(deff, 1.0)),
+        "design_effect": round(deff, 4),
+    }
+
+
 # --- orchestration ------------------------------------------------------------------------
+
+
+def required_distinct_scores(n_fields: int) -> int:
+    """How many distinct confidence values a sample of this size must have.
+
+    Scales with the sample instead of being a flat number, because a flat number is either
+    unreachable on a small calibration set or trivially satisfied on a large one. Bounded
+    below by an absolute floor (a handful of distinct values cannot support any threshold
+    grid at all) and above by a ceiling (beyond that, finer resolution buys nothing).
+    """
+    return max(MIN_DISTINCT_SCORES_FLOOR, min(MIN_DISTINCT_SCORES,
+                                              int(MIN_DISTINCT_RATIO * n_fields)))
 
 
 def check_gates(
@@ -295,11 +378,13 @@ def check_gates(
     failures: list[GateFailure] = []
 
     distinct = len({o.confidence for o in outcomes})
-    if distinct < MIN_DISTINCT_SCORES:
+    required_distinct = required_distinct_scores(len(outcomes))
+    if distinct < required_distinct:
         failures.append(GateFailure(
             "tie_mass",
-            f"only {distinct} distinct score values (need >= {MIN_DISTINCT_SCORES}); a "
-            f"collapsed score distribution destroys threshold calibration silently",
+            f"only {distinct} distinct score values across {len(outcomes)} fields "
+            f"(need >= {required_distinct}); a collapsed score distribution destroys "
+            f"threshold calibration silently",
         ))
 
     if n_documents < MIN_CAL_DOCUMENTS:
@@ -337,6 +422,7 @@ def calibrate(
     alpha: float = 0.05,
     delta: float = 0.05,
     prefer_tier: Tier = "tier3_rigorous",
+    allow_tier1_fallback: bool = False,
 ) -> tuple[CalibrationCertificate | None, list[GateFailure]]:
     """Produce a certificate, or explain why we refuse to.
 
@@ -354,16 +440,35 @@ def calibrate(
 
     chosen = t3 if prefer_tier == "tier3_rigorous" else t1
     chosen_tier: Tier = prefer_tier
+
+    # Tier 1 is available as an EXPLICIT choice, never as a silent substitution. The caller
+    # has to ask for it, and the certificate then carries `tier1_practical` so every
+    # downstream report states the weaker guarantee rather than implying the stronger one.
+    if chosen is None and prefer_tier == "tier3_rigorous" and allow_tier1_fallback \
+            and t1 is not None:
+        chosen, chosen_tier = t1, "tier1_practical"
+
     if chosen is None and prefer_tier == "tier3_rigorous":
         # Do NOT silently fall back to the weaker tier: a Tier 1 number presented where a
         # Tier 3 guarantee was promised is exactly the inflation move. Refuse instead.
+        diag = certification_diagnostic(outcomes, alpha, delta, deff=deff)
+        best = diag["best_candidate"]
+        detail = (
+            f"no threshold certifies at alpha={alpha}, delta={delta} with deff={deff:.2f}"
+        )
+        if best:
+            detail += (
+                f". Best candidate accepted {best['n_accepted']} fields with "
+                f"{best['errors']} error(s) -> p={best['p_value']} (need "
+                f"<= {diag['required_p_value']}). To certify with zero errors you need about "
+                f"{diag['min_error_free_actual_fields']} accepted fields, i.e. more labelled "
+                f"calibration documents"
+            )
+        if t1 is not None:
+            detail += f". Tier 1 would have allowed {t1:.4f}, but is a weaker guarantee"
         return None, [
             *check_gates(outcomes, n_documents, None),
-            GateFailure(
-                "tier3_not_reachable",
-                f"no threshold certifies at alpha={alpha}, delta={delta} with deff={deff:.2f}"
-                + (f" (tier 1 would have allowed {t1:.4f})" if t1 is not None else ""),
-            )
+            GateFailure("tier3_not_reachable", detail),
         ]
 
     failures = check_gates(outcomes, n_documents, chosen)

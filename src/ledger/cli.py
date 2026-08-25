@@ -118,6 +118,8 @@ def cmd_bench(args: argparse.Namespace) -> int:
         fast_path=not args.no_fast_path,
         n_few_shot=args.few_shot,
         dpi=args.dpi,
+        tier=args.tier,
+        allow_tier1=args.allow_tier1,
         concurrency=args.concurrency,
     )
 
@@ -235,6 +237,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_bench.add_argument("--delta", type=float, default=0.05)
     p_bench.add_argument("--few-shot", type=int, default=0,
                          help="examples drawn from the train split only")
+    p_bench.add_argument("--tier", default="tier3_rigorous",
+                         choices=["tier3_rigorous", "tier1_practical"],
+                         help="tier3 certifies with probability 1-delta; tier1 bounds "
+                              "expected risk only")
+    p_bench.add_argument("--allow-tier1", action="store_true",
+                         help="if tier 3 is unreachable, issue a tier 1 certificate instead. "
+                              "It is LABELLED tier1_practical everywhere — a weaker guarantee, "
+                              "explicitly chosen, never silently substituted")
     p_bench.add_argument("--concurrency", type=int, default=4)
     p_bench.add_argument("--out", type=Path, default=Path("reports"))
     common(p_bench)

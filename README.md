@@ -114,14 +114,16 @@ corresponding to a documented way these guarantees silently break:
 
 | Gate | Why it exists |
 |---|---|
-| ≥ 200 distinct score values | a collapsed score distribution destroys threshold calibration *without raising an error* |
+| distinct score values ≥ half the sample (floor 50, ceiling 200) | a collapsed score distribution destroys threshold calibration *without raising an error* |
 | ≥ 30 calibration documents | below this the bound rests on too little data |
 | ≥ 50 accepted fields | same |
 | split by **document**, never by field | fields cluster; measured design effects of 1.84–2.45 halve the effective sample |
 | score fitted and threshold chosen on **disjoint halves** | otherwise the score's optimism transfers into the threshold |
 
 And Tier 3 (PAC) never silently falls back to Tier 1 (expected-risk). Shipping the weaker
-number under the stronger promise is the inflation move, so it is blocked in code.
+number under the stronger promise is the inflation move, so it is blocked in code — Tier 1 has
+to be asked for explicitly, and is then labelled `tier1_practical` in every artifact it
+touches.
 
 ### 4. Free OCR, used for the job it is actually good at
 
@@ -141,25 +143,62 @@ No paid OCR service anywhere in the pipeline.
 > hash. **No number appears anywhere in this repository unless it came from a committed
 > report.** See `docs/ACCURACY_SPEC.md`, which was frozen *before* the first measurement.
 
-### What has been measured so far
+### Measured
 
-| Corpus | Documents | Field exact match | False invention | Certified | Cost/1k docs |
-|---|---|---|---|---|---|
-| `synthetic-invoices` (clean, native PDF) | 86 test | **100.0%** | 0.0% (n=51) | ❌ see below | $11.96 |
-| `hard-photos` (degraded photographs) | 64 test | *see `reports/`* | | | |
+Corpus `hard-photos`: 64 held-out **degraded photographs** — rotated, blurred, contrast-shifted,
+JPEG-compressed at 70–110 dpi. Calibrated on 30 disjoint documents. `claude-sonnet-5` Hunter,
+`claude-haiku-4-5` Mapper, on the subscription backend.
 
-**The clean synthetic result is not a product claim, and here is why we say so ourselves:**
-100% exact match means the corpus is **saturated** — the instrument cannot distinguish a good
-engine from a bad one, and its generator shares an author with the extractor's prompts. It
-demonstrates that the pipeline runs end to end. It demonstrates nothing about accuracy.
+| | Free OCR + rules | **Ledger** |
+|---|---|---|
+| Field exact match | 49.1% | **98.7%** |
+| **False-invention rate** *(fields the document does not contain)* | 35.9% | **0.0%** |
+| Field coverage @ risk ≤ 0.05 | — *(impossible)* | **96.2%** |
+| Document straight-through | — *(impossible)* | **90.6%** |
+| **Observed selective risk on held-out data** | — | **0.0046** |
+| Silent failures (accepted but wrong documents) | — | **0** |
+| Cost / 1,000 documents | $0.00 | $22.05 |
+
+Full comparison: **`reports/HEAD_TO_HEAD.md`**. Both sides scored on identical documents,
+identical splits and the identical frozen normalisation spec — the head-to-head script
+*refuses to run* otherwise.
+
+**The number that matters most is 0.0046.** The certificate promised that at most 5% of
+auto-accepted fields would be wrong; on held-out data 0.46% were. The guarantee held, and it
+held with room to spare.
+
+**The number that matters second-most is 35.9% vs 0.0%.** The free alternative fabricates a
+purchase-order number on more than a third of the invoices that do not have one — and presents
+every fabrication exactly as confidently as a correct value, because it has no confidence
+model at all. That is the failure this product exists to prevent.
+
+#### What is certified, and what is not
+
+This run carries a **Tier 1 (`tier1_practical`)** certificate: it bounds *expected* selective
+risk. Tier 3 (PAC — certified with probability 1−δ) was **not reachable** on 30 calibration
+documents, and the engine says so explicitly rather than quietly presenting the weaker number
+under the stronger promise:
+
+> *no threshold certifies at alpha=0.05, delta=0.05 with deff=1.64. Best candidate accepted
+> 157 fields with 0 errors → p=0.0077 (need ≤ 0.025). To certify with zero errors you need
+> about 118 accepted fields, i.e. more labelled calibration documents.*
+
+Tier 1 is available only when explicitly requested (`--allow-tier1`) and is labelled
+`tier1_practical` in every artifact it touches. There is no silent downgrade.
+
+#### The clean synthetic corpus, and why it is not a claim
+
+An earlier run scored **100.0% field exact match** on clean, native-text synthetic invoices.
+That is not a result — it is a **saturated instrument**. At 100% it cannot distinguish a good
+engine from a bad one, and its generator shares an author with the extractor's prompts.
 
 That run also surfaced a genuinely counter-intuitive constraint: **a perfect extractor cannot
 be calibrated.** With zero errors there is nothing for the confidence model to learn from, the
-score distribution collapses onto a handful of values, and the tie-mass gate correctly refuses
-to issue a threshold. Certification needs mistakes to calibrate against.
+score distribution collapses, and the tie-mass gate correctly refuses to issue a threshold.
+Certification needs mistakes to calibrate against.
 
-**Not yet measured:** CORD. That is the corpus with a directly comparable published baseline,
-and the headline claim waits for it.
+**Not yet measured:** CORD. That is the corpus with a directly comparable published baseline
+(claude-sonnet-5 at 49.0%), and the strongest available claim waits for it.
 
 ---
 

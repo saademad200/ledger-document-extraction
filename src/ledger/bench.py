@@ -158,6 +158,8 @@ class BenchRunner:
         n_few_shot: int = 0,
         dpi: int = 200,
         ocr: bool = True,
+        tier: str = "tier3_rigorous",
+        allow_tier1: bool = False,
         concurrency: int = 4,
         progress: bool = True,
     ) -> None:
@@ -173,6 +175,8 @@ class BenchRunner:
         self.n_few_shot = n_few_shot
         self.dpi = dpi
         self.ocr = ocr
+        self.tier = tier
+        self.allow_tier1 = allow_tier1
         self.concurrency = max(1, concurrency)
         self.progress = progress
 
@@ -320,6 +324,8 @@ class BenchRunner:
             backend=getattr(self.backend, "name", "unknown"),
             alpha=self.alpha,
             delta=self.delta,
+            prefer_tier=self.tier,  # type: ignore[arg-type]
+            allow_tier1_fallback=self.allow_tier1,
         )
         if certificate is not None:
             certificate.evidence_mix = dict(thresh_run.evidence_mix)
