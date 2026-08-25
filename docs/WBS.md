@@ -34,8 +34,9 @@ thing it measures exists.
 - [x] `ledger.extract` Hunter
 - [x] `ledger.anchor` — deterministic value→span, `match_kind`, normalised matching
 - [x] Fast-path: text layer + exact anchors + clean validation → no escalation
-- [ ] First real accuracy number **on CORD** — NOT DONE. The measured numbers are on a
-      self-generated corpus; CORD is the corpus with a comparable published baseline
+- [x] First real accuracy number **on CORD** — 200-document corpus built from CORD-v2
+      (test + validation; the train split is not served by HuggingFace). Reported
+      UNCERTIFIED: 17 calibration documents against a measured requirement of ~40
 
 **Exit:** committed report; K1 evaluated.
 
@@ -55,12 +56,21 @@ thing it measures exists.
 
 ---
 
-## P3 — Structure *exit: line-item accuracy measured as its own field class*
+## P3 — Structure — line items measured; BETA, outside the certified claim
 
-- [ ] Table / line-item extraction with row-level anchoring
+- [x] Table / line-item extraction with key-based row matching and row-level anchoring
+- [x] Line-item accuracy measured as its own field class (never averaged with scalars)
+- [x] Invented / missed rows counted; row-count cross-check between the two readings
+- [x] Row over-generation fixed by schema description: **12.0% → 0.0% of documents** on a
+      50-document train slice (`reports/rowexp_v1_baseline.json` vs
+      `reports/rowexp_v2_modifier_rule.json`)
 - [ ] Per-row arithmetic validation (qty × unit = line total)
 - [ ] Multi-page and multi-doc-per-page segmentation
-- [ ] Page-level provenance surfaced in output
+- [x] Page-level provenance surfaced in output
+
+**Scope:** line items are BETA and excluded from the certified claim and from the
+calibration set — every cell in a table shares one per-document confidence, which is not a
+calibratable score.
 
 ---
 
@@ -72,7 +82,9 @@ thing it measures exists.
 - [x] `ledger.calibrate` — doc-split, disjoint halves, cluster correction, tie-mass guard, Tier 1 + Tier 3
 - [x] `CalibrationCertificate` + `UNCALIBRATED` state + drift de-certification
 - [x] Coverage@risk, doc STP, calibration curve, validated-but-wrong rate in the report
-- [ ] **Q2 answered empirically:** minimum labelled documents to certify, by subsampling `cal`
+- [x] **Q2 answered empirically:** ~40 calibration documents certify reliably at α=0.05
+      (~200 labelled overall). `reports/calibration_size_study.json`. This corrected a
+      ~150 figure that had been read off the gate constants rather than measured.
 
 **Exit:** K2, K3, K4, K6 all evaluated on committed reports.
 
@@ -84,7 +96,7 @@ thing it measures exists.
 - [x] Learn-from-corrections → few-shot pool (train split only)
 - [x] Output writers: JSON / CSV / Parquet + report
 - [x] CLI (`extract` / `bench` / `validate-schema` / `corpus-info`)
-- [ ] FastAPI endpoint — not built
+- [x] FastAPI endpoint (`ledger.api`, optional `[api]` extra)
 - [x] Docker, Makefile, CI: lint, types, tests, **benchmark regression gate**
 - [x] PII: local-only default, redaction, retention/purge documented
 - [x] **Adversarial kill attempt** (independent agents): hunt confident-wrong, prove the number inflated,
@@ -95,13 +107,13 @@ thing it measures exists.
 
 ## Still open
 
-- **P3 (tables / line items)** — not started. Scalar fields only.
-- **CORD run** — the headline claim waits on it; it is the corpus with a directly
-  comparable published baseline (claude-sonnet-5 at 49.0%).
-- **CLI + FastAPI**: CLI shipped; the HTTP service is not built.
-- **Q2 (minimum labelled documents to certify)** — partially answered: the engine now
-  computes and reports it per run (`certification_diagnostic`), e.g. "about 118 accepted
-  fields". A systematic subsampling study is still open.
+- **K4 on CORD test** — the row-over-generation fix is measured on train (12.0% → 0.0%);
+  the single test measurement is the arbiter and is what gets reported.
+- **CORD cannot certify** — 17 calibration documents against a measured requirement of ~40.
+  Not an engine problem: HuggingFace will not serve the CORD train split.
+- **Per-row arithmetic validation** and **multi-doc-per-page segmentation** — not built.
+- **Handwriting** — unmeasured. The hard corpus is degraded printed text.
+- **Re-run the adversarial audit** against tables and the HTTP API, which it never saw.
 
 ## Owner actions
 
