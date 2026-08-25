@@ -52,3 +52,15 @@ numbers are comparable at all.
 | Date | `spec_hash` | Change |
 |---|---|---|
 | 2026-08-25 | `d2d21ff092dcc195` | initial frozen normalisation spec |
+| 2026-08-25 | `c4affa3d33e9e26f` | numeric magnitudes beyond 1e30 are unparseable |
+
+**On the second change.** A real benchmark run raised `decimal.Overflow` on one document: the
+model emitted a value whose exponent overflowed `Decimal.normalize()`. Values beyond 1e30 are
+now `ABSENT` rather than crashing — and rather than being accepted, which would be worse,
+since a 1e400 "amount" passes every downstream numeric check.
+
+Per `ACCURACY_SPEC.md`, changing comparison semantics invalidates comparability, so every
+number was re-run under the new hash. The transcript cache made that nearly free: the model
+calls were cache hits and only local scoring re-ran. Reports carrying `d2d21ff092dcc195` are
+superseded and `scripts/check_regression.py` will refuse to compare across the boundary,
+which is the gate working as intended.

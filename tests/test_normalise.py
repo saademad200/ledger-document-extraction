@@ -131,6 +131,26 @@ class TestStringsAndEnums:
         assert normalise("0", FieldType.BOOL) is False
 
 
+class TestAbsurdMagnitudes:
+    """Found by a real benchmark run: one document raised decimal.Overflow.
+
+    A vision model misreading a smudged page really does occasionally emit something like
+    `1e1000000`. An uncaught arithmetic error there kills the document; silently accepting a
+    1e400 "amount" is worse, because it passes every downstream numeric check.
+    """
+
+    @pytest.mark.parametrize("raw", ["1e1000000", "1E+999999", "9" * 400])
+    def test_absurd_magnitudes_are_unparseable_not_crashes(self, raw: str) -> None:
+        assert normalise(raw, FieldType.MONEY) is ABSENT
+
+    def test_plausible_large_amounts_still_parse(self) -> None:
+        """The guard must not reject real money. 1e12 is a plausible invoice total."""
+        assert normalise("1000000000000.00", FieldType.MONEY) == Decimal("1000000000000")
+
+    def test_very_small_values_still_parse(self) -> None:
+        assert normalise("0.01", FieldType.MONEY) == Decimal("0.01")
+
+
 class TestSpecHash:
     def test_hash_is_stable(self) -> None:
         assert spec_hash() == spec_hash()
@@ -142,4 +162,4 @@ class TestSpecHash:
         If this fails you changed comparison semantics: update the pin, record old and new
         in CHANGELOG.md, and re-run every published number (ACCURACY_SPEC preamble).
         """
-        assert spec_hash() == "d2d21ff092dcc195"
+        assert spec_hash() == "c4affa3d33e9e26f"

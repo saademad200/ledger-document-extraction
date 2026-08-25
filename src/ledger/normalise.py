@@ -22,7 +22,7 @@ import json
 import re
 import unicodedata
 from datetime import date
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, Overflow, Underflow
 from enum import StrEnum
 from typing import Final
 
@@ -86,6 +86,11 @@ _CURRENCY_CODES: Final[frozenset[str]] = frozenset(
 )
 
 _TERMINAL_PUNCT: Final = ".,;:"
+
+# Largest power of ten a document value may plausibly carry. A quantity or an
+# amount beyond 1e30 is a misread, not a number, and accepting it would let a
+# garbage value pass every downstream numeric check.
+MAX_MAGNITUDE_EXPONENT: Final = 30
 
 _DATE_SEP: Final = re.compile(r"[/\-.\s]+")
 _MONTH_NAMES: Final[dict[str, int]] = {
@@ -172,11 +177,18 @@ def _normalise_number(text: str, *, locale: str) -> Decimal | Absent:
 
     try:
         value = Decimal(body)
-    except InvalidOperation:
+        if negative:
+            value = -value
+        # `normalize()` can raise Overflow/Underflow on absurd exponents -- a vision model
+        # misreading a smudged page really does occasionally emit something like `1e1000000`,
+        # and an uncaught arithmetic error there would kill a whole benchmark document.
+        # Anything outside a plausible magnitude for a document value is not a number we
+        # should be silently rounding: treat it as unparseable.
+        if value.is_finite() and abs(value.adjusted()) > MAX_MAGNITUDE_EXPONENT:
+            return ABSENT
+        return value.normalize() + Decimal(0)  # drop trailing zeros, keep 0 as 0 not 0E+1
+    except (InvalidOperation, Overflow, Underflow, ValueError):
         return ABSENT
-    if negative:
-        value = -value
-    return value.normalize() + Decimal(0)  # drop trailing zeros, keep 0 as 0 not 0E+1
 
 
 def _normalise_date(text: str, *, date_order: str) -> date | str:
@@ -317,7 +329,8 @@ _SPEC_RULES: Final[list[str]] = [
     "nfkc; strip-zero-width; collapse-ws; trim",
     f"absent-tokens={sorted(_ABSENT_TOKENS)}",
     "number: strip-currency; grouping-vs-decimal by last-separator then locale; "
-    "accounting-parens negative; Decimal exact; trailing zeros dropped",
+    "accounting-parens negative; Decimal exact; trailing zeros dropped; "
+    "magnitude beyond 1e30 is unparseable",
     "date: ISO via date_order (default DMY); month names supported; "
     "two-digit years unparseable",
     "string: casefold; strip terminal .,;: ; collapse ws",
