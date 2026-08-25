@@ -1,6 +1,6 @@
 # Accuracy report — cord (test)
 
-`cord-test-0d4c8be2` · 2026-08-25T15:19:18.961718+00:00
+`cord-test-d42fcc7a` · 2026-08-25T16:27:18.817670+00:00
 
 ## Headline
 
@@ -8,7 +8,6 @@
 
 Refused because:
 
-- **tie_mass** — only 60 distinct score values across 362 fields (need >= 181); a collapsed score distribution destroys threshold calibration silently
 - **calibration_size** — 17 calibration documents (need >= 30)
 
 > An uncertified run makes no error-rate guarantee. Every extracted value is a suggestion for human review. This state is reported rather than papered over with a default threshold.
@@ -52,7 +51,7 @@ Refused because:
 | Cost / 1,000 documents | $44.09 |
 | Total cost this run | $1.7634 |
 | Tokens (all four usage fields) | 490,637 |
-| Wall time | 1.6s |
+| Wall time | 2.2s |
 | Cache hits | 0 |
 
 ## Pre-registered kill criteria

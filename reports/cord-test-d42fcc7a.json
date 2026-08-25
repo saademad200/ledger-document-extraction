@@ -1,6 +1,6 @@
 {
-  "run_id": "cord-test-0d4c8be2",
-  "created_at": "2026-08-25T15:19:18.961718+00:00",
+  "run_id": "cord-test-d42fcc7a",
+  "created_at": "2026-08-25T16:27:18.817670+00:00",
   "corpus": "cord",
   "split": "test",
   "schema_id": "cord_receipt.v1",
@@ -15,10 +15,6 @@
   "certificate": null,
   "certificate_id": null,
   "gate_failures": [
-    {
-      "gate": "tie_mass",
-      "detail": "only 60 distinct score values across 362 fields (need >= 181); a collapsed score distribution destroys threshold calibration silently"
-    },
     {
       "gate": "calibration_size",
       "detail": "17 calibration documents (need >= 30)"
@@ -200,12 +196,15 @@
     "certified": false,
     "threshold": null,
     "coverage": 0.0,
-    "note": "no threshold achieves selective risk <= 0.05; everything routes to review"
+    "note": "no threshold achieves selective risk <= 0.05; everything routes to review",
+    "coverage_scope": "scalar_fields_only",
+    "n_certified_scope_fields": 240,
+    "line_items_excluded_from_certification": true
   },
   "cost_usd": 1.763436,
   "cost_per_1000_docs": 44.0859,
   "tokens": 490637,
-  "wall_seconds": 1.58,
+  "wall_seconds": 2.2,
   "cache_hits": 0,
   "kill_criteria": {
     "K1": {
