@@ -188,6 +188,15 @@ def render_markdown(report: BenchReport) -> str:
     lines.append(f"| Documents | {report.n_documents} |")
     lines.append("")
 
+    if m.get("field_exact_match_line_item") is not None:
+        lines.append(
+            "> Scalar fields and line-item cells are reported **separately** and never "
+            "averaged. A receipt with 6 scalar fields and 30 table cells is 83% line items "
+            "by count, so one number over both would describe the table and be read as "
+            "describing the header."
+        )
+        lines.append("")
+
     if m.get("n_absent_gold_fields", 0) == 0:
         lines.append(
             "> ⚠️ This corpus contains **no absent fields**, so the false-invention rate is "

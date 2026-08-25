@@ -141,14 +141,23 @@ def build(
     skipped = 0
     seen_hashes: set[str] = set()
 
+    unavailable: list[str] = []
     for split_name, wanted in splits:
         fetched = 0
         offset = 0
         while fetched < wanted:
             batch = min(100, wanted - fetched)
-            payload = _get_json(
-                ROWS_URL.format(split=split_name, offset=offset, length=batch)
-            )
+            try:
+                payload = _get_json(
+                    ROWS_URL.format(split=split_name, offset=offset, length=batch)
+                )
+            except RuntimeError as exc:
+                # A split the server will not serve must not discard the ones it will. The
+                # shortfall is recorded in the corpus summary rather than silently absorbed,
+                # because corpus size is what decides whether certification is even possible.
+                print(f"  ! {split_name} unavailable: {exc}", flush=True)
+                unavailable.append(split_name)
+                break
             rows_ = payload.get("rows", [])
             if not rows_:
                 break
@@ -166,14 +175,23 @@ def build(
                     skipped += 1
                     continue
 
-                src = (row.get("image") or {}).get("src")
-                if not src:
-                    skipped += 1
-                    continue
-                blob = _get_bytes(src)
-                if not blob:
-                    skipped += 1
-                    continue
+                doc_id_early = f"cord-{split_name}-{entry['row_idx']:04d}"
+                cached = images_dir / f"{doc_id_early}.jpg"
+                if cached.exists() and cached.stat().st_size > 0:
+                    # Already materialised by an earlier run; a rebuild should be cheap.
+                    blob = cached.read_bytes()
+                    already_local = True
+                else:
+                    src = (row.get("image") or {}).get("src")
+                    if not src:
+                        skipped += 1
+                        continue
+                    fetched_blob = _get_bytes(src)
+                    if not fetched_blob:
+                        skipped += 1
+                        continue
+                    blob = fetched_blob
+                    already_local = False
 
                 digest = hashlib.sha256(blob).hexdigest()
                 if digest in seen_hashes:
@@ -183,20 +201,24 @@ def build(
                     continue
                 seen_hashes.add(digest)
 
-                doc_id = f"cord-{split_name}-{entry['row_idx']:04d}"
-                path = images_dir / f"{doc_id}.jpg"
+                doc_id = doc_id_early
+                path = cached
                 try:
-                    with Image.open(io.BytesIO(blob)) as img:
-                        img = img.convert("RGB")
-                        # Receipts are tall and narrow. Cap the long edge so a page stays
-                        # inside the vision request limits without destroying small print.
-                        if max(img.size) > 1600:
-                            scale = 1600 / max(img.size)
-                            img = img.resize(
-                                (int(img.width * scale), int(img.height * scale)),
-                                Image.LANCZOS,
-                            )
-                        img.save(path, quality=88)
+                    if already_local:
+                        pass  # already normalised and on disk
+                    else:
+                        with Image.open(io.BytesIO(blob)) as img:
+                            img = img.convert("RGB")
+                            # Receipts are tall and narrow. Cap the long edge so a page
+                            # stays inside the vision request limits without destroying
+                            # small print.
+                            if max(img.size) > 1600:
+                                scale = 1600 / max(img.size)
+                                img = img.resize(
+                                    (int(img.width * scale), int(img.height * scale)),
+                                    Image.LANCZOS,
+                                )
+                            img.save(path, quality=88)
                 except Exception:
                     skipped += 1
                     continue
@@ -230,6 +252,13 @@ def build(
         "absent_scalar_cells": n_absent,
         "total_menu_rows": sum(len(d.gold["line_items"]) for d in documents),
         "synthetic": False,
+        "unavailable_splits": unavailable,
+        "size_note": (
+            "The CORD train split is not served by the HuggingFace datasets-server (HTTP 500 "
+            "at every offset), so this corpus is test + validation only. At this size the "
+            "calibration split falls below the certification gate; the accuracy numbers "
+            "stand, and the run reports UNCERTIFIED rather than lowering the gate."
+        ) if unavailable else "",
         "protocol_note": (
             "Field set fixed by scripts/build_cord_corpus.py. The published 49.0% "
             "claude-sonnet-5 CORD figure (arXiv 2608.14639) uses its own field selection and "
