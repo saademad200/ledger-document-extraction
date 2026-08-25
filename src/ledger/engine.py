@@ -171,6 +171,7 @@ class LedgerEngine:
         fast_path: bool = True,
         field_priors: dict[str, float] | None = None,
         dpi: int = 200,
+        ocr: bool = True,
     ) -> None:
         self.schema = schema
         self.backend = backend
@@ -183,6 +184,7 @@ class LedgerEngine:
         self.fast_path = fast_path
         self.field_priors = field_priors or {}
         self.dpi = dpi
+        self.ocr = ocr
 
     # --- public -------------------------------------------------------------------------
 
@@ -190,12 +192,36 @@ class LedgerEngine:
     def calibrated(self) -> bool:
         return self.certificate is not None
 
+    def _evidence_supported(self, ingested: IngestResult) -> tuple[bool, str | None]:
+        """Does this document look like what the certificate was calibrated on?
+
+        A threshold is a statement about a population. Calibrate on native-text PDFs and then
+        feed photographs, and the score distribution shifts underneath the threshold while
+        every number still looks plausible -- the guarantee silently stops holding. So a
+        document whose evidence type never appeared in calibration is not covered by the
+        certificate, and the engine says so instead of quietly applying it anyway.
+
+        An empty mix means the certificate predates this check; we do not retro-fail it.
+        """
+        cert = self.certificate
+        if cert is None or not cert.evidence_mix:
+            return True, None
+        kinds = {p.text_layer for p in ingested.pages}
+        unseen = {k for k in kinds if cert.evidence_mix.get(k, 0) == 0}
+        if not unseen:
+            return True, None
+        return False, (
+            f"page evidence {sorted(unseen)} did not appear in the calibration corpus "
+            f"(calibrated on {dict(cert.evidence_mix)}); the certificate does not cover this "
+            f"document, so nothing on it is auto-accepted"
+        )
+
     @property
     def threshold(self) -> float | None:
         return self.certificate.threshold if self.certificate else None
 
     def process(self, path: str | Path, *, doc_id: str | None = None) -> DocumentResult:
-        with Ingestor(dpi=self.dpi) as ing:
+        with Ingestor(dpi=self.dpi, ocr=self.ocr) as ing:
             ingested = ing.ingest(path)
             return self.process_ingested(ingested, doc_id=doc_id)
 
@@ -267,11 +293,13 @@ class LedgerEngine:
         report = validate(hunter.values, self.schema)
         anchors: dict[str, Anchor] = {}
         results: list[FieldResult] = []
+        covered, drift_note = self._evidence_supported(ingested)
 
         page_quality = Signals.page_quality_from(
             has_text_layer=any(p.has_text for p in ingested.pages),
             is_native_pdf=ingested.kind == "pdf" and ingested.native_text_available,
             dpi=self.dpi if not ingested.native_text_available else None,
+            ocr_confidence=_mean_ocr_confidence(ingested),
         )
 
         for spec in self.schema.fields:
@@ -318,7 +346,7 @@ class LedgerEngine:
 
             confidence = self.model.score_capped(signals, accept_threshold=self.threshold)
             decision, reasons = self._decide_field(
-                spec.name, value, confidence, a, pattern, hunter
+                spec.name, value, confidence, a, pattern, hunter, covered=covered
             )
 
             results.append(
@@ -337,6 +365,8 @@ class LedgerEngine:
             )
 
         warnings = list(ingested.warnings)
+        if drift_note:
+            warnings.append(f"OUT OF CALIBRATION: {drift_note}")
         if not self.calibrated:
             warnings.append(
                 "UNCALIBRATED: this schema has no calibration certificate, so no field can "
@@ -374,11 +404,19 @@ class LedgerEngine:
         anchor: Anchor,
         pattern: str,
         hunter: Extraction,
+        *,
+        covered: bool = True,
     ) -> tuple[Decision, list[str]]:
         reasons: list[str] = []
 
         if hunter.failed:
             return Decision.FAILED, ["extraction call failed"]
+
+        if not covered:
+            return Decision.REVIEW, [
+                "this document's page evidence is outside the calibrated population; the "
+                "certificate does not apply"
+            ]
 
         if not self.calibrated:
             # The whole point. No certificate, no auto-accept, no exceptions.
@@ -417,6 +455,19 @@ class LedgerEngine:
 
         reasons.append(f"score {confidence:.3f} below certified threshold {threshold:.3f}")
         return Decision.REVIEW, reasons
+
+
+def _mean_ocr_confidence(ingested: IngestResult) -> float | None:
+    """Mean OCR confidence across pages that needed it, or None when none did.
+
+    A page whose text came from OCR is weaker ground than a native text layer, and a page
+    whose OCR was itself unsure is weaker still. Folding the recogniser's own confidence in
+    keeps that difference visible to the score instead of flattening it.
+    """
+    scores = [
+        p.meta["ocr_confidence"] for p in ingested.pages if "ocr_confidence" in p.meta
+    ]
+    return sum(scores) / len(scores) if scores else None
 
 
 def _field_labels(spec: Any) -> list[str]:

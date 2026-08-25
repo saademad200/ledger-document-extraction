@@ -19,14 +19,16 @@ from __future__ import annotations
 import time
 import uuid
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ledger.calibrate import CalibrationCertificate, GateFailure, calibrate
 from ledger.confidence import ConfidenceModel, Signals
 from ledger.corpus import Corpus, Document
-from ledger.engine import LedgerEngine, field_outcomes_from
+from ledger.engine import DocumentResult, LedgerEngine, field_outcomes_from
 from ledger.ingest import Ingestor
 from ledger.metrics import FieldOutcome, summarise
 from ledger.normalise import spec_hash
@@ -135,6 +137,7 @@ class SplitRun:
     n_documents: int
     signals: list[Signals]
     labels: list[bool]
+    evidence_mix: dict[str, int] = dataclass_field(default_factory=dict)
 
 
 class BenchRunner:
@@ -154,6 +157,8 @@ class BenchRunner:
         fast_path: bool = True,
         n_few_shot: int = 0,
         dpi: int = 200,
+        ocr: bool = True,
+        concurrency: int = 4,
         progress: bool = True,
     ) -> None:
         self.corpus = corpus
@@ -167,6 +172,8 @@ class BenchRunner:
         self.fast_path = fast_path
         self.n_few_shot = n_few_shot
         self.dpi = dpi
+        self.ocr = ocr
+        self.concurrency = max(1, concurrency)
         self.progress = progress
 
     # --- few-shot -----------------------------------------------------------------------
@@ -201,7 +208,35 @@ class BenchRunner:
             use_mapper=self.use_mapper,
             fast_path=self.fast_path,
             dpi=self.dpi,
+            ocr=self.ocr,
         )
+
+        done = 0
+        total = len(documents)
+
+        evidence_mix: dict[str, int] = {}
+
+        def one(doc: Document) -> tuple[Document, DocumentResult] | None:
+            nonlocal done
+            # A fresh Ingestor per worker: it owns a temp directory for rendered pages, and
+            # sharing one across threads would race on that directory.
+            try:
+                with Ingestor(dpi=self.dpi, ocr=self.ocr) as ing:
+                    ingested = ing.ingest(doc.path)
+                    for page in ingested.pages:
+                        evidence_mix[page.text_layer] = \
+                            evidence_mix.get(page.text_layer, 0) + 1
+                    result = engine.process_ingested(ingested, doc_id=doc.doc_id)
+            except Exception as exc:  # one bad file must not kill an expensive run
+                print(f"    ! {doc.doc_id}: {exc}", flush=True)
+                return None
+            done += 1
+            if self.progress:
+                print(f"  [{label} {done}/{total}] {doc.doc_id}", flush=True)
+            return doc, result
+
+        with ThreadPoolExecutor(max_workers=self.concurrency) as pool:
+            completed = list(pool.map(one, documents))
 
         outcomes: list[FieldOutcome] = []
         signals: list[Signals] = []
@@ -210,25 +245,24 @@ class BenchRunner:
         tokens = 0
         cache_hits = 0
 
-        with Ingestor(dpi=self.dpi) as ing:
-            for i, doc in enumerate(documents, start=1):
-                if self.progress:
-                    print(f"  [{label} {i}/{len(documents)}] {doc.doc_id}", flush=True)
-                try:
-                    ingested = ing.ingest(doc.path)
-                except Exception as exc:
-                    print(f"    ! ingest failed: {exc}", flush=True)
-                    continue
+        # Re-order by the ORIGINAL document order, not completion order. Letting results
+        # arrive in a race-dependent order would make the fitted model and the chosen
+        # threshold depend on thread scheduling, and a run irreproducible for no reason.
+        by_id = {doc.doc_id: result for doc, result in (c for c in completed if c)}
+        for doc in documents:
+            result = by_id.get(doc.doc_id)
+            if result is None:
+                continue
+            cost += result.cost_usd
+            tokens += result.tokens
+            if result.cost_usd == 0.0 and result.fields:
+                cache_hits += 1
 
-                result = engine.process_ingested(ingested, doc_id=doc.doc_id)
-                cost += result.cost_usd
-                tokens += result.tokens
-
-                doc_outcomes = field_outcomes_from(result, doc.gold, self.schema)
-                outcomes.extend(doc_outcomes)
-                for f, o in zip(result.fields, doc_outcomes, strict=True):
-                    signals.append(f.signals)
-                    labels.append(o.correct)
+            doc_outcomes = field_outcomes_from(result, doc.gold, self.schema)
+            outcomes.extend(doc_outcomes)
+            for f, o in zip(result.fields, doc_outcomes, strict=True):
+                signals.append(f.signals)
+                labels.append(o.correct)
 
         return SplitRun(
             outcomes=outcomes,
@@ -238,6 +272,7 @@ class BenchRunner:
             n_documents=len(documents),
             signals=signals,
             labels=labels,
+            evidence_mix=evidence_mix,
         )
 
     def fit_and_certify(
@@ -286,6 +321,8 @@ class BenchRunner:
             alpha=self.alpha,
             delta=self.delta,
         )
+        if certificate is not None:
+            certificate.evidence_mix = dict(thresh_run.evidence_mix)
         if certificate is not None and not model.fitted:
             certificate.flags.append(
                 "confidence model was NOT fitted (single-class calibration data); scores come "

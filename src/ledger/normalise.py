@@ -135,7 +135,7 @@ def _normalise_number(text: str, *, locale: str) -> Decimal | Absent:
     1234 under `de` and 1.234 under `en`. Guessing here silently corrupts money by 1000x.
     """
     # NBSP and narrow-NBSP are common thousands separators in European invoices.
-    body = _strip_currency(text).replace(" ", "").replace(" ", "")  # noqa: RUF001
+    body = _strip_currency(text).replace(" ", "").replace(" ", "")
 
     negative = False
     if body.startswith("(") and body.endswith(")"):  # accounting negatives

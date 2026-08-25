@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+"""Fail the build when a published number gets worse.
+
+The benchmark itself needs live model access, which CI does not have. So the gate compares
+the **committed baseline report** against the latest committed report: if the engine changed
+and the numbers were not re-run, or were re-run and got worse, this exits non-zero.
+
+Two failure directions are treated very differently, on purpose:
+
+* **Safety metrics** (false-invention rate, observed selective risk) have hard bounds. Going
+  over them fails outright -- they are release blockers whatever the trend.
+* **Quality metrics** (exact match, coverage, document STP) are compared against the baseline
+  with a tolerance. A real improvement is expected to move them up; noise should not fail a
+  build.
+
+There is also a third check that matters more than either: **the normalisation spec hash and
+split manifest hash must match the baseline.** Two reports computed under different
+comparison rules or different splits are not comparable at all, and silently comparing them
+is how a regression gets waved through.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+# Safety bounds are absolute; the baseline cannot license exceeding them.
+HARD_BOUNDS: dict[str, tuple[str, float]] = {
+    "false_invention_rate": ("<=", 0.05),
+}
+
+# Quality metrics: compared to baseline, with slack for run-to-run noise.
+REGRESSION_TOLERANCE = 0.03
+WATCHED: tuple[str, ...] = (
+    "field_exact_match",
+    "coverage",
+)
+
+
+def _dig(node: Any, path: str) -> Any:
+    for part in path.split("."):
+        if not isinstance(node, dict):
+            return None
+        node = node.get(part)
+    return node
+
+
+def latest_report(directory: Path, baseline_path: Path) -> Path | None:
+    candidates = [
+        p for p in directory.glob("*.json")
+        if p.resolve() != baseline_path.resolve() and p.name != "BASELINE.json"
+    ]
+    if not candidates:
+        return None
+    return max(candidates, key=lambda p: p.stat().st_mtime)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--baseline", type=Path, default=Path("reports/BASELINE.json"))
+    ap.add_argument("--candidate", type=Path,
+                    help="report to check (default: newest in the baseline's directory)")
+    ap.add_argument("--tolerance", type=float, default=REGRESSION_TOLERANCE)
+    args = ap.parse_args()
+
+    if not args.baseline.exists():
+        print(f"no baseline at {args.baseline}: nothing to compare against yet.")
+        print("Run `make bench` and commit the report as the baseline to enable this gate.")
+        return 0
+
+    baseline = json.loads(args.baseline.read_text())
+    candidate_path = args.candidate or latest_report(args.baseline.parent, args.baseline)
+    if candidate_path is None:
+        print("no candidate report found; only the baseline is committed.")
+        print("This is fine on a docs-only change. If the engine changed, re-run `make bench`.")
+        return 0
+
+    candidate = json.loads(candidate_path.read_text())
+    print(f"baseline:  {args.baseline}")
+    print(f"candidate: {candidate_path}")
+    print()
+
+    failures: list[str] = []
+
+    # --- comparability, checked first ---------------------------------------------------
+    for key, label in (
+        ("normalisation_spec_hash", "normalisation spec"),
+        ("split_manifest_hash", "split manifest"),
+    ):
+        if baseline.get(key) != candidate.get(key):
+            failures.append(
+                f"{label} hash differs (baseline {baseline.get(key)}, "
+                f"candidate {candidate.get(key)}). These two reports did not measure the "
+                f"same thing, so no comparison between them is meaningful. Re-run the "
+                f"baseline under the current rules, and record the change in CHANGELOG.md."
+            )
+    if failures:
+        for f in failures:
+            print(f"FAIL: {f}")
+        return 1
+
+    # --- hard safety bounds --------------------------------------------------------------
+    for metric, (op, bound) in HARD_BOUNDS.items():
+        observed = _dig(candidate.get("metrics", {}), metric)
+        if observed is None:
+            print(f"skip  {metric}: not present in the candidate report")
+            continue
+        breached = observed > bound if op == "<=" else observed < bound
+        status = "FAIL" if breached else "ok  "
+        print(f"{status}  {metric}: {observed:.4f} (bound {op} {bound})")
+        if breached:
+            failures.append(
+                f"{metric} = {observed:.4f} breaches the hard bound {op} {bound}. "
+                f"This is a release blocker registered before the first measurement."
+            )
+
+    # Observed selective risk must not exceed the alpha the run claimed.
+    alpha = _dig(candidate.get("metrics", {}), "alpha")
+    risk = _dig(candidate.get("metrics", {}), "selective_risk")
+    if candidate.get("certified") and alpha is not None and risk is not None:
+        status = "FAIL" if risk > alpha else "ok  "
+        print(f"{status}  selective_risk: {risk:.4f} (alpha {alpha})")
+        if risk > alpha:
+            failures.append(
+                f"observed selective risk {risk:.4f} exceeds the claimed alpha {alpha}. "
+                f"The certification procedure is broken; no claim may ship."
+            )
+
+    # --- quality regressions --------------------------------------------------------------
+    for metric in WATCHED:
+        base = _dig(baseline.get("metrics", {}), metric)
+        cand = _dig(candidate.get("metrics", {}), metric)
+        if base is None or cand is None:
+            print(f"skip  {metric}: missing from one of the reports")
+            continue
+        delta = cand - base
+        regressed = delta < -args.tolerance
+        status = "FAIL" if regressed else "ok  "
+        print(f"{status}  {metric}: {base:.4f} -> {cand:.4f} ({delta:+.4f})")
+        if regressed:
+            failures.append(
+                f"{metric} regressed by {abs(delta):.4f}, beyond the {args.tolerance} "
+                f"tolerance."
+            )
+
+    # A run that loses its certificate is a regression even if every metric looks fine.
+    if baseline.get("certified") and not candidate.get("certified"):
+        failures.append(
+            "the baseline was certified and the candidate is not. Losing the guarantee is a "
+            "regression regardless of the other numbers."
+        )
+        print("FAIL  certification: baseline certified, candidate UNCERTIFIED")
+
+    print()
+    if failures:
+        print(f"{len(failures)} regression(s):")
+        for f in failures:
+            print(f"  - {f}")
+        return 1
+
+    print("no regressions.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

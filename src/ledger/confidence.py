@@ -145,16 +145,26 @@ class Signals:
 
     @staticmethod
     def page_quality_from(
-        *, has_text_layer: bool, is_native_pdf: bool, dpi: int | None = None
+        *,
+        has_text_layer: bool,
+        is_native_pdf: bool,
+        dpi: int | None = None,
+        ocr_confidence: float | None = None,
     ) -> float:
         """How much the page itself supports a reliable read.
 
-        A native text layer is the strongest ground we can stand on; a low-dpi photograph is
-        the weakest. Continuous in dpi so scanned pages do not all tie.
+        A native text layer is the strongest ground we can stand on; a low-dpi photograph
+        read by OCR is the weakest. Continuous in dpi and in the recogniser's own confidence,
+        so scanned pages do not all tie -- ties in this feature propagate straight into the
+        fused score and collapse the threshold grid.
         """
         base = 0.95 if (has_text_layer and is_native_pdf) else 0.75 if has_text_layer else 0.45
         if dpi is not None:
             base *= min(1.0, 0.55 + 0.45 * min(dpi, 300) / 300)
+        if ocr_confidence is not None:
+            # OCR text is real evidence, but it is second-hand: cap its contribution and let
+            # a hesitant recogniser pull it down.
+            base *= 0.6 + 0.4 * max(0.0, min(1.0, ocr_confidence))
         return round(max(0.0, min(1.0, base)), 6)
 
 

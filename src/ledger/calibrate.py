@@ -100,6 +100,10 @@ class CalibrationCertificate:
     normalisation_spec_hash: str
     split_manifest_hash: str
     sampling_control: str = "none"
+    # Which kinds of page evidence the calibration corpus actually contained. A threshold
+    # calibrated on native-text PDFs says nothing about photographs: the score distribution
+    # is different, so the guarantee does not transfer. Recorded so the engine can notice.
+    evidence_mix: dict[str, int] = field(default_factory=dict)
     created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     flags: list[str] = field(default_factory=list)
 

@@ -277,17 +277,46 @@ class TestFailurePaths:
         assert all(f.decision is Decision.FAILED for f in result.fields)
         assert any("failed" in w for w in result.warnings)
 
-    def test_image_without_text_layer_does_not_read_as_invention(
+    def test_image_with_ocr_disabled_reports_no_text_not_invention(
         self, invoice_schema: DocumentSchema, scanned_invoice_png: Path,
         perfect_extraction: dict,
     ) -> None:
-        """No text layer means we could not check -- which is not evidence of invention."""
+        """With no text layer we could not check -- which is not evidence of invention."""
         engine = LedgerEngine(invoice_schema, FakeBackend([perfect_extraction]),
-                              certificate=make_certificate(0.3))
+                              certificate=make_certificate(0.3), ocr=False)
         result = engine.process(scanned_invoice_png)
         total = next(f for f in result.fields if f.name == "total_amount")
         assert total.anchor.match_kind == "no_text"
         assert not total.anchor.is_invention_signal
+
+    def test_ocr_restores_anchoring_on_an_image(
+        self, invoice_schema: DocumentSchema, scanned_invoice_png: Path,
+        perfect_extraction: dict,
+    ) -> None:
+        """OCR's real job: give the anchor something to check against on a text-less page.
+
+        Without it the hallucination defence is unavailable on exactly the documents where
+        the model is most likely to hallucinate.
+        """
+        pytest.importorskip("rapidocr_onnxruntime")
+        engine = LedgerEngine(invoice_schema, FakeBackend([perfect_extraction]),
+                              certificate=make_certificate(0.3), ocr=True)
+        result = engine.process(scanned_invoice_png)
+        total = next(f for f in result.fields if f.name == "total_amount")
+        assert total.anchor.match_kind != "no_text"
+
+    def test_ocr_still_catches_invention_on_an_image(
+        self, invoice_schema: DocumentSchema, scanned_invoice_png: Path,
+    ) -> None:
+        """The point of the whole exercise: a value on no page is caught even without a
+        native text layer."""
+        pytest.importorskip("rapidocr_onnxruntime")
+        invented = dict(TRUTH) | {"purchase_order_number": "PO-99999"}
+        engine = LedgerEngine(invoice_schema, FakeBackend([invented]),
+                              certificate=make_certificate(0.01), ocr=True)
+        result = engine.process(scanned_invoice_png)
+        po = next(f for f in result.fields if f.name == "purchase_order_number")
+        assert po.decision is Decision.REVIEW
 
 
 class TestScoringForCalibration:
@@ -339,3 +368,45 @@ def test_accepted_values_hides_what_we_do_not_stand_behind(
                           certificate=make_certificate(0.01))
     accepted = engine.process(invoice_pdf).accepted_values()
     assert accepted["purchase_order_number"] is None
+
+
+class TestDriftDeCertification:
+    """A certificate is a statement about a population, not a universal constant.
+
+    Calibrate on native-text PDFs, then feed photographs: the score distribution shifts
+    underneath the threshold while every number still looks plausible, and the guarantee
+    silently stops holding. The engine must notice.
+    """
+
+    def test_evidence_outside_the_calibrated_mix_is_not_auto_accepted(
+        self, invoice_schema: DocumentSchema, scanned_invoice_png: Path,
+        perfect_extraction: dict,
+    ) -> None:
+        cert = make_certificate(0.01)
+        cert.evidence_mix = {"native": 400}  # calibrated only on native-text PDFs
+        engine = LedgerEngine(invoice_schema, FakeBackend([perfect_extraction]),
+                              certificate=cert, ocr=False)
+        result = engine.process(scanned_invoice_png)
+
+        assert all(f.decision is Decision.REVIEW for f in result.fields)
+        assert any("OUT OF CALIBRATION" in w for w in result.warnings)
+
+    def test_matching_evidence_is_covered(
+        self, invoice_schema: DocumentSchema, invoice_pdf: Path, perfect_extraction: dict
+    ) -> None:
+        cert = make_certificate(0.3)
+        cert.evidence_mix = {"native": 400}
+        engine = LedgerEngine(invoice_schema, FakeBackend([perfect_extraction]),
+                              certificate=cert)
+        result = engine.process(invoice_pdf)
+        assert any(f.decision is Decision.AUTO_ACCEPT for f in result.fields)
+        assert not any("OUT OF CALIBRATION" in w for w in result.warnings)
+
+    def test_a_certificate_without_a_recorded_mix_is_not_retro_failed(
+        self, invoice_schema: DocumentSchema, invoice_pdf: Path, perfect_extraction: dict
+    ) -> None:
+        """Older certificates predate this check; refusing them all would be a regression."""
+        engine = LedgerEngine(invoice_schema, FakeBackend([perfect_extraction]),
+                              certificate=make_certificate(0.3))
+        result = engine.process(invoice_pdf)
+        assert any(f.decision is Decision.AUTO_ACCEPT for f in result.fields)

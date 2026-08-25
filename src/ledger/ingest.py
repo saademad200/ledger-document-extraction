@@ -25,7 +25,7 @@ __all__ = [
     "ingest",
 ]
 
-TextLayer = Literal["native", "none", "unavailable"]
+TextLayer = Literal["native", "ocr", "none", "unavailable"]
 
 IMAGE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp", ".tif", ".tiff", ".bmp"})
 
@@ -89,13 +89,23 @@ class IngestResult:
 
     @property
     def native_text_available(self) -> bool:
-        """True only if EVERY page has text.
+        """True only if EVERY page has a NATIVE text layer.
 
-        Deliberately strict: a mixed document where page 3 is a scan cannot use the
-        native-text fast path wholesale, and treating it as if it could would skip the
-        escalation exactly where escalation was needed.
+        Deliberately strict on two counts. A mixed document where page 3 is a scan cannot
+        use the fast path wholesale -- that would skip escalation exactly where escalation
+        was needed. And OCR text does not count: it is good enough to anchor against, but
+        not good enough to skip the cross-check on.
         """
-        return bool(self.pages) and all(p.has_text for p in self.pages)
+        return bool(self.pages) and all(p.text_layer == "native" for p in self.pages)
+
+    @property
+    def any_text_available(self) -> bool:
+        """Whether anchoring can run at all, from any source."""
+        return any(p.has_text for p in self.pages)
+
+    @property
+    def ocr_used(self) -> bool:
+        return any(p.text_layer == "ocr" for p in self.pages)
 
     def full_text(self) -> str:
         return "\n\n".join(p.text for p in self.pages)
@@ -107,6 +117,7 @@ class IngestResult:
             "kind": self.kind,
             "n_pages": self.n_pages,
             "native_text_available": self.native_text_available,
+            "ocr_used": self.ocr_used,
             "pages": [p.as_dict() for p in self.pages],
             "warnings": self.warnings,
         }
@@ -119,8 +130,18 @@ class Ingestor:
     both the cost fast-path and the accuracy fast-path.
     """
 
-    def __init__(self, *, dpi: int = 200, render_dir: str | Path | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        dpi: int = 200,
+        render_dir: str | Path | None = None,
+        ocr: bool = True,
+    ) -> None:
         self.dpi = dpi
+        # On by default: without a text layer the anchor cannot run, and the primary
+        # hallucination defence is silently unavailable on exactly the hardest documents.
+        self.use_ocr = ocr
+        self._ocr_engine: Any | None = None
         self._render_dir = Path(render_dir) if render_dir else None
         self._owns_render_dir = render_dir is None
         self._tempdir: tempfile.TemporaryDirectory[str] | None = None
@@ -134,6 +155,50 @@ class Ingestor:
             self._render_dir = Path(self._tempdir.name)
         self._render_dir.mkdir(parents=True, exist_ok=True)
         return self._render_dir
+
+    @property
+    def ocr_engine(self) -> Any | None:
+        if not self.use_ocr:
+            return None
+        if self._ocr_engine is None:
+            from ledger.ocr import OcrEngine, ocr_available
+
+            if not ocr_available():
+                return None
+            self._ocr_engine = OcrEngine()
+        return self._ocr_engine
+
+    def _apply_ocr(self, pages: list[PageEvidence], warnings: list[str]) -> None:
+        """Give text-less pages a text layer so values can be anchored against something.
+
+        Only pages that have no text of their own are touched: a native text layer is
+        strictly better evidence than OCR and must never be overwritten by it.
+        """
+        engine = self.ocr_engine
+        targets = [p for p in pages if not p.has_text and p.image_path is not None]
+        if not targets:
+            return
+        if engine is None:
+            warnings.append(
+                f"{len(targets)} page(s) have no text layer and OCR is unavailable: values "
+                f"on those pages cannot be anchored, so nothing on them can be auto-accepted"
+            )
+            return
+
+        for page in targets:
+            assert page.image_path is not None
+            result = engine.read(page.image_path)
+            if not result.usable:
+                warnings.append(
+                    f"page {page.page_number}: OCR recovered no usable text; anchoring "
+                    f"unavailable for this page"
+                )
+                continue
+            page.text = result.text
+            page.tokens = result.tokens
+            page.text_layer = "ocr"
+            page.meta["ocr_confidence"] = round(result.mean_confidence, 4)
+            page.meta["ocr_boxes"] = result.n_boxes
 
     def close(self) -> None:
         if self._tempdir is not None:
@@ -220,9 +285,9 @@ class Ingestor:
 
         if not any(p.has_text for p in pages):
             warnings.append(
-                f"{path.name}: no text layer on any page (scanned or image-only). "
-                f"Anchoring will rely on rendered pages only."
+                f"{path.name}: no native text layer (scanned or image-only)."
             )
+        self._apply_ocr(pages, warnings)
         return IngestResult(doc_hash=doc_hash, path=path, pages=pages, kind="pdf",
                             warnings=warnings)
 
@@ -236,6 +301,7 @@ class Ingestor:
         ]
         if not pages:
             pages = [PageEvidence(page_number=1, text_layer="unavailable")]
+        self._apply_ocr(pages, warnings)
         return IngestResult(doc_hash=doc_hash, path=path, pages=pages, kind="pdf",
                             warnings=warnings)
 
@@ -291,15 +357,14 @@ class Ingestor:
             width=width,
             height=height,
         )
+        warnings: list[str] = []
+        self._apply_ocr([page], warnings)
         return IngestResult(
             doc_hash=doc_hash,
             path=path,
             pages=[page],
             kind="image",
-            warnings=[
-                f"{path.name}: image input has no text layer; anchoring falls back to OCR "
-                f"or is unavailable"
-            ],
+            warnings=warnings,
         )
 
 
