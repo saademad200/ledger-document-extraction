@@ -205,12 +205,11 @@ def _normalise_number(text: str, *, locale: str) -> Decimal | Absent:
             groups = len(tail) == 3 and tail.isdigit() and bool(head)
         else:
             locale_group_sep = "." if lang.startswith("de") else ","
-            groups = len(tail) == 3 and tail.isdigit() and sep == locale_group_sep and head
+            groups = (
+                len(tail) == 3 and tail.isdigit() and sep == locale_group_sep and bool(head)
+            )
 
-        if multiple or groups:
-            body = body.replace(sep, "")
-        else:
-            body = body.replace(sep, ".")
+        body = body.replace(sep, "") if (multiple or groups) else body.replace(sep, ".")
 
     try:
         value = Decimal(body)
