@@ -1,7 +1,7 @@
 """Tests for the measuring instrument.
 
 Expected values are derived BY HAND in the docstrings, never by re-running the function under
-test. An instrument checked against itself proves nothing -- three ANBU campaigns were lost
+test. An instrument checked against itself proves nothing -- three past projects were lost
 optimising against instruments that were never verified.
 """
 

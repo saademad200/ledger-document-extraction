@@ -1,6 +1,6 @@
 # RESEARCH — Ledger Document Extraction Engine
 
-**Date:** 2026-08-25 · **Author:** Kakashi (ANBU) · **Status:** Step A complete
+**Date:** 2026-08-25 · **Status:** Step A complete
 
 Method: literature sweep of 2026 document-extraction and confidence-calibration work, product-pattern
 survey of the incumbent IDP vendors, plus **six live probes run on this machine** to establish what is
@@ -72,7 +72,7 @@ their failure modes differ:
 
 Their disagreement is *independently informative* precisely because the biases point in opposite
 directions. This is the difference between an ensemble and a genuine cross-check, and it is the same
-principle ANBU already runs on (an adversarial verifier with a different objective, not a second opinion
+principle this project already runs on (an adversarial verifier with a different objective, not a second opinion
 from the same seat).
 
 Fused with orthogonal, **non-model** signals: OCR/native-text agreement, image quality, spatial layout.
@@ -205,7 +205,7 @@ small image on Haiku. Real per-doc costs go in the accuracy report, measured, no
 
 ## 5. Corpus and licensing — a hard filter
 
-Per the ANBU legal/ethics rule, licence is a gate, not a footnote. A commercial product showcase cannot be
+Licence is a gate here, not a footnote. A commercial product showcase cannot be
 benchmarked on a non-commercial corpus.
 
 | Dataset | Licence | Verdict |
