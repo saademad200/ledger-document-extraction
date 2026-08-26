@@ -455,10 +455,14 @@ class BenchRunner:
                 scalar_only, alpha=self.alpha,
                 threshold=certificate.threshold if certificate else None,
             )
+            # Overwrite UNCONDITIONALLY, using None where the scalar-scoped summary has no
+            # value. Copying only the keys that happened to be present left the rest holding
+            # their all-fields values, so a run could publish `coverage: 0.0` beside
+            # `n_accepted: 340` -- arithmetically impossible, and it fires exactly in the
+            # case the scalar scoping exists to handle (no threshold found on the scalar set).
             for key in ("coverage", "selective_risk", "document_stp", "n_accepted",
                         "n_errors_accepted", "certified", "threshold"):
-                if key in scalar_metrics:
-                    metrics[key] = scalar_metrics[key]
+                metrics[key] = scalar_metrics.get(key)
             metrics["coverage_scope"] = "scalar_fields_only"
             metrics["n_certified_scope_fields"] = len(scalar_only)
             metrics["line_items_excluded_from_certification"] = True

@@ -417,6 +417,12 @@ class LedgerEngine:
                     None if mapper_rows is None else len(mapper_rows) == len(rows)
                 ),
                 "anchored_rows": _count_anchored_rows(rows, tspec, ingested, self.schema),
+                # Every OTHER column, not just the key. A column shift leaves the key column
+                # perfectly intact by construction -- it moves the values beside it -- so a
+                # key-only check reported confidence 1.0 on a table whose cells were 44%
+                # correct. That is precisely the failure `ledger.tables` names as the one
+                # arithmetic validation cannot see.
+                "anchored_cells": _count_anchored_cells(rows, tspec, ingested, self.schema),
             }
 
         warnings = list(ingested.warnings)
@@ -625,6 +631,37 @@ def signals_weak_enough_to_block(anchor: Anchor) -> bool:
     }
 
 
+def _count_anchored_cells(
+    rows: list[Any], tspec: Any, ingested: IngestResult, schema: DocumentSchema
+) -> dict[str, int]:
+    """How many cells across NON-key columns can be located on the page.
+
+    A shifted column still anchors -- the values are all present, just against the wrong
+    rows -- so this cannot detect a shift on its own either. What it does detect is a table
+    whose amounts were invented while its descriptions were copied, which the key-only count
+    scored as perfect.
+    """
+    if len(tspec.columns) < 2:
+        return {"located": 0, "total": 0}
+    located = total = 0
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        for col in tspec.columns[1:]:
+            value = row.get(col.name)
+            if isinstance(normalise(value), Absent):
+                continue
+            total += 1
+            a = anchor_value(
+                value, ingested.pages, field_type=col.type,
+                locale=col.locale or schema.locale,
+                date_order=col.date_order or schema.date_order,
+                enum_values=col.enum_values,
+            )
+            located += int(a.found)
+    return {"located": located, "total": total}
+
+
 def _count_anchored_rows(
     rows: list[Any], tspec: Any, ingested: IngestResult, schema: DocumentSchema
 ) -> int:
@@ -673,7 +710,15 @@ def _table_confidence(result: DocumentResult, table_name: str) -> float:
     n_rows = payload.get("n_rows", 0) or 0
     if n_rows == 0:
         return 0.0
+
     score = (payload.get("anchored_rows", 0) or 0) / n_rows
+
+    # Fold in the non-key columns. Keys alone gave a 44%-correct table confidence 1.0,
+    # because the one thing a column shift never disturbs is the key column.
+    cells = payload.get("anchored_cells") or {}
+    if cells.get("total"):
+        score = min(score, cells["located"] / cells["total"])
+
     if payload.get("row_count_agrees") is False:
         score *= 0.5
     return round(max(0.0, min(1.0, score)), 6)

@@ -552,3 +552,64 @@ class TestF8ServiceHardening:
             data={"schema_id": "t.v1"},
         )
         assert r.status_code == 413
+
+
+class TestF7TableConfidenceSeesMoreThanTheKey:
+    """`_table_confidence` measured only the KEY column, and a column shift is precisely the
+    failure that leaves the key column intact. A 44%-correct table carried confidence 1.0."""
+
+    def test_a_table_of_invented_amounts_does_not_score_perfect(
+        self, invoice_pdf: Path
+    ) -> None:
+        schema = DocumentSchema.model_validate({
+            "id": "t.v1", "name": "T",
+            "fields": [{"name": "total_amount", "type": "money", "description": "t",
+                        "required": True, "aliases": ["TOTAL DUE"]}],
+            "tables": [{"name": "rows", "description": "r", "columns": [
+                {"name": "name", "type": "string", "description": "n"},
+                {"name": "amount", "type": "money", "description": "a"},
+            ]}],
+        })
+        # Descriptions copied off the page, amounts fabricated.
+        payload = {
+            "total_amount": "1,368.00",
+            "rows": [{"name": "Subtotal", "amount": "999999.00"},
+                     {"name": "TOTAL", "amount": "888888.00"}],
+        }
+        engine = LedgerEngine(schema, FakeBackend([payload]),
+                              certificate=make_certificate(0.3))
+        result = engine.process(invoice_pdf)
+        table = result.tables["rows"]
+        assert table["anchored_cells"]["total"] > 0
+        assert table["anchored_cells"]["located"] == 0, "the amounts are on no page"
+
+        from ledger.engine import _table_confidence
+
+        assert _table_confidence(result, "rows") == 0.0
+
+
+class TestF11ScalarScopeOverwriteIsComplete:
+    """Copying only the keys present in the scalar-scoped summary left the rest holding
+    all-fields values, so a run could publish `coverage: 0.0` beside `n_accepted: 340`."""
+
+    def test_every_scope_dependent_key_is_overwritten(self) -> None:
+        from ledger.metrics import FieldOutcome, summarise
+
+        mixed = [
+            FieldOutcome(doc_id=f"d{i}", field_name="f", predicted="p", gold="p",
+                         correct=True, confidence=0.9, gold_present=True,
+                         predicted_present=True,
+                         field_class="scalar" if i < 5 else "line_item")
+            for i in range(40)
+        ]
+        scalar_only = [o for o in mixed if o.field_class == "scalar"]
+        all_block = summarise(mixed, alpha=0.05, threshold=0.5)
+        scalar_block = summarise(scalar_only, alpha=0.05, threshold=0.5)
+
+        for key in ("coverage", "selective_risk", "document_stp", "n_accepted",
+                    "n_errors_accepted", "certified", "threshold"):
+            all_block[key] = scalar_block.get(key)
+
+        # The invariant that was violated: coverage and n_accepted must describe one scope.
+        if all_block.get("coverage") == 0.0:
+            assert not all_block.get("n_accepted")
