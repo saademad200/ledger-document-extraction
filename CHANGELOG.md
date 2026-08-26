@@ -41,7 +41,30 @@ numbers are comparable at all.
   that split at every offset, and it holds 800 of CORD's 1000 documents; the shards are
   resumable where the row API is not.
 
+### Changed — normalisation spec
+- **`spec_hash d61532a5189e22d3` → `4250bb3146941889`.** Every published number was re-run.
+  Two narrow additions to the numeric parser, both anchored to the ends of the string and
+  both requiring an adjacent digit: the multiplier token in `1 x` / `x1` / `2X`, and the
+  at-price marker in `@21,000`. The interior-unit protections are untouched — `2 x 4` is
+  still unparseable rather than 24, `1 kr 50` is still not 150, `6 ft 2` is still not 62.
+  A leading stray dot (`.48000`) is deliberately **not** repaired: it is genuinely ambiguous,
+  and repairing it means guessing at the value of money.
+- **`configs/cord_receipt.json`: `quantity` retyped `string` → `number`** (config hash
+  `def6c486eb7efe61` → `cd304ffc8fac8e13`), which is what the column has always meant.
+
 ### Fixed (defects found by running the thing, not by tests)
+- **The scorer could not read `1 x`, and charged the model for it.** 32 of 55 wrong
+  line-item cells on the CORD test split were `pred='1'` against `gold='1 x'` — the model
+  read the quantity correctly every time. Same defect class as the 47 unparseable Rupiah gold
+  values, and in the same direction: an instrument that cannot read the ground truth reports
+  its own blindness as the subject's error. quantity F1 0.838 → 0.984, unit price 0.950 →
+  0.978, line-item cells 91.4% → 94.9%, fully-correct rows 70.0% → 84.2% — **none of which
+  is the extractor improving.**
+- **Line items were being calibrated per cell.** Every cell in a row shares that row's
+  confidence, so a 368-cell calibration set held at most 92 distinct scores and the tie-mass
+  gate refused it — correctly, because a bound read off tied scores claims an effective
+  sample larger than the data by a factor of the column count. Line items are now calibrated
+  at **row** granularity: a row is correct only when every cell in it is correct.
 - **Two certificates were being issued at the full δ each.** The populations are disjoint, so
   each was individually valid — but `straight_through` requires both to hold, and that
   conjunction is only valid at 2δ. Each certificate is now calibrated at δ/2 when both are

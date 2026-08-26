@@ -166,13 +166,18 @@ splits and normalisation spec — the script *refuses to run* otherwise — and 
 
 | CORD, scalar fields (the set both sides attempt) | Free OCR + rules | **Ledger** |
 |---|---|---|
-| Field exact match | 67.1% | **99.2%** |
-| False-invention rate | 3.1% | **0.0%** |
-| Absent fields measured over | 98 | 98 |
+| Field exact match | 67.0% | **97.3%** |
+| False-invention rate | 1.9% | **1.4%** |
+| Absent fields measured over | 214 | 214 |
 
-Ledger's line items (92.9% exact match, 7.8% invention over 77 absent cells) are reported
-separately: the baseline does not attempt them at all, and folding them into one aggregate
-would compare 175 of our absent fields against 98 of theirs and call the difference a result.
+Ledger's line items (94.9% cell exact match, 5.5% invention over 199 absent cells) are
+reported separately: the baseline does not attempt them at all, and folding them into one
+aggregate would compare 413 of our absent fields against 214 of theirs and call the
+difference a result.
+
+On CORD the invention gap is narrow — 1.9% against 1.4% — and it is stated that way rather
+than dressed up. The gap that matters is on the photographs below, where the baseline
+fabricates a purchase-order number on more than a third of the invoices that lack one.
 
 **35.9% vs 0.0% is the number that matters.** The free alternative fabricates a purchase-order
 number on more than a third of the invoices that do not have one — and presents every
@@ -260,22 +265,35 @@ the harness measuring, reporting, or guarding incorrectly, and every one of them
 fully green test suite. A test written by the author of a defect encodes the same belief the
 defect does. Details in `docs/DECISIONS.md` and `CHANGELOG.md`.
 
-#### CORD: two blockers fired, both cleared
+#### CORD: two blockers fired, both cleared, and it now certifies
 
-CORD-v2 — the first genuinely third-party corpus, 40 held-out receipts — tripped **two**
-pre-registered kill criteria on first contact. Both are now clear, and the route there is
-more informative than the numbers.
+CORD-v2 — the first genuinely third-party corpus — tripped **two** pre-registered kill
+criteria on first contact. Both are now clear, the corpus has grown from 200 to 399
+documents, and it **certifies**. The route there is more informative than the numbers.
 
-| Metric | First run | **Now** |
+| Metric | First run (40 docs) | **Now (87 docs)** |
 |---|---|---|
-| Field exact match | 83.8% | **95.5%** |
-| &nbsp;&nbsp;↳ scalar fields | 90.0% | **99.2%** |
-| &nbsp;&nbsp;↳ line-item cells | 80.4% | **92.9%** |
+| Field exact match | 83.8% | **95.7%** |
+| &nbsp;&nbsp;↳ scalar fields | 90.0% | **97.3%** |
+| &nbsp;&nbsp;↳ line-item cells | 80.4% | **94.9%** |
+| &nbsp;&nbsp;↳ line-item **rows** fully correct | — | **84.2%** |
 | **False-invention rate** (K4) | 21.9% 🔴 | **3.4%** 🟢 |
-| &nbsp;&nbsp;↳ scalar | 0.0% | 0.0% |
-| &nbsp;&nbsp;↳ line items | 33.7% | 7.8% |
+| &nbsp;&nbsp;↳ scalar | 0.0% | 1.4% |
+| &nbsp;&nbsp;↳ line items | 33.7% | 5.5% |
 | **Validated-but-wrong** (K6) | 17.8% 🔴 | **0.0%** 🟢 |
-| Cost / 1,000 documents | $44.09 | $45.04 |
+| Certified | ❌ *(17 cal docs)* | ✅ **tier1_practical** |
+| Field coverage @ risk ≤ 0.05 | — | **99.6%** |
+| Document straight-through | — | **97.7%** |
+| Observed selective risk | — | **0.0250** |
+| Cost / 1,000 documents | $44.09 | $49.31 |
+
+**The two columns are not the same population, and the comparison is weaker than it looks.**
+The first run measured 40 held-out receipts; this one measures 87, because the corpus grew.
+A larger test split drawn from a different mix of source splits is a different population, so
+some of the movement here is composition rather than improvement. The honest reading is
+"these are the current numbers on a larger, harder test set", not "the engine improved by
+11.9 points". Scalar false-invention moved the **wrong** way, 0.0% → 1.4% (3 inventions in
+214 absent cells), and it is reported rather than dropped.
 
 **K4 was a real defect.** All 61 inventions were line-item cells — the model treated modifier
 lines (add-ons, toppings, per-item discounts) as products in their own right. Fixed by a
@@ -297,15 +315,39 @@ That second one is why scalar accuracy moved 90.0% → 99.2%. **Most of that gai
 extractor improving — it was us no longer marking correct reads as wrong.** Saying otherwise
 would be taking credit for fixing our own instrument.
 
-**Still not certified**, for one honest reason: 17 calibration documents against a measured
-requirement of ~40. HuggingFace does not serve the CORD train split, so the corpus is 200
-documents. That is a corpus limitation, not an engine one, and the gate was not lowered.
+**And it happened a second time, in the line items.** An audit of every wrong line-item cell
+found **32 of 55 were `pred='1'` against `gold='1 x'`** — CORD writes quantities with their
+multiplier token, our config declared the column `string`, and the comparison charged the
+extractor for our own type declaration. Three more were `@21,000` against `21,000`. Fixing
+the spec moved quantity F1 **0.838 → 0.984** and unit price **0.950 → 0.978**; line-item
+cells went 91.4% → 94.9% and fully-correct rows 70.0% → 84.2%. **None of that is the
+extractor getting better.** The same instrument-blindness has now been found twice, in the
+same direction both times — always making the subject look worse — which is why the audit
+that finds it is a standing step rather than a one-off.
+
+**Now certified, and the fix was documents rather than engineering.** The blocker was 17
+calibration documents against a measured requirement of ~40 — a corpus limitation, not an
+engine one, and the gate was never lowered to get past it. HuggingFace still refuses to serve
+the CORD train split (HTTP 500 at every offset), and that split holds 800 of CORD's 1000
+documents. The route in was `curl -C -` against the parquet shards: they are ~450 MB and had
+dropped repeatedly, but they are *resumable* and the row API is not. Corpus 200 → 399,
+calibration split 36 → 71, and the certificate followed.
+
+**Line items are certified separately, and on CORD they do not certify.** They are calibrated
+at **row** granularity — a row counts as correct only when every cell in it is correct —
+because every cell in a row shares that row's confidence, so a per-cell bound would claim an
+effective sample larger than the data by a factor of the column count. The tie-mass gate
+refuses exactly that. At row granularity the score is admissible and the answer is still no:
+the best available threshold accepts 57 rows of which 4 are wrong, against a required
+binomial tail of 0.0125. The dominant remaining error is the item description (F1 0.865) —
+truncated names, dropped item codes, one outright misread — and those are real model errors.
+Reported as UNCERTIFIED with the reason, beside a scalar certificate that stands.
 
 **Not measured:** handwriting. The hard corpus is degraded *printed* text — rotation, blur,
 low dpi, JPEG artefacts — not handwritten pages, so no handwriting claim is made here.
 
-**Not yet measured:** CORD. That is the corpus with a directly comparable published baseline
-(claude-sonnet-5 at 49.0%), and the strongest available claim waits for it.
+**Not measured:** multiple documents on one page. The engine treats a page as belonging to a
+single document, so a scanned batch sheet is out of scope until segmentation exists.
 
 ---
 
