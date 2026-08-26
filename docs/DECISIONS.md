@@ -303,7 +303,10 @@ running the diagnosis separated them.
 The head-to-head compared aggregate numbers while the two sides attempted different field
 sets: the OCR baseline extracts scalar fields only, so its absent-field denominator was 98
 against Ledger's 175. That made Ledger's invention rate read **0.4pp worse** than the
-baseline's when, on the fields both sides actually attempt, it is **0.0% against 3.1%**.
+baseline's when, on the fields both sides actually attempt, it was **0.0% against 3.1%**.
+(Both figures date from the 200-document corpus and spec `d61532a5189e22d3`; on the current
+399-document corpus and spec `4250bb3146941889` the shared-scope comparison is **1.4% against
+1.9%**. The lesson about populations is what this entry is for, not the numbers.)
 
 Comparisons are now restricted to the shared scope, with the extra work reported separately
 as something the baseline does not attempt.

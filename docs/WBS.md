@@ -122,15 +122,25 @@ calibratable score.
 
 ## Status of the pre-registered kill criteria
 
+Measured under normalisation spec `4250bb3146941889`. CORD: 87-document test split from a
+399-document corpus. hard-photos: 64-document test split.
+
 | | Criterion | CORD | hard-photos |
 |---|---|---|---|
-| K1 | exact match < 70% | clear (95.5%) | clear (98.7%) |
-| K2 | certified coverage < 0.30 | not evaluable (uncertified) | clear (99.8%) |
-| K3 | observed risk > α | not evaluable | clear (0.0112 ≤ 0.05) |
-| K4 | invention > 5% | **clear (3.4%)** | clear (0.0%) |
-| K6 | validated-but-wrong > 10% | **clear (0.0%)** | clear |
-| K5 | loses to free OCR | clear — 98.7% vs 49.1% | |
-| K7 | cost vs paid OCR | $45.04 / $22.05 per 1,000 | |
+| K1 | exact match < 70% | clear (95.7%) | clear (98.7%) |
+| K2 | certified coverage < 0.30 | clear (99.6%) | clear (99.8%) |
+| K3 | observed risk > α | clear (0.0250 ≤ 0.05) | clear (0.0112 ≤ 0.05) |
+| K4 | invention > 5% *(pooled)* | clear (3.4%) | clear (0.0%) |
+| **K8** | invention > 5% in **any** class | **TRIPPED — line items 5.5%** (11 of 199) | clear (0.0%) |
+| K6 | validated-but-wrong > 10% | clear (2.1%) | clear (0.8%) |
+| K5 | loses to free OCR | clear — 97.3% vs 67.0% | clear — 98.7% vs 49.1% |
+| K7 | cost vs paid OCR | $49.31 / $22.05 per 1,000 | |
+
+**K8 is tripped and the disposition is written down** in `docs/ACCURACY_SPEC.md`: the tripped
+class carries no certificate, so nothing in it can auto-accept. It blocks straight-through of
+line items, which the missing certificate already blocks by a separate mechanism, and does not
+block the scalar claim. K4 was left exactly as pre-registered; K8 is a strictly harder test
+added alongside it, not a narrowing of it.
 
 ## Owner actions
 
