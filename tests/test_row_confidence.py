@@ -188,3 +188,150 @@ class TestTableConfidenceTakesTheWorstRow:
         assert _table_confidence(
             _FakeResult({"li": {"n_rows": 0, "row_confidence": []}}), "li"
         ) == 0.0
+
+
+class TestTheTableCertificateIsEnforced:
+    """A certificate that is produced but never consulted is half a feature."""
+
+    @staticmethod
+    def _run(invoice_pdf, table_certificate):  # type: ignore[no-untyped-def]
+        from tests.conftest import FakeBackend
+        from tests.test_engine import make_certificate
+
+        from ledger.engine import LedgerEngine
+
+        schema = DocumentSchema.model_validate({
+            "id": "t.v1", "name": "T",
+            "fields": [{"name": "total_amount", "type": "money", "description": "t",
+                        "required": True, "aliases": ["TOTAL DUE"]}],
+            "tables": [{"name": "rows", "description": "r", "required": True, "columns": [
+                {"name": "name", "type": "string", "description": "n"},
+                {"name": "amount", "type": "money", "description": "a"},
+            ]}],
+        })
+        payload = {
+            "total_amount": "1,368.00",
+            "rows": [{"name": "Subtotal", "amount": "999999.00"},
+                     {"name": "TOTAL", "amount": "888888.00"}],
+        }
+        engine = LedgerEngine(
+            schema, FakeBackend([payload]),
+            certificate=make_certificate(0.3),
+            table_certificate=table_certificate,
+        )
+        return engine.process(invoice_pdf)
+
+    def test_without_a_table_certificate_no_row_auto_accepts(self, invoice_pdf) -> None:  # type: ignore[no-untyped-def]
+        """The rule scalars already live under, now applied to rows: no certificate, no
+        auto-accept, no exceptions."""
+        result = self._run(invoice_pdf, None)
+        decisions = result.tables["rows"]["row_decision"]
+        assert decisions and all(d == "review" for d in decisions)
+
+    def test_a_required_table_still_blocks_straight_through_uncertified(
+        self, invoice_pdf,  # type: ignore[no-untyped-def]
+    ) -> None:
+        """Behaviour must be exactly what it was before line items became certifiable."""
+        result = self._run(invoice_pdf, None)
+        assert result.required_tables == ["rows"]
+        assert result.straight_through is False
+
+    def test_a_certificate_does_not_rescue_rows_that_anchor_nowhere(
+        self, invoice_pdf,  # type: ignore[no-untyped-def]
+    ) -> None:
+        """The amounts in this fixture are on no page, so the rows score 0.0. Issuing a
+        table certificate must not launder them into acceptance -- the certificate supplies a
+        threshold, not a verdict."""
+        from tests.test_engine import make_certificate
+
+        result = self._run(invoice_pdf, make_certificate(0.3))
+        assert result.tables["rows"]["row_confidence"] == [0.0, 0.0]
+        assert all(d == "review" for d in result.tables["rows"]["row_decision"])
+        assert result.required_tables == ["rows"], "a required table with review rows blocks"
+        assert result.straight_through is False
+
+    def test_the_table_payload_cites_the_certificate_that_decided_it(
+        self, invoice_pdf,  # type: ignore[no-untyped-def]
+    ) -> None:
+        """Every accept/reject decision must be reconstructible later."""
+        from tests.test_engine import make_certificate
+
+        cert = make_certificate(0.3)
+        result = self._run(invoice_pdf, cert)
+        assert result.tables["rows"]["certificate_id"] == cert.certificate_id
+
+
+class TestTheApiNeverLeaksAnUncertifiedRowIntoAccepted:
+    """The barrier this bucket exists for: an audit once found two GHOST PRODUCT rows with
+    `anchored_rows: 0` shipped as peers of accepted fields. Certifiable line items must not
+    reopen that hole."""
+
+    @staticmethod
+    def _payload(tmp_path, invoice_pdf, monkeypatch, with_table_certificate: bool):  # type: ignore[no-untyped-def]
+        """Goes through SchemaRegistry rather than injecting an engine, because the loader
+        is part of what is under test: a line-item certificate the registry cannot read is a
+        certificate the service can never apply."""
+        import json
+
+        from fastapi.testclient import TestClient
+        from tests.conftest import FakeBackend
+        from tests.test_engine import make_certificate
+
+        from ledger.api import SchemaRegistry, build_app
+
+        config_dir = tmp_path / "configs"
+        config_dir.mkdir()
+        schema_doc = {
+            "id": "t.v1", "name": "T", "description": "t",
+            "fields": [{"name": "total_amount", "type": "money", "description": "t",
+                        "required": True, "aliases": ["TOTAL DUE"]}],
+            "tables": [{"name": "rows", "description": "r", "columns": [
+                {"name": "name", "type": "string", "description": "n"},
+                {"name": "amount", "type": "money", "description": "a"},
+            ]}],
+        }
+        (config_dir / "t.json").write_text(json.dumps(schema_doc))
+
+        cert_dir = tmp_path / "certs"
+        cert_dir.mkdir()
+        make_certificate(0.3).save(cert_dir / "t.v1.json")
+        if with_table_certificate:
+            make_certificate(0.3).save(cert_dir / "t.v1.line_items.json")
+
+        registry = SchemaRegistry(config_dir, cert_dir)
+        assert registry.table_certificates.get("t.v1") is not None or (
+            not with_table_certificate
+        ), "the registry must actually load a line-item certificate from disk"
+
+        from ledger import api as api_module
+
+        monkeypatch.setattr(api_module, "get_backend", lambda *a, **k: FakeBackend([
+            {"total_amount": "1,368.00",
+             "rows": [{"name": "GHOST PRODUCT", "amount": "999999.00"}]}
+        ]))
+        app = build_app(registry)
+        with TestClient(app) as client, invoice_pdf.open("rb") as fh:
+            resp = client.post(
+                "/extract",
+                files={"file": ("i.pdf", fh, "application/pdf")},
+                data={"schema_id": "t.v1"},
+            )
+        assert resp.status_code == 200, resp.text
+        return resp.json()
+
+    def test_a_ghost_row_is_absent_from_accepted_tables_even_with_a_certificate(
+        self, tmp_path, invoice_pdf, monkeypatch,  # type: ignore[no-untyped-def]
+    ) -> None:
+        body = self._payload(tmp_path, invoice_pdf, monkeypatch, True)
+        assert body["accepted_tables"] == {}, "a row anchored nowhere must never be accepted"
+        review = body["uncertified"]["tables"]["rows"]["rows"]
+        assert len(review) == 1
+        assert "not found anywhere on the page" in review[0]["why"]
+
+    def test_uncertified_says_so_when_no_table_certificate_exists(
+        self, tmp_path, invoice_pdf, monkeypatch,  # type: ignore[no-untyped-def]
+    ) -> None:
+        body = self._payload(tmp_path, invoice_pdf, monkeypatch, False)
+        table = body["uncertified"]["tables"]["rows"]
+        assert table["certified"] is False
+        assert "no line-item certificate" in table["why_uncertified"]

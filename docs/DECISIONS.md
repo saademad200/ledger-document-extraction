@@ -366,3 +366,71 @@ principle.
   is ever wanted.
 - **Minimum labelled documents to certify** — measurable by subsampling the calibration split;
   it is the first question a client asks.
+
+## D-23 · A score with one value per document has no order statistics
+
+Line items could not be certified, and the reason had nothing to do with how well the engine
+read tables. Every cell in a table inherited a single per-document table confidence. A
+conformal bound is constructed from the *order statistics* of a score — you sort the
+calibration scores and read off a quantile — and a score that takes one value per document
+supplies none. Three hundred cells at 0.71 are one observation repeated three hundred times.
+No amount of additional data fixes that; the bound was unreachable by construction.
+
+This was easy to miss because the code was honest about the symptom and wrong about the
+cause. The comment read *"per-row confidence would need a per-row calibration set, which no
+client corpus provides at this size"*. That is false. Per-row confidence needs a per-row
+**score**, which costs nothing to compute and which we already had all the evidence for; the
+calibration set is the same set of documents either way. The old comment described a data
+problem to explain what was actually a modelling problem, and so closed off the fix.
+
+Each row now scores from four signals chosen because each varies row-to-row and each fails
+differently: whether the row's key anchors on the page, how much of the rest of the row
+anchors, whether the independent second reading found a row with the same key, and the row's
+own rules plus intrinsic per-cell type checks. They compound multiplicatively — two
+independent problems on one row should not collapse to whichever is worse.
+
+Three specifics worth keeping:
+
+**Smoothing is asymmetric.** Add-half smoothing stops a 1-of-1 row tying with a 9-of-9 row,
+which is exactly the tie-breaking the bound needs. But applied symmetrically it also lifted a
+row where *nothing* anchored from 0 to 0.40 — and that row is not a small sample in need of a
+prior, it is a fabricated row with the descriptions copied and the amounts invented. The
+adversarial regression suite caught it on the first run. Smoothing is a statement about
+uncertainty; zero evidence is not uncertainty.
+
+**Table confidence is the minimum row, not the mean.** Averaging lets nine clean rows carry a
+fabricated tenth over the accept threshold. The fabricated row is the entire reason this
+product exists.
+
+**Per-row mapper corroboration replaced a document-level row-count check.** Two readings can
+agree on the row count while agreeing on nothing else — same count, different rows. Asking
+whether *this row's key* appears in the other reading is strictly stronger and, unlike a
+count, it varies per row.
+
+What none of it sees is a column shift: shift one column by one and every value is still
+present, still findable, still arithmetically consistent, and every signal above still passes.
+That gap is real, it is the failure `ledger.tables` names as the hard one, and per-row
+confidence does not close it.
+
+## D-24 · The train split was worth 450 MB of flaky download
+
+CORD could not certify for a mundane reason: 200 documents, a 36-document calibration split,
+and a measured requirement of ~40 (`reports/calibration_size_study.json`, p_certifies 0.95 at
+40, 1.0 at 60). The accuracy numbers were never the blocker — corpus size was.
+
+The HuggingFace datasets-server refuses the CORD **train** split outright, HTTP 500 at every
+offset, re-confirmed across sessions. Train is where 800 of CORD's 1000 documents live. Two
+things were tried before the obvious one: waiting for the server to recover (it does not), and
+substituting SROIE — which turned out to be distributed as token classification, words and
+bounding boxes with no retrievable images. Reconstructing receipt images from OCR tokens would
+have produced a corpus that was *not SROIE*, dressed as SROIE.
+
+The parquet shards are ~450 MB each and the connection here had dropped them repeatedly, which
+is why the row API was chosen originally. The fix was not a better transport, it was `curl -C -`
+with a large retry count: the shards are resumable and the row API is not. One shard,
+resumed across a long download, took the corpus from 200 to 399 documents and the calibration
+split from 36 to 71.
+
+The lesson is narrow and worth stating plainly: *"the download keeps failing"* was accepted as
+a property of the network for far too long, when it was a property of the download not being
+restartable.

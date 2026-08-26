@@ -39,6 +39,10 @@ class BenchReport:
     backend: str
     n_documents: int
     certificate: CalibrationCertificate | None = None
+    # A SECOND certificate, for line-item cells. Separate because scalars and table cells are
+    # separate populations; one pooled threshold is wrong for both. Either may be None while
+    # the other is issued, and that asymmetry is reported rather than smoothed over.
+    line_item_certificate: CalibrationCertificate | None = None
     gate_failures: list[GateFailure] = field(default_factory=list)
     cost_usd: float = 0.0
     tokens: int = 0
@@ -77,6 +81,14 @@ class BenchReport:
             "certified": self.certified,
             "certificate": self.certificate.as_dict() if self.certificate else None,
             "certificate_id": self.certificate.certificate_id if self.certificate else None,
+            "line_item_certificate": (
+                self.line_item_certificate.as_dict()
+                if self.line_item_certificate else None
+            ),
+            "line_item_certificate_id": (
+                self.line_item_certificate.certificate_id
+                if self.line_item_certificate else None
+            ),
             "gate_failures": [{"gate": g.gate, "detail": g.detail} for g in self.gate_failures],
             "metrics": self.metrics,
             "cost_usd": round(self.cost_usd, 6),

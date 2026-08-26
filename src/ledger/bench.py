@@ -233,10 +233,12 @@ class BenchRunner:
         certificate: CalibrationCertificate | None,
         confidence_model: ConfidenceModel | None,
         label: str,
+        table_certificate: CalibrationCertificate | None = None,
     ) -> SplitRun:
         engine = LedgerEngine(
             self.schema, self.backend,
             certificate=certificate,
+            table_certificate=table_certificate,
             confidence_model=confidence_model,
             hunter_model=self.hunter_model,
             mapper_model=self.mapper_model,
@@ -352,7 +354,14 @@ class BenchRunner:
 
     def fit_and_certify(
         self,
-    ) -> tuple[ConfidenceModel, CalibrationCertificate | None, list[GateFailure], SplitRun]:
+    ) -> tuple[
+        ConfidenceModel,
+        CalibrationCertificate | None,
+        list[GateFailure],
+        SplitRun,
+        CalibrationCertificate | None,
+        list[GateFailure],
+    ]:
         """Fit the score on `cal_fit`, choose the threshold on the disjoint `cal_thresh`.
 
         The disjointness is the whole guarantee. Fitting the score and its threshold on the
@@ -384,41 +393,58 @@ class BenchRunner:
             thresh_docs, certificate=None, confidence_model=model, label="cal-thresh"
         )
 
-        # Calibrate on SCALAR outcomes only, for two independent reasons:
+        # TWO certificates, never one pooled over both field classes.
         #
-        # 1. Line items are outside the certified claim (they invent on a third of absent
-        #    cells on CORD), so calibrating a guarantee against a field class the guarantee
-        #    does not cover would be measuring the wrong population.
-        # 2. Every cell in a table shares one per-document confidence, so a few hundred tied
-        #    values dominate the threshold grid and collapse it -- which is exactly what the
-        #    tie-mass gate fired on. Excluding them is the fix; loosening the gate would have
-        #    been the bug.
+        # Scalars and line-item cells are different populations with error rates that differ
+        # by roughly an order of magnitude on CORD. Pooling them produces a single threshold
+        # that is too lax for one and too strict for the other, and -- worse -- a headline
+        # coverage number that means nothing for either. So the threshold is chosen twice,
+        # against each population separately, and each certificate states its own scope.
         #
-        # Line-item accuracy is still measured and reported in full; it is simply not what
-        # the threshold is chosen against.
-        scalar_thresh = [o for o in thresh_run.outcomes if o.field_class == "scalar"]
-        certificate, failures = calibrate(
-            scalar_thresh,
-            schema_id=self.schema.id,
-            schema_version=self.schema.version_hash(),
-            corpus_name=self.corpus.name,
-            normalisation_spec_hash=spec_hash(),
-            split_manifest_hash=self.corpus.split_manifest_hash(),
-            model=self.hunter_model,
-            backend=getattr(self.backend, "name", "unknown"),
-            alpha=self.alpha,
-            delta=self.delta,
-            prefer_tier=self.tier,  # type: ignore[arg-type]
-            allow_tier1_fallback=self.allow_tier1,
-        )
-        if certificate is not None:
-            certificate.evidence_mix = dict(thresh_run.evidence_mix)
-        if certificate is not None and not model.fitted:
-            certificate.flags.append(
-                "confidence model was NOT fitted (single-class calibration data); scores come "
-                "from prior weights"
+        # Line items were previously excluded from certification entirely. That was correct
+        # at the time for a reason that no longer holds: every cell in a table shared one
+        # per-document confidence, so a few hundred tied values dominated the threshold grid
+        # and collapsed it, which is what the tie-mass gate fired on. Per-row confidence
+        # (D-23) gives table cells a score that actually varies, so the population is now
+        # calibratable. If it still fails a gate, it fails honestly and reports UNCERTIFIED
+        # for line items while scalars certify -- which is the correct outcome, not a bug.
+        def _certify(
+            outcomes: list[FieldOutcome], scope: str
+        ) -> tuple[CalibrationCertificate | None, list[GateFailure]]:
+            cert, fails = calibrate(
+                outcomes,
+                schema_id=self.schema.id,
+                schema_version=self.schema.version_hash(),
+                corpus_name=self.corpus.name,
+                normalisation_spec_hash=spec_hash(),
+                split_manifest_hash=self.corpus.split_manifest_hash(),
+                model=self.hunter_model,
+                backend=getattr(self.backend, "name", "unknown"),
+                alpha=self.alpha,
+                delta=self.delta,
+                prefer_tier=self.tier,  # type: ignore[arg-type]
+                allow_tier1_fallback=self.allow_tier1,
             )
-        return model, certificate, failures, thresh_run
+            if cert is not None:
+                cert.evidence_mix = dict(thresh_run.evidence_mix)
+                cert.scope = scope
+                if not model.fitted:
+                    cert.flags.append(
+                        "confidence model was NOT fitted (single-class calibration data); "
+                        "scores come from prior weights"
+                    )
+            return cert, fails
+
+        scalar_thresh = [o for o in thresh_run.outcomes if o.field_class == "scalar"]
+        certificate, failures = _certify(scalar_thresh, "scalar_fields")
+
+        line_thresh = [o for o in thresh_run.outcomes if o.field_class == "line_item"]
+        line_certificate: CalibrationCertificate | None = None
+        line_failures: list[GateFailure] = []
+        if line_thresh:
+            line_certificate, line_failures = _certify(line_thresh, "line_item_cells")
+
+        return model, certificate, failures, thresh_run, line_certificate, line_failures
 
     def run(self, *, split: str = "test", out_dir: str | Path = "reports") -> BenchReport:
         """Full benchmark: calibrate on held-out data, then measure the requested split."""
@@ -432,13 +458,15 @@ class BenchRunner:
                 + "\n  ".join(problems)
             )
 
-        model, certificate, failures, _ = self.fit_and_certify()
+        (model, certificate, failures, _,
+         line_certificate, line_failures) = self.fit_and_certify()
 
         documents = self.corpus.split(split)  # type: ignore[arg-type]
         if self.progress:
             print(f"measuring {len(documents)} {split} documents", flush=True)
         run = self._run_split(
-            documents, certificate=certificate, confidence_model=model, label=split
+            documents, certificate=certificate, confidence_model=model, label=split,
+            table_certificate=line_certificate,
         )
 
         metrics = summarise(
@@ -465,7 +493,32 @@ class BenchRunner:
                 metrics[key] = scalar_metrics.get(key)
             metrics["coverage_scope"] = "scalar_fields_only"
             metrics["n_certified_scope_fields"] = len(scalar_only)
-            metrics["line_items_excluded_from_certification"] = True
+
+        # Line items get their OWN block, never merged into the headline numbers. A reader
+        # who sees one coverage figure will assume it covers everything the engine returned;
+        # keeping the two scopes physically separate is what stops that.
+        line_only = [o for o in run.outcomes if o.field_class == "line_item"]
+        if line_only:
+            line_metrics = summarise(
+                line_only, alpha=self.alpha,
+                threshold=line_certificate.threshold if line_certificate else None,
+            )
+            metrics["line_items"] = {
+                "certified": line_certificate is not None,
+                "certificate_id": (
+                    line_certificate.certificate_id if line_certificate else None
+                ),
+                "threshold": line_certificate.threshold if line_certificate else None,
+                "n_cells": len(line_only),
+                "exact_match": line_metrics.get("exact_match"),
+                "coverage": line_metrics.get("coverage"),
+                "selective_risk": line_metrics.get("selective_risk"),
+                "n_accepted": line_metrics.get("n_accepted"),
+                "n_errors_accepted": line_metrics.get("n_errors_accepted"),
+                "invention_rate": line_metrics.get("invention_rate"),
+                "gate_failures": [{"gate": f.gate, "detail": f.detail}
+                                  for f in line_failures],
+            }
         if run.row_stats:
             gold_rows = run.row_stats.get("gold_rows", 0)
             pred_rows = run.row_stats.get("predicted_rows", 0)
@@ -490,6 +543,12 @@ class BenchRunner:
                 "No certificate was issued, so coverage and selective-risk numbers are not "
                 "guarantees. Kill criteria K2 and K3 were not evaluated."
             )
+        if line_only and line_certificate is None:
+            notes.append(
+                "Line-item cells did NOT certify; their coverage and selective-risk figures "
+                "are descriptive only. Scalar certification is unaffected -- the two are "
+                "calibrated against separate populations on purpose."
+            )
 
         report = BenchReport(
             run_id=run_id,
@@ -504,6 +563,7 @@ class BenchRunner:
             backend=getattr(self.backend, "name", "unknown"),
             n_documents=run.n_documents,
             certificate=certificate,
+            line_item_certificate=line_certificate,
             gate_failures=failures,
             cost_usd=run.cost_usd,
             tokens=run.tokens,

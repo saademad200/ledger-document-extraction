@@ -109,6 +109,11 @@ class CalibrationCertificate:
     normalisation_spec_hash: str
     split_manifest_hash: str
     sampling_control: str = "none"
+    # Which population this threshold was chosen against. Scalars and line-item cells have
+    # error rates that differ by roughly an order of magnitude, so one pooled threshold is
+    # wrong for both; each certificate names its own scope so a coverage figure can never be
+    # read as covering fields it was never calibrated on.
+    scope: str = "scalar_fields"
     # Which kinds of page evidence the calibration corpus actually contained. A threshold
     # calibrated on native-text PDFs says nothing about photographs: the score distribution
     # is different, so the guarantee does not transfer. Recorded so the engine can notice.

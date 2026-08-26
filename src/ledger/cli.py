@@ -23,6 +23,7 @@ from ledger.calibrate import CalibrationCertificate
 from ledger.confidence import ConfidenceModel
 from ledger.corpus import Corpus
 from ledger.engine import Decision, LedgerEngine
+from ledger.report import BenchReport
 from ledger.schema import load_schema
 
 DEFAULT_HUNTER = "claude-sonnet-5"
@@ -102,6 +103,28 @@ def _print_human(result: Any) -> None:
 # --- bench --------------------------------------------------------------------------------
 
 
+def _publish_certificates(report: BenchReport, cert_dir: Path) -> list[Path]:
+    """Write the run's certificates where `SchemaRegistry` looks for them.
+
+    Deliberately writes nothing when a run does not certify. The tempting behaviour --
+    leaving whatever is already on disk -- is the dangerous one: the service would go on
+    applying a threshold from an older corpus, older normalisation spec or older schema
+    while the evidence for it no longer exists. The two certificates are published
+    independently, because scalars can certify in a run where line items do not.
+    """
+    written: list[Path] = []
+    cert_dir.mkdir(parents=True, exist_ok=True)
+    if report.certificate is not None:
+        path = cert_dir / f"{report.schema_id}.json"
+        report.certificate.save(path)
+        written.append(path)
+    if report.line_item_certificate is not None:
+        path = cert_dir / f"{report.schema_id}.line_items.json"
+        report.line_item_certificate.save(path)
+        written.append(path)
+    return written
+
+
 def cmd_bench(args: argparse.Namespace) -> int:
     schema = load_schema(args.schema)
     corpus = Corpus.from_manifest(args.corpus)
@@ -124,6 +147,16 @@ def cmd_bench(args: argparse.Namespace) -> int:
     )
 
     report = runner.run(split=args.split, out_dir=args.out)
+
+    if args.publish_certs:
+        published = _publish_certificates(report, args.publish_certs)
+        print()
+        if published:
+            for path in published:
+                print(f"published certificate: {path}")
+        else:
+            print("no certificate was issued, so nothing was published "
+                  "(a stale certificate is worse than none)")
 
     print()
     print(f"report: {Path(args.out) / (report.run_id + '.md')}")
@@ -247,6 +280,13 @@ def build_parser() -> argparse.ArgumentParser:
                               "explicitly chosen, never silently substituted")
     p_bench.add_argument("--concurrency", type=int, default=4)
     p_bench.add_argument("--out", type=Path, default=Path("reports"))
+    p_bench.add_argument(
+        "--publish-certs", type=Path, default=None, metavar="DIR",
+        help="write the certificates this run issued into DIR, named as the service expects "
+             "(<schema_id>.json and <schema_id>.line_items.json). Without this the loop is "
+             "manual: a run can certify and the running service never learns of it. Nothing "
+             "is written for a run that did not certify — a stale certificate on disk is "
+             "worse than none, because the service would keep applying it")
     common(p_bench)
     p_bench.set_defaults(func=cmd_bench)
 

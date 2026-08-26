@@ -101,8 +101,10 @@ class DocumentResult:
     duration_ms: int = 0
     fast_path: bool = False
     tables: dict[str, Any] = field(default_factory=dict)
-    # Names of tables the schema marks required. Line items are not certified, so a document
-    # whose schema requires one can never be straight-through -- see `straight_through`.
+    # Names of required tables that FAILED to clear the line-item certificate -- not simply
+    # every required table. The distinction matters: with no table certificate the two are
+    # the same list and nothing changes, but once line items certify, a required table whose
+    # every row auto-accepted no longer blocks straight-through.
     required_tables: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
@@ -115,9 +117,13 @@ class DocumentResult:
         A schema may also mark a TABLE required. `self.fields` never contains a table, so an
         earlier version silently ignored those: `/schemas` advertised `line_items` as
         required while a document with a wholly hallucinated table still reported
-        straight-through. Since line items carry one tied per-document confidence and are
-        outside the certified claim, a required table means this document cannot post itself
-        unattended -- full stop.
+        straight-through.
+
+        `required_tables` holds only those required tables that did NOT clear the line-item
+        certificate. With no such certificate that is every required table, so the previous
+        behaviour -- a required table always blocks -- is preserved exactly. What changed is
+        that it is now a consequence of the certificate rule rather than a hard-coded
+        assumption that line items can never be trusted.
         """
         if self.required_tables:
             return False
@@ -180,6 +186,7 @@ class LedgerEngine:
         backend: Backend,
         *,
         certificate: CalibrationCertificate | None = None,
+        table_certificate: CalibrationCertificate | None = None,
         confidence_model: ConfidenceModel | None = None,
         hunter_model: str = "claude-sonnet-5",
         mapper_model: str = "claude-haiku-4-5",
@@ -193,6 +200,12 @@ class LedgerEngine:
         self.schema = schema
         self.backend = backend
         self.certificate = certificate
+        # A SEPARATE certificate for line-item cells, calibrated against a separate
+        # population. Scalar and table error rates differ by roughly an order of magnitude,
+        # so a single pooled threshold is wrong for both. Absent one, table rows can never
+        # auto-accept -- which is the pre-existing behaviour, now stated as a rule rather
+        # than hard-coded as an assumption.
+        self.table_certificate = table_certificate
         self.model = confidence_model or ConfidenceModel()
         self.hunter_model = hunter_model
         self.mapper_model = mapper_model
@@ -408,6 +421,24 @@ class LedgerEngine:
             mapper_rows = (mapper.values.get(tspec.name) if mapper else None)
             mapper_rows = mapper_rows if isinstance(mapper_rows, list) else None
             evidence = _row_evidence(rows, tspec, ingested, self.schema, mapper_rows)
+            row_conf = [
+                _row_confidence(
+                    e,
+                    row_count_agrees=(
+                        None if mapper_rows is None else len(mapper_rows) == len(rows)
+                    ),
+                )
+                for e in evidence
+            ]
+            # No certificate, no auto-accept -- the same rule scalars live under.
+            table_threshold = (
+                self.table_certificate.threshold if self.table_certificate else None
+            )
+            row_decisions = [
+                "auto_accept" if table_threshold is not None and c >= table_threshold
+                else "review"
+                for c in row_conf
+            ]
             tables[tspec.name] = {
                 "rows": rows,
                 "n_rows": len(rows),
@@ -417,32 +448,50 @@ class LedgerEngine:
                 "row_count_agrees": (
                     None if mapper_rows is None else len(mapper_rows) == len(rows)
                 ),
-                "anchored_rows": _count_anchored_rows(rows, tspec, ingested, self.schema),
+                "anchored_rows": sum(1 for e in evidence if e["key_anchored"]),
                 # Every OTHER column, not just the key. A column shift leaves the key column
                 # perfectly intact by construction -- it moves the values beside it -- so a
                 # key-only check reported confidence 1.0 on a table whose cells were 44%
                 # correct. That is precisely the failure `ledger.tables` names as the one
                 # arithmetic validation cannot see.
-                "anchored_cells": _count_anchored_cells(rows, tspec, ingested, self.schema),
+                "anchored_cells": {
+                    "located": sum(e["cells_located"] for e in evidence),
+                    "total": sum(e["cells_total"] for e in evidence),
+                },
                 "row_evidence": evidence,
-                "row_confidence": [
-                    _row_confidence(
-                        e,
-                        row_count_agrees=(
-                            None if mapper_rows is None else len(mapper_rows) == len(rows)
-                        ),
-                    )
-                    for e in evidence
-                ],
+                "row_confidence": row_conf,
+                "row_decision": row_decisions,
+                "certificate_id": (
+                    self.table_certificate.certificate_id
+                    if self.table_certificate else None
+                ),
             }
 
         warnings = list(ingested.warnings)
+        blocking_tables: list[str] = []
         for tspec in self.schema.tables:
-            if tspec.required:
+            if not tspec.required:
+                continue
+            payload = tables.get(tspec.name) or {}
+            decisions = payload.get("row_decision") or []
+            if self.table_certificate is None:
+                blocking_tables.append(tspec.name)
                 warnings.append(
                     f"table {tspec.name!r} is marked required, but line items are not "
                     f"covered by any certificate — this document cannot be straight-through "
                     f"until a human confirms its rows"
+                )
+            elif not decisions or not all(d == "auto_accept" for d in decisions):
+                # An empty required table blocks too. A table that produced no rows at all is
+                # not a table that passed; it is a table that was not read, and the schema
+                # says this document is supposed to have one.
+                blocking_tables.append(tspec.name)
+                n_review = sum(1 for d in decisions if d != "auto_accept")
+                warnings.append(
+                    f"table {tspec.name!r} is required and "
+                    + (f"{n_review} of {len(decisions)} rows fall below the line-item "
+                       f"certificate threshold" if decisions else "produced no rows")
+                    + " — this document cannot be straight-through until a human confirms it"
                 )
         for name, payload in tables.items():
             if payload["row_count_agrees"] is False:
@@ -479,7 +528,7 @@ class LedgerEngine:
             duration_ms=hunter.duration_ms + (mapper.duration_ms if mapper else 0),
             fast_path=fast_path,
             tables=tables,
-            required_tables=[t.name for t in self.schema.tables if t.required],
+            required_tables=blocking_tables,
             warnings=warnings,
         )
 
@@ -642,37 +691,6 @@ def signals_weak_enough_to_block(anchor: Anchor) -> bool:
     }
 
 
-def _count_anchored_cells(
-    rows: list[Any], tspec: Any, ingested: IngestResult, schema: DocumentSchema
-) -> dict[str, int]:
-    """How many cells across NON-key columns can be located on the page.
-
-    A shifted column still anchors -- the values are all present, just against the wrong
-    rows -- so this cannot detect a shift on its own either. What it does detect is a table
-    whose amounts were invented while its descriptions were copied, which the key-only count
-    scored as perfect.
-    """
-    if len(tspec.columns) < 2:
-        return {"located": 0, "total": 0}
-    located = total = 0
-    for row in rows:
-        if not isinstance(row, dict):
-            continue
-        for col in tspec.columns[1:]:
-            value = row.get(col.name)
-            if isinstance(normalise(value), Absent):
-                continue
-            total += 1
-            a = anchor_value(
-                value, ingested.pages, field_type=col.type,
-                locale=col.locale or schema.locale,
-                date_order=col.date_order or schema.date_order,
-                enum_values=col.enum_values,
-            )
-            located += int(a.found)
-    return {"located": located, "total": total}
-
-
 def _row_evidence(
     rows: list[Any],
     tspec: Any,
@@ -804,33 +822,6 @@ def _row_confidence(evidence: dict[str, Any], *, row_count_agrees: bool | None) 
     if row_count_agrees is False:
         score *= 0.7
     return float(round(max(0.0, min(1.0, score)), 6))
-
-
-def _count_anchored_rows(
-    rows: list[Any], tspec: Any, ingested: IngestResult, schema: DocumentSchema
-) -> int:
-    """How many rows have their key column locatable on the page.
-
-    A row whose description appears nowhere is an invented row -- the line-item form of the
-    failure this product exists to prevent, and invisible to any total-based check because a
-    fabricated row can still be arithmetically consistent.
-    """
-    if not tspec.columns:
-        return 0
-    key = tspec.columns[0]
-    anchored = 0
-    for row in rows:
-        if not isinstance(row, dict):
-            continue
-        a = anchor_value(
-            row.get(key.name), ingested.pages, field_type=key.type,
-            locale=key.locale or schema.locale,
-            date_order=key.date_order or schema.date_order,
-            enum_values=key.enum_values,
-        )
-        if a.found:
-            anchored += 1
-    return anchored
 
 
 def _competing_labels(schema: DocumentSchema, exclude: str) -> list[str]:

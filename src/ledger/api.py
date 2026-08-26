@@ -67,6 +67,11 @@ class SchemaRegistry:
         self.certificate_dir = Path(certificate_dir) if certificate_dir else None
         self.schemas: dict[str, DocumentSchema] = {}
         self.certificates: dict[str, CalibrationCertificate] = {}
+        # Line-item certificates live in a separate file per schema (`<id>.line_items.json`)
+        # and are loaded independently. A schema may have one, the other, both or neither:
+        # scalars and table cells are calibrated against separate populations, so certifying
+        # one says nothing about the other and the loader must not couple them.
+        self.table_certificates: dict[str, CalibrationCertificate] = {}
         self.models: dict[str, ConfidenceModel] = {}
         self._load()
 
@@ -86,6 +91,12 @@ class SchemaRegistry:
                 # startup: serving honestly is better than not serving.
                 with contextlib.suppress(Exception):
                     self.certificates[schema.id] = CalibrationCertificate.load(cert_path)
+            table_cert_path = self.certificate_dir / f"{schema.id}.line_items.json"
+            if table_cert_path.exists():
+                with contextlib.suppress(Exception):
+                    self.table_certificates[schema.id] = CalibrationCertificate.load(
+                        table_cert_path
+                    )
             model_path = self.certificate_dir / f"{schema.id}.model.json"
             if model_path.exists():
                 with contextlib.suppress(Exception):
@@ -95,6 +106,7 @@ class SchemaRegistry:
         out = []
         for sid, schema in sorted(self.schemas.items()):
             cert = self.certificates.get(sid)
+            tcert = self.table_certificates.get(sid)
             out.append({
                 "schema_id": sid,
                 "name": schema.name,
@@ -106,7 +118,17 @@ class SchemaRegistry:
                 "certificate": {
                     "id": cert.certificate_id, "tier": cert.tier, "alpha": cert.alpha,
                     "delta": cert.delta, "coverage": cert.coverage,
+                    "scope": cert.scope,
                 } if cert else None,
+                # Advertised separately so a caller can see that a schema's scalar fields are
+                # certified while its line items are not -- the common case, and one that a
+                # single `certified` boolean would misrepresent.
+                "line_items_certified": tcert is not None,
+                "line_item_certificate": {
+                    "id": tcert.certificate_id, "tier": tcert.tier, "alpha": tcert.alpha,
+                    "delta": tcert.delta, "coverage": tcert.coverage,
+                    "scope": tcert.scope,
+                } if tcert else None,
             })
         return out
 
@@ -173,6 +195,7 @@ def build_app(
         engine = LedgerEngine(
             schema, backend,
             certificate=registry.certificates.get(schema_id),
+            table_certificate=registry.table_certificates.get(schema_id),
             confidence_model=registry.models.get(schema_id),
             hunter_model=hunter_model,
             mapper_model=mapper_model,
@@ -211,25 +234,67 @@ def build_app(
             for f in result.fields if f.decision is not Decision.AUTO_ACCEPT
         ]
 
-        # Line items are NOT covered by any certificate: every cell in a table shares one
-        # per-document confidence, which is not a calibratable score. Returning them as a
-        # peer of `accepted` let a caller lift wholly hallucinated rows straight out of the
-        # response -- an audit produced two GHOST PRODUCT rows with `anchored_rows: 0`,
-        # meaning the engine itself had established that not one row key appeared anywhere
-        # on the page, and shipped them anyway with no confidence, decision or warning.
-        # They now sit under `uncertified`, carrying that status in the payload itself.
-        uncertified_tables = {
-            name: {
-                **payload,
-                "certified": False,
-                "why_uncertified": (
-                    "every cell in a table shares one per-document confidence, which cannot "
-                    "be calibrated into a per-cell error bound"
-                ),
-                "rows_located_on_page": payload.get("anchored_rows"),
-            }
-            for name, payload in result.tables.items()
-        }
+        # Line items USED to be covered by no certificate at all: every cell in a table
+        # shared one per-document confidence, which is not a calibratable score. Returning
+        # them as a peer of `accepted` let a caller lift wholly hallucinated rows straight
+        # out of the response -- an audit produced two GHOST PRODUCT rows with
+        # `anchored_rows: 0`, meaning the engine itself had established that not one row key
+        # appeared anywhere on the page, and shipped them anyway with no confidence,
+        # decision or warning.
+        #
+        # Per-row confidence and a separate line-item certificate (D-23) make some rows
+        # genuinely certifiable. The safety barrier is kept exactly as it was: a row reaches
+        # `accepted` ONLY by clearing a real threshold from a real certificate, everything
+        # else stays behind `uncertified`, and no row is ever in both. A caller who reads
+        # only `accepted` still cannot obtain a row the engine did not stand behind.
+        accepted_tables: dict[str, Any] = {}
+        uncertified_tables: dict[str, Any] = {}
+        for name, payload in result.tables.items():
+            rows = payload.get("rows") or []
+            decisions = payload.get("row_decision") or []
+            confidences = payload.get("row_confidence") or []
+            cert_id = payload.get("certificate_id")
+
+            keep: list[dict[str, Any]] = []
+            review: list[dict[str, Any]] = []
+            for i, row in enumerate(rows):
+                decision = decisions[i] if i < len(decisions) else "review"
+                confidence = confidences[i] if i < len(confidences) else 0.0
+                entry = {"row": row, "confidence": confidence,
+                         "row_index": i}
+                if decision == "auto_accept":
+                    keep.append(entry)
+                else:
+                    evidence = (payload.get("row_evidence") or [{}] * len(rows))[i]
+                    review.append(entry | {
+                        "why": (
+                            "the row key was not found anywhere on the page"
+                            if not evidence.get("key_anchored")
+                            else "row confidence is below the line-item certificate threshold"
+                        ),
+                    })
+
+            if keep:
+                accepted_tables[name] = {
+                    "certified": True,
+                    "certificate_id": cert_id,
+                    "rows": keep,
+                }
+            if review or not keep:
+                uncertified_tables[name] = {
+                    k: v for k, v in payload.items() if k != "rows"
+                } | {
+                    "certified": False,
+                    "rows": review,
+                    "why_uncertified": (
+                        "no line-item certificate covers this schema, so no row can "
+                        "auto-accept"
+                        if cert_id is None
+                        else f"{len(review)} of {len(rows)} rows fall below the line-item "
+                             f"certificate threshold"
+                    ),
+                    "rows_located_on_page": payload.get("anchored_rows"),
+                }
 
         return JSONResponse({
             # Top level, so a caller cannot miss it.
@@ -238,6 +303,7 @@ def build_app(
             # Two separate objects on purpose: an integrator must not be able to read a
             # declined value out of the same dict as an accepted one.
             "accepted": accepted,
+            "accepted_tables": accepted_tables,
             "needs_review": needs_review,
             "uncertified": {"tables": uncertified_tables},
             "provenance": {
