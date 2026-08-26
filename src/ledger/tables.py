@@ -25,6 +25,7 @@ still there.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from typing import TYPE_CHECKING, Any
@@ -221,17 +222,25 @@ def table_field_outcomes(
     schema: DocumentSchema,
     *,
     confidence: float,
+    row_confidences: Mapping[int, float] | None = None,
 ) -> list[Any]:
     """Turn a row comparison into per-cell outcomes, scored as `line_item`.
 
     A cell in a missed row counts as a miss; a cell in an invented row counts as an
     invention. Both are recorded rather than skipped -- dropping unmatched rows from the
     denominator is precisely how a table-mangling engine reports good line-item accuracy.
+
+    `row_confidences` is keyed by PREDICTED row index, which is the only index that means
+    anything here: a confidence is a statement about something the engine produced. A missed
+    row has no prediction to be confident about and falls back to the table-level number.
     """
     from ledger.metrics import FieldOutcome
 
     outcomes: list[FieldOutcome] = []
     for row_i, match in enumerate(comparison.matches):
+        row_conf = confidence
+        if row_confidences is not None and match.predicted_index is not None:
+            row_conf = row_confidences.get(match.predicted_index, confidence)
         for column in spec.columns:
             pred = (match.predicted or {}).get(column.name)
             gold_value = (match.gold or {}).get(column.name)
@@ -247,7 +256,7 @@ def table_field_outcomes(
                         date_order=column.date_order or schema.date_order,
                         enum_values=column.enum_values,
                     ),
-                    confidence=confidence,
+                    confidence=row_conf,
                     gold_present=normalise(gold_value) is not ABSENT,
                     predicted_present=normalise(pred) is not ABSENT,
                     required=spec.required,

@@ -23,7 +23,7 @@ from ledger.confidence import AgreementPattern, ConfidenceModel, Signals, agreem
 from ledger.extract import Extraction, Strategy, extract
 from ledger.ingest import Ingestor
 from ledger.normalise import ABSENT, Absent, normalise, spec_hash, values_equal
-from ledger.validate import validate
+from ledger.validate import validate, validate_row
 
 if TYPE_CHECKING:
     from ledger.backends import Backend
@@ -407,6 +407,7 @@ class LedgerEngine:
             rows = rows if isinstance(rows, list) else []
             mapper_rows = (mapper.values.get(tspec.name) if mapper else None)
             mapper_rows = mapper_rows if isinstance(mapper_rows, list) else None
+            evidence = _row_evidence(rows, tspec, ingested, self.schema, mapper_rows)
             tables[tspec.name] = {
                 "rows": rows,
                 "n_rows": len(rows),
@@ -423,6 +424,16 @@ class LedgerEngine:
                 # correct. That is precisely the failure `ledger.tables` names as the one
                 # arithmetic validation cannot see.
                 "anchored_cells": _count_anchored_cells(rows, tspec, ingested, self.schema),
+                "row_evidence": evidence,
+                "row_confidence": [
+                    _row_confidence(
+                        e,
+                        row_count_agrees=(
+                            None if mapper_rows is None else len(mapper_rows) == len(rows)
+                        ),
+                    )
+                    for e in evidence
+                ],
             }
 
         warnings = list(ingested.warnings)
@@ -662,6 +673,139 @@ def _count_anchored_cells(
     return {"located": located, "total": total}
 
 
+def _row_evidence(
+    rows: list[Any],
+    tspec: Any,
+    ingested: IngestResult,
+    schema: DocumentSchema,
+    mapper_rows: list[Any] | None,
+) -> list[dict[str, Any]]:
+    """Evidence about EACH row, gathered separately rather than summed.
+
+    Every table cell used to inherit one confidence for the whole document. That is not
+    merely coarse -- it is uncalibratable. A conformal bound is built from the order
+    statistics of a score, and a score that takes one value per document has no order
+    statistics: 300 cells at 0.71 are 300 copies of the same observation, not 300
+    observations. Line items could therefore never be certified no matter how much data
+    arrived.
+
+    These four signals were chosen because each varies row by row and each fails
+    differently:
+
+    * `key_anchored` -- the row's description is findable on the page. A row that anchors
+      nowhere is an invented row.
+    * `cells_located` / `cells_total` -- how much of the rest of the row is on the page,
+      Laplace-smoothed downstream so a one-cell row cannot score a flat 1.0.
+    * `mapper_corroborated` -- the independent document-guided reading found a row with the
+      same key. Strictly stronger than the old document-level row-count check, which two
+      readings can satisfy while agreeing on nothing: same count, different rows.
+    * `rules_ok` -- the table's own `row_rules` (`qty x unit == total`) on this row.
+
+    None of these sees a column shift, which is the one line-item failure that leaves every
+    value present, findable and self-consistent. That gap is real and is stated as such.
+    """
+    if not tspec.columns:
+        return []
+    key = tspec.columns[0]
+
+    mapper_keys: set[Any] | None = None
+    if mapper_rows is not None:
+        mapper_keys = set()
+        for mrow in mapper_rows:
+            if isinstance(mrow, dict):
+                mk = normalise(mrow.get(key.name), key.type,
+                               locale=key.locale or schema.locale)
+                if not isinstance(mk, Absent):
+                    mapper_keys.add(mk)
+
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            out.append({"key_anchored": False, "cells_located": 0, "cells_total": 0,
+                        "mapper_corroborated": None, "rules_ok": None})
+            continue
+
+        key_anchor = anchor_value(
+            row.get(key.name), ingested.pages, field_type=key.type,
+            locale=key.locale or schema.locale,
+            date_order=key.date_order or schema.date_order,
+            enum_values=key.enum_values,
+        )
+
+        located = total = 0
+        for col in tspec.columns[1:]:
+            value = row.get(col.name)
+            if isinstance(normalise(value), Absent):
+                continue
+            total += 1
+            located += int(anchor_value(
+                value, ingested.pages, field_type=col.type,
+                locale=col.locale or schema.locale,
+                date_order=col.date_order or schema.date_order,
+                enum_values=col.enum_values,
+            ).found)
+
+        corroborated: bool | None = None
+        if mapper_keys is not None:
+            rk = normalise(row.get(key.name), key.type, locale=key.locale or schema.locale)
+            corroborated = (not isinstance(rk, Absent)) and rk in mapper_keys
+
+        # Every non-skipped outcome counts, not only the schema-authored `row_rules`. The
+        # intrinsic checks -- a `money` cell that does not parse as money, a `date` cell that
+        # does not parse as a date -- are per-row evidence that costs nothing and exists even
+        # for a table whose author wrote no rules at all. Skipped outcomes are excluded:
+        # a rule that could not run is not a rule that passed.
+        report = validate_row(row, tspec, schema)
+        statuses = [o.status for o in report.outcomes if o.status != "skipped"]
+        rules_ok = all(st == "pass" for st in statuses) if statuses else None
+
+        out.append({
+            "key_anchored": key_anchor.found,
+            "cells_located": located,
+            "cells_total": total,
+            "mapper_corroborated": corroborated,
+            "rules_ok": rules_ok,
+        })
+    return out
+
+
+# How far each per-row signal is allowed to pull a row's confidence down. Multiplicative on
+# purpose: two independent things going wrong on the same row should compound, and a product
+# of continuously-varying factors produces the spread of distinct scores that a conformal
+# bound needs and a single per-document constant can never supply.
+_ROW_KEY_UNANCHORED = 0.12
+_ROW_CORROBORATION = {True: 1.0, False: 0.55, None: 0.85}
+_ROW_RULES = {True: 1.0, False: 0.45, None: 0.92}
+
+
+def _row_confidence(evidence: dict[str, Any], *, row_count_agrees: bool | None) -> float:
+    """Confidence for ONE row. See `_row_evidence` for what it can and cannot see."""
+    key = 1.0 if evidence.get("key_anchored") else _ROW_KEY_UNANCHORED
+
+    # Smoothing here is ASYMMETRIC, and the asymmetry is the point. Add-half smoothing keeps
+    # a 1-of-1 row from tying with a 9-of-9 row, which is what a conformal bound needs. But
+    # it must not apply when NOTHING in the row anchored: that is not a small sample needing
+    # a prior, it is the signature of a fabricated row -- descriptions copied off the page,
+    # amounts invented -- and smoothing it lifted such a row to 0.40 instead of 0. An
+    # adversarial regression test caught exactly that. A row with no non-key cells at all
+    # scores 0.6: weak, neither confirmed nor refuted.
+    total = evidence.get("cells_total", 0) or 0
+    located = evidence.get("cells_located", 0) or 0
+    if not total:
+        cells = 0.6
+    elif located == 0:
+        cells = 0.0
+    else:
+        cells = (located + 0.5) / (total + 1.0)
+
+    score = key * cells
+    score *= _ROW_CORROBORATION[evidence.get("mapper_corroborated")]
+    score *= _ROW_RULES[evidence.get("rules_ok")]
+    if row_count_agrees is False:
+        score *= 0.7
+    return float(round(max(0.0, min(1.0, score)), 6))
+
+
 def _count_anchored_rows(
     rows: list[Any], tspec: Any, ingested: IngestResult, schema: DocumentSchema
 ) -> int:
@@ -711,6 +855,14 @@ def _table_confidence(result: DocumentResult, table_name: str) -> float:
     if n_rows == 0:
         return 0.0
 
+    # A table is exactly as trustworthy as its worst row, not as its average one: averaging
+    # lets nine clean rows carry one fabricated row over the accept threshold, and it is the
+    # fabricated row that the whole product exists to stop. The mean is reported alongside
+    # for diagnosis, but the table-level number is the minimum.
+    per_row = payload.get("row_confidence") or []
+    if per_row:
+        return float(round(min(per_row), 6))
+
     score = (payload.get("anchored_rows", 0) or 0) / n_rows
 
     # Fold in the non-key columns. Keys alone gave a 44%-correct table confidence 1.0,
@@ -749,13 +901,14 @@ def field_outcomes_from(
             {tspec.name: (result.tables.get(tspec.name, {}) or {}).get("rows", [])},
             gold, schema,
         )[tspec.name]
-        # Rows inherit the document-level table confidence. Per-row confidence would need a
-        # per-row calibration set, which no client corpus provides at this size; claiming one
-        # would be inventing precision we cannot support.
-        row_confidence = _table_confidence(result, tspec.name)
+        payload = result.tables.get(tspec.name) or {}
+        per_row = payload.get("row_confidence") or []
         outcomes.extend(
-            table_field_outcomes(result.doc_id, comparison, tspec, schema,
-                                 confidence=row_confidence)
+            table_field_outcomes(
+                result.doc_id, comparison, tspec, schema,
+                confidence=_table_confidence(result, tspec.name),
+                row_confidences={i: c for i, c in enumerate(per_row)},
+            )
         )
 
     for f in result.fields:

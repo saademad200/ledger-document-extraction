@@ -17,7 +17,6 @@ So validation here is a **signal**, never a verdict:
 
 from __future__ import annotations
 
-import contextlib
 import re
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -26,13 +25,14 @@ from typing import TYPE_CHECKING, Any, Literal
 from ledger.normalise import ABSENT, Absent, FieldType, normalise
 
 if TYPE_CHECKING:
-    from ledger.schema import DocumentSchema, ValidationRule
+    from ledger.schema import DocumentSchema, FieldSpec, TableSpec, ValidationRule
 
 __all__ = [
     "MAX_VALIDATION_CONTRIBUTION",
     "RuleOutcome",
     "ValidationReport",
     "validate",
+    "validate_row",
 ]
 
 # A field with every rule passing gets at most this much of its confidence from validation.
@@ -116,28 +116,82 @@ class ValidationReport:
 # --- evaluation -------------------------------------------------------------------------
 
 
+@dataclass(frozen=True)
+class _Scope:
+    """The set of field specs a rule is allowed to talk about.
+
+    Rules were originally written against `DocumentSchema` directly, which quietly assumed
+    every rule operates on top-level fields. Row rules operate on a table's *columns*, which
+    are `FieldSpec`s too but live somewhere else entirely. Rather than write a second rule
+    evaluator for rows -- two implementations of `sum` that drift apart is exactly how a
+    table check ends up using different tolerance semantics from the document check -- the
+    evaluator was narrowed to depend only on this: a list of specs and the locale defaults
+    they inherit. Document rules and row rules then run through identical code.
+    """
+
+    specs: tuple[FieldSpec, ...]
+    locale: str
+    date_order: str
+
+    def spec(self, name: str) -> FieldSpec | None:
+        return next((s for s in self.specs if s.name == name), None)
+
+    def type_of(self, name: str) -> FieldType:
+        spec = self.spec(name)
+        return spec.type if spec else FieldType.MONEY
+
+    def locale_of(self, name: str) -> str:
+        spec = self.spec(name)
+        return (spec.locale if spec and spec.locale else None) or self.locale
+
+    def date_order_of(self, name: str) -> str:
+        spec = self.spec(name)
+        return (spec.date_order if spec and spec.date_order else None) or self.date_order
+
+
+def _document_scope(schema: DocumentSchema) -> _Scope:
+    return _Scope(tuple(schema.fields), schema.locale, schema.date_order)
+
+
 def validate(values: dict[str, Any], schema: DocumentSchema) -> ValidationReport:
     """Run every rule in the schema against one extracted record."""
+    scope = _document_scope(schema)
     report = ValidationReport()
     for rule in schema.rules:
-        report.outcomes.append(_evaluate(rule, values, schema))
-    report.outcomes.extend(_intrinsic_checks(values, schema))
+        report.outcomes.append(_evaluate(rule, values, scope))
+    report.outcomes.extend(_intrinsic_checks(values, scope))
     return report
 
 
-def _num(values: dict[str, Any], name: str, schema: DocumentSchema) -> Decimal | Absent:
-    raw = values.get(name)
-    spec_type = FieldType.MONEY
-    with contextlib.suppress(KeyError):
-        spec_type = schema.field(name).type
-    out = normalise(raw, spec_type, locale=schema.field_locale(name)
-                    if name in {f.name for f in schema.fields} else schema.locale)
+def validate_row(
+    row: dict[str, Any], table: TableSpec, schema: DocumentSchema
+) -> ValidationReport:
+    """Run a table's `row_rules` against ONE row of that table.
+
+    The point of a per-row check is not that it catches more errors than a document-level
+    one -- often it catches the same arithmetic. The point is that its answer *varies from
+    row to row*. Every cell in a table currently inherits a single per-document confidence,
+    which is why line items cannot be certified: a bound needs a score that discriminates,
+    and a constant discriminates nothing.
+
+    A row check is still only a signal, and a weaker one than it looks. `qty x unit == total`
+    passes when all three numbers were read off the wrong line, and it passes trivially on
+    the very common receipt row where qty is 1.
+    """
+    scope = _Scope(tuple(table.columns), schema.locale, schema.date_order)
+    report = ValidationReport()
+    for rule in table.row_rules:
+        report.outcomes.append(_evaluate(rule, row, scope))
+    report.outcomes.extend(_intrinsic_checks(row, scope))
+    return report
+
+
+def _num(values: dict[str, Any], name: str, scope: _Scope) -> Decimal | Absent:
+    out = normalise(values.get(name), scope.type_of(name), locale=scope.locale_of(name))
     return out if isinstance(out, Decimal | Absent) else ABSENT
 
 
-def _evaluate(
-    rule: ValidationRule, values: dict[str, Any], schema: DocumentSchema
-) -> RuleOutcome:
+def _evaluate(rule: ValidationRule, values: dict[str, Any], scope: _Scope) -> RuleOutcome:
     involved = tuple(rule.fields + ([rule.target] if rule.target else []))
 
     def skip(reason: str) -> RuleOutcome:
@@ -145,17 +199,25 @@ def _evaluate(
         # confidence -- that would let a missing value manufacture reassurance.
         return RuleOutcome(rule.name, "skipped", involved, rule.severity, reason)
 
-    if rule.kind == "sum":
-        parts = [_num(values, f, schema) for f in rule.fields]
-        target = _num(values, rule.target, schema) if rule.target else ABSENT
+    if rule.kind in ("sum", "product"):
+        parts = [_num(values, f, scope) for f in rule.fields]
+        target = _num(values, rule.target, scope) if rule.target else ABSENT
         if any(isinstance(p, Absent) for p in parts) or isinstance(target, Absent):
             return skip("one or more operands absent")
-        total = sum((p for p in parts if isinstance(p, Decimal)), Decimal(0))
-        delta = abs(total - target)
+        operands = [p for p in parts if isinstance(p, Decimal)]
+        if rule.kind == "sum":
+            computed = sum(operands, Decimal(0))
+            shown = "+".join(rule.fields)
+        else:
+            computed = Decimal(1)
+            for p in operands:
+                computed *= p
+            shown = "*".join(rule.fields)
+        delta = abs(computed - target)
         ok = delta <= Decimal(str(rule.tolerance))
         return RuleOutcome(
             rule.name, "pass" if ok else "fail", involved, rule.severity,
-            f"sum({'+'.join(rule.fields)})={total} vs {rule.target}={target} (delta {delta})",
+            f"{rule.kind}({shown})={computed} vs {rule.target}={target} (delta {delta})",
         )
 
     if rule.kind == "equals":
@@ -183,7 +245,7 @@ def _evaluate(
         name = rule.fields[0] if rule.fields else rule.target
         if name is None:
             return skip("malformed rule")
-        val = _num(values, name, schema)
+        val = _num(values, name, scope)
         if isinstance(val, Absent):
             return skip("value absent")
         low_ok = rule.minimum is None or val >= Decimal(str(rule.minimum))
@@ -204,9 +266,9 @@ def _evaluate(
         if len(rule.fields) < 2:
             return skip("date_order needs two fields")
         a = normalise(values.get(rule.fields[0]), FieldType.DATE,
-                      date_order=schema.date_order)
+                      date_order=scope.date_order_of(rule.fields[0]))
         b = normalise(values.get(rule.fields[1]), FieldType.DATE,
-                      date_order=schema.date_order)
+                      date_order=scope.date_order_of(rule.fields[1]))
         from datetime import date as _date
 
         if not isinstance(a, _date) or not isinstance(b, _date):
@@ -217,17 +279,17 @@ def _evaluate(
 
     # Defensive: unreachable while `kind` stays a closed Literal, but a new
     # rule kind added without a branch here must skip, never silently pass.
-    return skip(f"unknown rule kind {rule.kind!r}")  # type: ignore[unreachable]
+    return skip(f"unknown rule kind {rule.kind!r}")
 
 
-def _intrinsic_checks(values: dict[str, Any], schema: DocumentSchema) -> list[RuleOutcome]:
+def _intrinsic_checks(values: dict[str, Any], scope: _Scope) -> list[RuleOutcome]:
     """Type and format checks the schema implies without anyone writing a rule.
 
     A `money` field whose value does not parse as a number, or a `date` that does not parse
     as a date, is wrong regardless of what the sum rules say.
     """
     outcomes: list[RuleOutcome] = []
-    for spec in schema.fields:
+    for spec in scope.specs:
         raw = values.get(spec.name)
         if raw is None or str(raw).strip() == "":
             continue
@@ -235,8 +297,8 @@ def _intrinsic_checks(values: dict[str, Any], schema: DocumentSchema) -> list[Ru
         normalised = normalise(
             raw,
             spec.type,
-            locale=schema.field_locale(spec.name),
-            date_order=schema.field_date_order(spec.name),
+            locale=scope.locale_of(spec.name),
+            date_order=scope.date_order_of(spec.name),
             enum_values=spec.enum_values,
         )
 

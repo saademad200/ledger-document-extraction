@@ -42,6 +42,8 @@ import argparse
 import hashlib
 import io
 import json
+from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -127,8 +129,84 @@ ROWS_URL = (
 )
 
 
+@dataclass
+class _Record:
+    """One CORD row, however it arrived. `blob` is set when the bytes are already in hand
+    (parquet), `src` when they still have to be fetched (row API)."""
+
+    split: str
+    row_idx: int
+    ground_truth: str
+    blob: bytes | None = None
+    src: str | None = None
+
+
+def _records_from_api(
+    split_name: str, wanted: int, unavailable: list[str]
+) -> Iterator[_Record]:
+    """Rows from the HuggingFace datasets-server."""
+    fetched = 0
+    offset = 0
+    while fetched < wanted:
+        batch = min(100, wanted - fetched)
+        try:
+            payload = _get_json(ROWS_URL.format(split=split_name, offset=offset,
+                                                length=batch))
+        except RuntimeError as exc:
+            # A split the server will not serve must not discard the ones it will. The
+            # shortfall is recorded in the corpus summary rather than silently absorbed,
+            # because corpus size is what decides whether certification is even possible.
+            print(f"  ! {split_name} unavailable: {exc}", flush=True)
+            unavailable.append(split_name)
+            return
+        rows_ = payload.get("rows", [])
+        if not rows_:
+            return
+        for entry in rows_:
+            row = entry["row"]
+            yield _Record(
+                split=split_name,
+                row_idx=int(entry["row_idx"]),
+                ground_truth=row.get("ground_truth") or "",
+                src=(row.get("image") or {}).get("src"),
+            )
+        fetched += len(rows_)
+        offset += len(rows_)
+
+
+def _records_from_parquet(paths: list[Path]) -> Iterator[_Record]:
+    """Rows from local parquet shards.
+
+    Added because the datasets-server refuses the CORD **train** split outright -- HTTP 500
+    at every offset, re-confirmed across sessions -- and train is where the documents are.
+    Without it this corpus tops out at ~100 receipts, the calibration split lands under the
+    measured ~40-document gate, and CORD can never be certified no matter how good the
+    extraction is. The shards are large (~450 MB) but resumable, which the row API is not.
+
+    Split names are prefixed `pq-` so a document sourced this way is never silently pooled
+    with an API-sourced one of the same row index. Deduplication is by image hash further
+    down and catches any genuine overlap regardless.
+    """
+    import pyarrow.parquet as pq
+
+    for path in paths:
+        stem = path.stem
+        split = f"pq-{path.parent.name}-{stem}" if path.parent.name else f"pq-{stem}"
+        pf = pq.ParquetFile(path)
+        idx = 0
+        for batch in pf.iter_batches(batch_size=8, columns=["image", "ground_truth"]):
+            data = batch.to_pydict()
+            for img, gt in zip(data["image"], data["ground_truth"], strict=True):
+                blob = img.get("bytes") if isinstance(img, dict) else None
+                yield _Record(split=split, row_idx=idx, ground_truth=gt or "", blob=blob)
+                idx += 1
+
+
 def build(
-    splits: list[tuple[str, int]], out_dir: Path, min_menu_rows: int
+    splits: list[tuple[str, int]],
+    out_dir: Path,
+    min_menu_rows: int,
+    parquet_paths: list[Path] | None = None,
 ) -> dict[str, Any]:
     from PIL import Image
 
@@ -142,96 +220,76 @@ def build(
     seen_hashes: set[str] = set()
 
     unavailable: list[str] = []
-    for split_name, wanted in splits:
-        fetched = 0
-        offset = 0
-        while fetched < wanted:
-            batch = min(100, wanted - fetched)
+    sources: list[Iterator[_Record]] = [
+        _records_from_api(split_name, wanted, unavailable)
+        for split_name, wanted in splits
+    ]
+    if parquet_paths:
+        sources.append(_records_from_parquet(parquet_paths))
+
+    for source in sources:
+        for record in source:
             try:
-                payload = _get_json(
-                    ROWS_URL.format(split=split_name, offset=offset, length=batch)
-                )
-            except RuntimeError as exc:
-                # A split the server will not serve must not discard the ones it will. The
-                # shortfall is recorded in the corpus summary rather than silently absorbed,
-                # because corpus size is what decides whether certification is even possible.
-                print(f"  ! {split_name} unavailable: {exc}", flush=True)
-                unavailable.append(split_name)
-                break
-            rows_ = payload.get("rows", [])
-            if not rows_:
-                break
+                gt = json.loads(record.ground_truth).get("gt_parse", {})
+            except (json.JSONDecodeError, TypeError, KeyError):
+                skipped += 1
+                continue
 
-            for entry in rows_:
-                row = entry["row"]
-                try:
-                    gt = json.loads(row["ground_truth"]).get("gt_parse", {})
-                except (json.JSONDecodeError, TypeError, KeyError):
+            gold = gold_from_gt_parse(gt)
+            if len(gold["line_items"]) < min_menu_rows:
+                skipped += 1
+                continue
+
+            doc_id = f"cord-{record.split}-{record.row_idx:04d}"
+            cached = images_dir / f"{doc_id}.jpg"
+            already_local = cached.exists() and cached.stat().st_size > 0
+            if already_local:
+                # Already materialised by an earlier run; a rebuild should be cheap.
+                blob = cached.read_bytes()
+            elif record.blob is not None:
+                blob = record.blob
+            elif record.src:
+                fetched_blob = _get_bytes(record.src)
+                if not fetched_blob:
                     skipped += 1
                     continue
+                blob = fetched_blob
+            else:
+                skipped += 1
+                continue
 
-                gold = gold_from_gt_parse(gt)
-                if len(gold["line_items"]) < min_menu_rows:
-                    skipped += 1
-                    continue
+            digest = hashlib.sha256(blob).hexdigest()
+            if digest in seen_hashes:
+                # Identical bytes land in the same split but double-count in every
+                # metric, so drop rather than inflate the denominator.
+                skipped += 1
+                continue
+            seen_hashes.add(digest)
 
-                doc_id_early = f"cord-{split_name}-{entry['row_idx']:04d}"
-                cached = images_dir / f"{doc_id_early}.jpg"
-                if cached.exists() and cached.stat().st_size > 0:
-                    # Already materialised by an earlier run; a rebuild should be cheap.
-                    blob = cached.read_bytes()
-                    already_local = True
-                else:
-                    src = (row.get("image") or {}).get("src")
-                    if not src:
-                        skipped += 1
-                        continue
-                    fetched_blob = _get_bytes(src)
-                    if not fetched_blob:
-                        skipped += 1
-                        continue
-                    blob = fetched_blob
-                    already_local = False
+            try:
+                if not already_local:
+                    with Image.open(io.BytesIO(blob)) as img:
+                        img = img.convert("RGB")
+                        # Receipts are tall and narrow. Cap the long edge so a page stays
+                        # inside the vision request limits without destroying small print.
+                        if max(img.size) > 1600:
+                            scale = 1600 / max(img.size)
+                            img = img.resize(
+                                (int(img.width * scale), int(img.height * scale)),
+                                Image.LANCZOS,
+                            )
+                        img.save(cached, quality=88)
+            except Exception:
+                skipped += 1
+                continue
 
-                digest = hashlib.sha256(blob).hexdigest()
-                if digest in seen_hashes:
-                    # Identical bytes land in the same split but double-count in every
-                    # metric, so drop rather than inflate the denominator.
-                    skipped += 1
-                    continue
-                seen_hashes.add(digest)
-
-                doc_id = doc_id_early
-                path = cached
-                try:
-                    if already_local:
-                        pass  # already normalised and on disk
-                    else:
-                        with Image.open(io.BytesIO(blob)) as img:
-                            img = img.convert("RGB")
-                            # Receipts are tall and narrow. Cap the long edge so a page
-                            # stays inside the vision request limits without destroying
-                            # small print.
-                            if max(img.size) > 1600:
-                                scale = 1600 / max(img.size)
-                                img = img.resize(
-                                    (int(img.width * scale), int(img.height * scale)),
-                                    Image.LANCZOS,
-                                )
-                            img.save(path, quality=88)
-                except Exception:
-                    skipped += 1
-                    continue
-
-                documents.append(Document.from_path(
-                    path, gold=gold, doc_id=doc_id,
-                    meta={"source": "cord-v2", "hf_split": split_name,
-                          "n_menu_rows": len(gold["line_items"])},
-                ))
-
-            fetched += len(rows_)
-            offset += len(rows_)
-            print(f"  {split_name}: {len(documents)} kept, {skipped} skipped", flush=True)
+            documents.append(Document.from_path(
+                cached, gold=gold, doc_id=doc_id,
+                meta={"source": "cord-v2", "hf_split": record.split,
+                      "n_menu_rows": len(gold["line_items"])},
+            ))
+            if len(documents) % 25 == 0:
+                print(f"  {len(documents)} kept, {skipped} skipped", flush=True)
 
     corpus = Corpus(name=out_dir.name, documents=documents, root=out_dir)
     corpus.write_manifest(out_dir / "manifest.json")
@@ -258,7 +316,12 @@ def build(
             "at every offset), so this corpus is test + validation only. At this size the "
             "calibration split falls below the certification gate; the accuracy numbers "
             "stand, and the run reports UNCERTIFIED rather than lowering the gate."
-        ) if unavailable else "",
+        ) if unavailable and not parquet_paths else (
+            "The CORD train split is still not served by the HuggingFace datasets-server "
+            "(HTTP 500 at every offset), so train documents were ingested from downloaded "
+            "parquet shards instead. This is what lifted the corpus past the calibration "
+            "gate; the row API alone cannot."
+        ) if parquet_paths else "",
         "protocol_note": (
             "Field set fixed by scripts/build_cord_corpus.py. The published 49.0% "
             "claude-sonnet-5 CORD figure (arXiv 2608.14639) uses its own field selection and "
@@ -273,6 +336,11 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", type=Path, default=Path("data/corpora/cord"))
+    ap.add_argument(
+        "--parquet", type=Path, nargs="*", default=[],
+        help="local CORD parquet shards to ingest in addition to the row API. Needed for "
+             "the train split, which the datasets-server will not serve.",
+    )
     ap.add_argument("--test", type=int, default=100)
     ap.add_argument("--validation", type=int, default=100)
     ap.add_argument("--train", type=int, default=200,
@@ -285,7 +353,7 @@ def main() -> int:
               (("test", args.test), ("validation", args.validation), ("train", args.train))
               if n > 0]
     print(f"building CORD corpus: {splits}")
-    summary = build(splits, args.out, args.min_menu_rows)
+    summary = build(splits, args.out, args.min_menu_rows, list(args.parquet))
     print()
     print(json.dumps(summary, indent=2))
     return 0

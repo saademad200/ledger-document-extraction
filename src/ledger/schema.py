@@ -100,6 +100,41 @@ class FieldSpec(BaseModel):
         return base
 
 
+class ValidationRule(BaseModel):
+    """A declarative check. Rules are data so a new client job stays a config change.
+
+    A rule is a *confidence signal*, never proof of correctness: `subtotal + tax == total`
+    passes happily when all three were read from the wrong column (BRAINSTORM §D3). The
+    scorer caps how much any rule can contribute.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: str
+    kind: Literal["sum", "equals", "regex", "range", "not_empty", "date_order", "product"]
+    fields: list[str] = Field(default_factory=list)
+    target: str | None = None
+    tolerance: float = Field(default=0.01, description="absolute tolerance for numeric checks")
+    pattern: str | None = None
+    minimum: float | None = None
+    maximum: float | None = None
+    severity: Literal["error", "warning"] = "warning"
+
+    @model_validator(mode="after")
+    def _check_shape(self) -> Self:
+        if self.kind == "sum" and (not self.fields or self.target is None):
+            raise ValueError(f"rule {self.name!r}: 'sum' needs fields and target")
+        if self.kind == "product" and (len(self.fields) < 2 or self.target is None):
+            raise ValueError(
+                f"rule {self.name!r}: 'product' needs at least two fields and a target"
+            )
+        if self.kind == "regex" and self.pattern is None:
+            raise ValueError(f"rule {self.name!r}: 'regex' needs a pattern")
+        if self.kind == "range" and self.minimum is None and self.maximum is None:
+            raise ValueError(f"rule {self.name!r}: 'range' needs minimum or maximum")
+        return self
+
+
 class TableSpec(BaseModel):
     """A repeating structure (line items).
 
@@ -113,6 +148,25 @@ class TableSpec(BaseModel):
     description: str
     columns: list[FieldSpec]
     required: bool = False
+    row_rules: list[ValidationRule] = Field(
+        default_factory=list,
+        description="checks evaluated PER ROW, against that row's columns. The reason they "
+        "exist: every cell in a table currently shares one per-document confidence, which "
+        "cannot be calibrated into a per-cell bound. A per-row check is the first signal "
+        "that varies row by row, and therefore the first step towards certifiable tables.",
+    )
+
+    @model_validator(mode="after")
+    def _check_row_rules(self) -> Self:
+        known = {c.name for c in self.columns}
+        for rule in self.row_rules:
+            referenced = set(rule.fields) | ({rule.target} if rule.target else set())
+            if unknown := referenced - known:
+                raise ValueError(
+                    f"table {self.name!r} row rule {rule.name!r} references unknown "
+                    f"columns: {sorted(unknown)}"
+                )
+        return self
 
     def json_schema_property(self) -> dict[str, Any]:
         return {
@@ -125,37 +179,6 @@ class TableSpec(BaseModel):
                 "additionalProperties": False,
             },
         }
-
-
-class ValidationRule(BaseModel):
-    """A declarative check. Rules are data so a new client job stays a config change.
-
-    A rule is a *confidence signal*, never proof of correctness: `subtotal + tax == total`
-    passes happily when all three were read from the wrong column (BRAINSTORM §D3). The
-    scorer caps how much any rule can contribute.
-    """
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    name: str
-    kind: Literal["sum", "equals", "regex", "range", "not_empty", "date_order"]
-    fields: list[str] = Field(default_factory=list)
-    target: str | None = None
-    tolerance: float = Field(default=0.01, description="absolute tolerance for numeric checks")
-    pattern: str | None = None
-    minimum: float | None = None
-    maximum: float | None = None
-    severity: Literal["error", "warning"] = "warning"
-
-    @model_validator(mode="after")
-    def _check_shape(self) -> Self:
-        if self.kind == "sum" and (not self.fields or self.target is None):
-            raise ValueError(f"rule {self.name!r}: 'sum' needs fields and target")
-        if self.kind == "regex" and self.pattern is None:
-            raise ValueError(f"rule {self.name!r}: 'regex' needs a pattern")
-        if self.kind == "range" and self.minimum is None and self.maximum is None:
-            raise ValueError(f"rule {self.name!r}: 'range' needs minimum or maximum")
-        return self
 
 
 class DocumentSchema(BaseModel):
