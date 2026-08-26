@@ -119,6 +119,60 @@ def _num(value: float | None, places: int = 4) -> str:
     return "n/a" if value is None else f"{value:.{places}f}"
 
 
+def _render_line_items(report: BenchReport, lines: list[str]) -> None:
+    """Line items get their own section with its own certificate, never a merged number.
+
+    A reader shown one coverage figure assumes it covers everything the engine returned.
+    Keeping the two scopes physically apart in the report is what stops that, and it is why
+    an uncertified line-item block is printed loudly rather than omitted.
+    """
+    li = report.metrics.get("line_items")
+    if not li:
+        return
+
+    cert = report.line_item_certificate
+    lines.append("")
+    lines.append("## Line items — certification")
+    lines.append("")
+    lines.append(
+        f"Scored as a **separate population** from scalar fields ({li.get('n_cells')} "
+        f"cells). Table cells and header fields have error rates that differ by roughly an "
+        f"order of magnitude, so one pooled threshold would be wrong for both."
+    )
+    lines.append("")
+    if cert is not None:
+        lines.append(f"**CERTIFIED** · `{cert.certificate_id}` · tier `{cert.tier}` · "
+                     f"α={cert.alpha}, δ={cert.delta}")
+        lines.append("")
+        lines.append("| Metric | Value |")
+        lines.append("| --- | --- |")
+        lines.append(f"| Cell exact match | {_pct(li.get('exact_match'))} |")
+        lines.append(f"| Coverage @ risk {cert.alpha} | {_pct(li.get('coverage'))} |")
+        lines.append(f"| Observed selective risk | {_num(li.get('selective_risk'))} |")
+        lines.append(f"| Accept threshold | {_num(li.get('threshold'))} |")
+        lines.append(f"| Accepted cells | {li.get('n_accepted')} |")
+        lines.append(f"| Accepted **and wrong** | {li.get('n_errors_accepted')} |")
+    else:
+        lines.append("**UNCERTIFIED.** No line-item certificate was issued for this run, so "
+                     "no table row can auto-accept and the figures below are descriptive "
+                     "only. Scalar certification is unaffected — the two are calibrated "
+                     "against separate populations on purpose.")
+        lines.append("")
+        for g in li.get("gate_failures", []):
+            lines.append(f"- **{g.get('gate')}** — {g.get('detail')}")
+        lines.append("")
+        lines.append(f"Cell exact match {_pct(li.get('exact_match'))} "
+                     f"({li.get('n_cells')} cells), invention rate "
+                     f"{_pct(li.get('invention_rate'))}.")
+    lines.append("")
+    lines.append(
+        "> A column shift is invisible to every signal behind these numbers: shift one "
+        "column by one and every value is still present, still findable on the page, and "
+        "still arithmetically consistent. Row matching catches it in *scoring*; nothing "
+        "catches it at *inference* time."
+    )
+
+
 def render_markdown(report: BenchReport) -> str:
     m = report.metrics
     lines: list[str] = []
@@ -158,15 +212,14 @@ def render_markdown(report: BenchReport) -> str:
             "**and correct**; reading field coverage as a straight-through rate overstates "
             "what a client will actually see."
         )
-        if m.get("line_items_excluded_from_certification"):
+        if m.get("coverage_scope") == "scalar_fields_only":
             lines.append("")
             lines.append(
-                f"> ⚠️ **The certificate covers scalar fields only** "
+                f"> ⚠️ **The numbers above cover scalar fields only** "
                 f"({m.get('n_certified_scope_fields')} of {m.get('n_fields')} scored "
-                f"fields). Line-item cells are extracted, measured and reported below, but "
-                f"they are **not** covered by this error bound — they invent on a large "
-                f"fraction of absent cells, and every cell in a table shares one "
-                f"per-document confidence, which is not a calibratable score."
+                f"fields). Line-item cells are a separate population with a separate "
+                f"certificate; see the section below. Reading this coverage figure as "
+                f"covering the whole extraction would overstate the guarantee's reach."
             )
     else:
         lines.append("**UNCERTIFIED.** No calibration certificate was issued for this run.")
@@ -232,6 +285,8 @@ def render_markdown(report: BenchReport) -> str:
             "this run."
         )
         lines.append("")
+
+    _render_line_items(report, lines)
 
     rows = m.get("line_item_rows")
     if rows:
