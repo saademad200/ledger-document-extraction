@@ -135,23 +135,38 @@ def _render_line_items(report: BenchReport, lines: list[str]) -> None:
     lines.append("## Line items — certification")
     lines.append("")
     lines.append(
-        f"Scored as a **separate population** from scalar fields ({li.get('n_cells')} "
-        f"cells). Table cells and header fields have error rates that differ by roughly an "
-        f"order of magnitude, so one pooled threshold would be wrong for both."
+        f"Scored as a **separate population** from scalar fields "
+        f"({li.get('n_rows_scored')} rows / {li.get('n_cells')} cells). Table cells and "
+        f"header fields have error rates that differ by roughly an order of magnitude, so "
+        f"one pooled threshold would be wrong for both."
+    )
+    lines.append("")
+    lines.append(
+        "The certified unit is a **row**, correct only when *every* cell in it is correct. "
+        "Every cell in a row shares that row's confidence, so a per-cell bound would claim "
+        "an effective sample size larger than the data by a factor of the column count — "
+        "the tie-mass gate refuses exactly that, and correctly. All-or-nothing is also the "
+        "claim a client can act on: a row with one wrong cell is a wrong row."
     )
     lines.append("")
     if cert is not None:
         lines.append(f"**CERTIFIED** · `{cert.certificate_id}` · tier `{cert.tier}` · "
                      f"α={cert.alpha}, δ={cert.delta}")
         lines.append("")
-        lines.append("| Metric | Value |")
-        lines.append("| --- | --- |")
-        lines.append(f"| Cell exact match | {_pct(li.get('exact_match'))} |")
-        lines.append(f"| Coverage @ risk {cert.alpha} | {_pct(li.get('coverage'))} |")
-        lines.append(f"| Observed selective risk | {_num(li.get('selective_risk'))} |")
-        lines.append(f"| Accept threshold | {_num(li.get('threshold'))} |")
-        lines.append(f"| Accepted cells | {li.get('n_accepted')} |")
-        lines.append(f"| Accepted **and wrong** | {li.get('n_errors_accepted')} |")
+        lines.append("| Metric | Value | Unit |")
+        lines.append("| --- | --- | --- |")
+        lines.append(f"| **Rows fully correct** | {_pct(li.get('row_all_cells_correct'))} "
+                     f"| rows |")
+        lines.append(f"| **Coverage @ risk {cert.alpha}** | {_pct(li.get('row_coverage'))} "
+                     f"| rows |")
+        lines.append(f"| Observed selective risk | {_num(li.get('row_selective_risk'))} "
+                     f"| rows |")
+        lines.append(f"| Accept threshold | {_num(li.get('threshold'))} | score |")
+        lines.append(f"| Accepted rows | {li.get('n_rows_accepted')} | rows |")
+        lines.append(f"| Accepted **and wrong** | "
+                     f"{li.get('n_rows_accepted_and_wrong')} | rows |")
+        lines.append(f"| Cell exact match (descriptive, *not* bounded) | "
+                     f"{_pct(li.get('exact_match'))} | cells |")
     else:
         lines.append("**UNCERTIFIED.** No line-item certificate was issued for this run, so "
                      "no table row can auto-accept and the figures below are descriptive "
@@ -161,9 +176,9 @@ def _render_line_items(report: BenchReport, lines: list[str]) -> None:
         for g in li.get("gate_failures", []):
             lines.append(f"- **{g.get('gate')}** — {g.get('detail')}")
         lines.append("")
-        lines.append(f"Cell exact match {_pct(li.get('exact_match'))} "
-                     f"({li.get('n_cells')} cells), invention rate "
-                     f"{_pct(li.get('invention_rate'))}.")
+        lines.append(f"Rows fully correct {_pct(li.get('row_all_cells_correct'))} "
+                     f"({li.get('n_rows_scored')} rows); cell exact match "
+                     f"{_pct(li.get('exact_match'))} ({li.get('n_cells')} cells).")
     lines.append("")
     lines.append(
         "> A column shift is invisible to every signal behind these numbers: shift one "

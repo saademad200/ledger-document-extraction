@@ -84,7 +84,7 @@
         },
         {
           "name": "quantity",
-          "type": "string",
+          "type": "number",
           "description": "Quantity purchased, exactly as printed. Null if the receipt does not show one."
         },
         {

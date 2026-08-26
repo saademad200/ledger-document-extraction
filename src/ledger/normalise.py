@@ -97,6 +97,20 @@ _CURRENCY_CODES: Final[frozenset[str]] = frozenset(
 # never touched.
 _CURRENCY_PREFIX: Final = re.compile(r"^([A-Za-z]{1,3})\s*\.?\s*(?=[\d(])")
 
+# A quantity written with its multiplier token: `1 x`, `x1`, `2X`, `3 x`. Extremely common on
+# receipts, and the token carries no numeric information -- it says "times", which the column
+# already means. Scoring charged the extractor for this: it read `1` correctly and CORD's gold
+# said `1 x`, so 32 of 55 line-item cell errors on the CORD test split were the SCORER failing
+# to parse, not the model failing to read. That is the same defect class as the Rupiah gold
+# values the scorer could not parse.
+#
+# Deliberately anchored to the ends and required to be adjacent to digits, so it cannot touch
+# an interior `x` -- `2 x 4` stays unparseable rather than silently becoming 24.
+_MULTIPLIER_TOKEN: Final = re.compile(r"^\s*[xX]\s*(?=\d)|(?<=\d)\s*[xX]\s*$")
+
+# `@` as an at-price marker: `@21,000`. Only ever leading, only ever when a digit follows.
+_AT_PRICE_PREFIX: Final = re.compile(r"^\s*@\s*(?=[\d(])")
+
 _TERMINAL_PUNCT: Final = ".,;:"
 
 # Currencies with no circulating sub-unit, where a 3-digit tail after ANY separator is a
@@ -141,7 +155,8 @@ def _base_clean(raw: object) -> str | Absent:
 
 
 def _strip_currency(text: str) -> str:
-    out = text
+    out = _AT_PRICE_PREFIX.sub("", text)
+    out = _MULTIPLIER_TOKEN.sub("", out)
     for sym in _CURRENCY_SYMBOLS:
         out = out.replace(sym, "")
 
@@ -387,6 +402,8 @@ def _spec_rules() -> list[str]:
         f"currency-codes={sorted(_CURRENCY_CODES)}",
         f"no-minor-unit-locales={sorted(_NO_MINOR_UNIT_LOCALES)}",
         "number: strip-currency incl. alphabetic prefixes (Rp./Rs/USD) when a digit follows; "
+        "leading @ at-price marker stripped; multiplier token x/X stripped only at the ends "
+        "and only adjacent to digits (`1 x`, `x1`), never interior; "
         "codes stripped only at the ends, never between numbers; grouping-vs-decimal by "
         "last-separator then locale; no-minor-unit locales treat any 3-digit tail as "
         "grouping; accounting-parens negative; Decimal exact; trailing zeros dropped; "

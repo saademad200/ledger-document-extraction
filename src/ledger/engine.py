@@ -897,6 +897,35 @@ def _field_labels(spec: Any) -> list[str]:
     return [*spec.aliases, spec.name.replace("_", " ")]
 
 
+def row_outcomes_from(
+    result: DocumentResult, gold: dict[str, Any], schema: DocumentSchema
+) -> list[Any]:
+    """One outcome per table ROW -- the granularity line items are calibrated at.
+
+    Kept out of `field_outcomes_from` deliberately. Rows describe the same predictions the
+    cell outcomes already describe, so pooling the two lists would double-count every table
+    in every accuracy figure the benchmark publishes.
+    """
+    from ledger.tables import compare_tables, table_row_outcomes
+
+    outcomes: list[Any] = []
+    for tspec in schema.tables:
+        comparison = compare_tables(
+            {tspec.name: (result.tables.get(tspec.name, {}) or {}).get("rows", [])},
+            gold, schema,
+        )[tspec.name]
+        payload = result.tables.get(tspec.name) or {}
+        per_row = payload.get("row_confidence") or []
+        outcomes.extend(
+            table_row_outcomes(
+                result.doc_id, comparison, tspec, schema,
+                confidence=_table_confidence(result, tspec.name),
+                row_confidences={i: c for i, c in enumerate(per_row)},
+            )
+        )
+    return outcomes
+
+
 def field_outcomes_from(
     result: DocumentResult, gold: dict[str, Any], schema: DocumentSchema
 ) -> list[Any]:

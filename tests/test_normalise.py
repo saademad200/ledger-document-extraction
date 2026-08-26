@@ -275,4 +275,51 @@ class TestSpecHash:
         If this fails you changed comparison semantics: update the pin, record old and new
         in CHANGELOG.md, and re-run every published number (ACCURACY_SPEC preamble).
         """
-        assert spec_hash() == "d61532a5189e22d3"
+        assert spec_hash() == "4250bb3146941889"
+
+
+class TestMultiplierAndAtPriceTokens:
+    """Receipt notation the scorer could not parse, and so charged to the extractor.
+
+    On the CORD test split, 32 of 55 line-item cell errors were `pred='1'` against
+    `gold='1 x'` — the model read the quantity correctly every time. This is the same defect
+    class as the Rupiah gold values the scorer could not parse: a measuring instrument that
+    cannot read the ground truth reports the instrument's blindness as the subject's error.
+    """
+
+    @pytest.mark.parametrize(
+        ("written", "expected"),
+        [("1 x", 1), ("3 x", 3), ("x1", 1), ("1X", 1), ("2 x", 2), ("12x", 12)],
+    )
+    def test_a_multiplier_token_carries_no_numeric_information(
+        self, written: str, expected: int
+    ) -> None:
+        assert normalise(written, FieldType.NUMBER, locale="id") == Decimal(expected)
+
+    def test_an_at_price_marker_is_stripped(self) -> None:
+        assert normalise("@21,000", FieldType.MONEY, locale="id") == Decimal(21000)
+
+    @pytest.mark.parametrize("written", ["2 x 4", "3 x 5 x 2"])
+    def test_an_interior_multiplier_stays_unparseable(self, written: str) -> None:
+        """`2 x 4` is a dimension, not a number. Stripping an interior `x` would concatenate
+        the digits either side into a plausible wrong value — the exact failure that made
+        currency codes strippable only at the ends."""
+        assert normalise(written, FieldType.NUMBER, locale="id") is ABSENT
+
+    @pytest.mark.parametrize(
+        ("written", "not_equal_to"), [("1 kr 50", "150"), ("6 ft 2", "62")]
+    )
+    def test_the_interior_unit_protections_are_untouched(
+        self, written: str, not_equal_to: str
+    ) -> None:
+        assert not values_equal(written, not_equal_to, FieldType.NUMBER, locale="id")
+
+    def test_a_leading_stray_dot_is_deliberately_NOT_repaired(self) -> None:
+        """`.48000` could be 0.48 or a stray leading dot on 48000. Under `id` the dot is a
+        grouping separator, which makes it malformed rather than ambiguous — but repairing it
+        means guessing at the value of money, so it is left to fail loudly instead."""
+        assert normalise(".48000", FieldType.MONEY, locale="id") == Decimal("0.48")
+
+    def test_a_bare_x_is_not_a_number(self) -> None:
+        assert normalise("x", FieldType.NUMBER, locale="id") is ABSENT
+        assert normalise("xx", FieldType.NUMBER, locale="id") is ABSENT

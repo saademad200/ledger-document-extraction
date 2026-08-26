@@ -354,22 +354,24 @@ class TestMultiplicityAcrossTheTwoCertificates:
         from ledger.metrics import FieldOutcome
 
         def _outcomes() -> list[FieldOutcome]:
-            out = [
+            return [
                 FieldOutcome(doc_id=f"d{i}", field_name="f", predicted="p", gold="p",
                              correct=i % 4 != 0, confidence=0.5 + i / 100,
                              gold_present=True, predicted_present=True,
                              field_class="scalar")
                 for i in range(40)
             ]
-            if with_line_items:
-                out += [
-                    FieldOutcome(doc_id=f"d{i}", field_name="li[].x", predicted="p",
-                                 gold="p", correct=i % 5 != 0, confidence=0.4 + i / 200,
-                                 gold_present=True, predicted_present=True,
-                                 field_class="line_item")
-                    for i in range(40)
-                ]
-            return out
+
+        def _row_outcomes() -> list[FieldOutcome]:
+            if not with_line_items:
+                return []
+            return [
+                FieldOutcome(doc_id=f"d{i}", field_name="li[]", predicted={"x": "p"},
+                             gold={"x": "p"}, correct=i % 5 != 0, confidence=0.4 + i / 200,
+                             gold_present=True, predicted_present=True,
+                             field_class="line_item_row")
+                for i in range(40)
+            ]
 
         runner = object.__new__(BenchRunner)
         runner.schema = _schema(_table())
@@ -397,7 +399,8 @@ class TestMultiplicityAcrossTheTwoCertificates:
         def _fake_run_split(documents, **kwargs):  # type: ignore[no-untyped-def]
             return SplitRun(outcomes=_outcomes(), cost_usd=0.0, tokens=0, cache_hits=0,
                             n_documents=10, signals=[], labels=[],
-                            evidence_mix={"native_text": 10})
+                            evidence_mix={"native_text": 10},
+                            row_outcomes=_row_outcomes())
 
         monkeypatch.setattr(runner, "_run_split", _fake_run_split)
 
@@ -475,3 +478,103 @@ class TestStrengthNotABoolean:
              "mapper_corroborated": True, "rules_ok": True},
             row_count_agrees=True,
         ) == pytest.approx((3 + 0.5) / (3 + 1.0))
+
+
+class TestLineItemsAreCalibratedAtRowGranularity:
+    """A per-cell bound over cells that share one score overstates the effective sample."""
+
+    @staticmethod
+    def _comparison():  # type: ignore[no-untyped-def]
+        from ledger.tables import compare_tables
+
+        table = _table()
+        schema = _schema(table)
+        predicted = {"line_items": [
+            {"description": "Bolt", "quantity": "2", "unit_price": "3", "line_total": "6"},
+            {"description": "Nut", "quantity": "1", "unit_price": "9", "line_total": "9"},
+        ]}
+        gold = {"line_items": [
+            {"description": "Bolt", "quantity": "2", "unit_price": "3", "line_total": "6"},
+            {"description": "Nut", "quantity": "1", "unit_price": "9", "line_total": "99"},
+        ]}
+        return compare_tables(predicted, gold, schema)["line_items"], table, schema
+
+    def test_one_wrong_cell_makes_the_whole_row_wrong(self) -> None:
+        """All-or-nothing is the strict reading and the useful one: a row with one wrong cell
+        is a wrong row, whichever cell it was."""
+        from ledger.tables import table_row_outcomes
+
+        comparison, table, schema = self._comparison()
+        rows = table_row_outcomes("d", comparison, table, schema, confidence=0.9)
+        assert [r.correct for r in rows] == [True, False]
+        assert all(r.field_class == "line_item_row" for r in rows)
+
+    def test_there_is_one_outcome_per_row_not_per_cell(self) -> None:
+        from ledger.tables import table_field_outcomes, table_row_outcomes
+
+        comparison, table, schema = self._comparison()
+        rows = table_row_outcomes("d", comparison, table, schema, confidence=0.9)
+        cells = table_field_outcomes("d", comparison, table, schema, confidence=0.9)
+        assert len(rows) == 2
+        assert len(cells) == 2 * len(table.columns)
+
+    def test_a_missed_row_carries_zero_confidence(self) -> None:
+        """There is no prediction to stand behind, so it must never be accepted -- but it
+        stays in the denominator so coverage reflects the rows we failed to produce."""
+        from ledger.tables import compare_tables, table_row_outcomes
+
+        table = _table()
+        schema = _schema(table)
+        comparison = compare_tables(
+            {"line_items": []},
+            {"line_items": [{"description": "Bolt", "quantity": "2",
+                             "unit_price": "3", "line_total": "6"}]},
+            schema,
+        )["line_items"]
+        rows = table_row_outcomes("d", comparison, table, schema, confidence=0.99)
+        assert len(rows) == 1
+        assert rows[0].confidence == 0.0
+        assert rows[0].correct is False
+        assert rows[0].predicted_present is False
+
+    def test_an_invented_row_is_wrong_and_flagged_as_absent_gold(self) -> None:
+        from ledger.tables import compare_tables, table_row_outcomes
+
+        table = _table()
+        schema = _schema(table)
+        comparison = compare_tables(
+            {"line_items": [{"description": "GHOST", "quantity": "1",
+                             "unit_price": "1", "line_total": "1"}]},
+            {"line_items": []},
+            schema,
+        )["line_items"]
+        rows = table_row_outcomes("d", comparison, table, schema, confidence=0.99,
+                                  row_confidences={0: 0.4})
+        assert rows[0].correct is False
+        assert rows[0].gold_present is False
+        assert rows[0].confidence == 0.4
+
+
+class TestTheLineItemBlockPublishesNumbersNotNulls:
+    """A metric key typo does not raise -- `dict.get` returns None and the report renders
+    'n/a' beside a real result. This has now happened twice in this codebase, so the key
+    names are asserted against `summarise`'s actual output rather than trusted."""
+
+    def test_every_key_the_line_item_block_reads_exists_in_summarise(self) -> None:
+        from ledger.metrics import FieldOutcome, summarise
+
+        outcomes = [
+            FieldOutcome(doc_id=f"d{i}", field_name="li[]", predicted={"a": 1},
+                         gold={"a": 1}, correct=i % 3 != 0, confidence=0.5 + i / 100,
+                         gold_present=True, predicted_present=True,
+                         field_class="line_item_row")
+            for i in range(20)
+        ]
+        produced = summarise(outcomes, alpha=0.05, threshold=0.6)
+
+        # Exactly the keys `BenchRunner.run` reads out of a summarise() result for the
+        # line-item block. If one is renamed, this fails instead of publishing "n/a".
+        for key in ("field_exact_match", "coverage", "selective_risk", "n_accepted",
+                    "n_errors_accepted", "false_invention_rate"):
+            assert key in produced, f"summarise() no longer produces {key!r}"
+            assert produced[key] is not None, f"{key!r} came back None on real data"

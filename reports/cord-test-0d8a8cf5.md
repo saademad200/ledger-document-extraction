@@ -1,0 +1,117 @@
+# Accuracy report — cord (test)
+
+`cord-test-0d8a8cf5` · 2026-08-26T03:16:19.615056+00:00
+
+## Headline
+
+**Certified at α=0.05, δ=0.05 (tier1_practical).** Of the fields auto-accepted, at most 5% are expected to be wrong.
+
+| Metric | Value | Unit |
+|---|---|---|
+| **Field coverage @ risk** | 99.6% | fields |
+| **Document straight-through** | 97.7% | documents |
+| Observed selective risk | 0.0250 | — |
+| Accept threshold | 0.9173 | score |
+| Silent failures (accepted but wrong docs) | 1 | documents |
+
+> Field coverage and document straight-through are **different numbers**. A document goes straight through only when *every* required field is accepted **and correct**; reading field coverage as a straight-through rate overstates what a client will actually see.
+
+> ⚠️ **The certificate covers scalar fields only** (522 of 1482 scored fields). Line-item cells are extracted, measured and reported below, but they are **not** covered by this error bound — they invent on a large fraction of absent cells, and every cell in a table shares one per-document confidence, which is not a calibratable score.
+
+## Extraction accuracy
+
+| Metric | Value |
+|---|---|
+| Field exact match (all fields) | 93.5% |
+| Field exact match (scalar) | 97.3% |
+| Field exact match (line items) | 91.4% |
+| **False-invention rate** (on absent fields) | 3.4% (n=413) |
+| &nbsp;&nbsp;↳ line_item | 5.5% (11 of 199) |
+| &nbsp;&nbsp;↳ scalar | 1.4% (3 of 214) |
+| Validated-but-wrong rate | 2.1% (n=292) |
+| Expected calibration error | 0.1655 |
+| Fields scored | 1482 |
+| Documents | 87 |
+
+> Scalar fields and line-item cells are reported **separately** and never averaged. A receipt with 6 scalar fields and 30 table cells is 83% line items by count, so one number over both would describe the table and be read as describing the header.
+
+## Line-item rows
+
+| Metric | Value |
+|---|---|
+| Gold rows | 237 |
+| Predicted rows | 238 |
+| Matched | 235 |
+| **Invented rows** | 3 |
+| **Missed rows** | 2 |
+| Row precision | 98.7% |
+| Row recall | 99.2% |
+| Documents with an exact row count | 84 of 87 |
+
+> **Missed rows matter as much as invented ones.** Suppressing invented rows is easy — instruct the model to emit fewer — and it moves the invention rate the right way while quietly dropping real rows. Both are reported so that trade is visible rather than sold as a pure improvement.
+
+## Per field
+
+| Field | Precision | Recall | F1 | Support |
+|---|---|---|---|---|
+| `cash_price` | 96.4% | 96.4% | 96.4% | 55 |
+| `change_price` | 100.0% | 100.0% | 100.0% | 53 |
+| `line_items[].line_total` | 98.3% | 98.7% | 98.5% | 237 |
+| `line_items[].name` | 86.1% | 86.9% | 86.5% | 236 |
+| `line_items[].quantity` | 83.6% | 84.0% | 83.8% | 219 |
+| `line_items[].unit_price` | 94.3% | 95.7% | 95.0% | 69 |
+| `service_price` | 75.0% | 90.0% | 81.8% | 10 |
+| `subtotal_price` | 96.8% | 93.8% | 95.3% | 65 |
+| `tax_price` | 100.0% | 94.9% | 97.4% | 39 |
+| `total_price` | 98.8% | 97.7% | 98.2% | 86 |
+
+## Calibration health
+
+| Property | Value |
+|---|---|
+| Tier | tier1_practical |
+| Tier 1 (practical, expected risk) | τ=0.9173, coverage 100.0% |
+| Tier 3 (rigorous, PAC) | τ=n/a, coverage n/a |
+| Measured design effect | 2.50 |
+| Effective sample size | 77 of 192 fields |
+| Distinct score values | 110 |
+| Calibration documents | 32 |
+
+> The gap between Tier 1 and Tier 3 coverage is the price of a real guarantee. Both are published; quoting only Tier 1 would overstate what is certified.
+
+## Cost and throughput
+
+| Metric | Value |
+|---|---|
+| Cost / 1,000 documents | $49.31 |
+| Total cost this run | $4.2901 |
+| Tokens (all four usage fields) | 1,208,717 |
+| Wall time | 990.3s |
+| Cache hits | 0 |
+
+## Pre-registered kill criteria
+
+| # | Criterion | Observed | Status |
+|---|---|---|---|
+| K1 | field exact match on clean native-text documents < 70% | 0.9345 | 🟢 clear |
+| K2 | certified coverage at alpha=0.05 < 0.30 | 0.9962 | 🟢 clear |
+| K3 | observed selective risk on test exceeds alpha | 0.0250 | 🟢 clear |
+| K4 | false-invention rate on absent fields > 5% | 0.0339 | 🟢 clear |
+| K5 | fails to beat free OCR + rules on the hard-case corpus | external — see scripts/head_to_head.py | ⚪ not evaluated |
+| K6 | validated-but-wrong rate > 10% | 0.0205 | 🟢 clear |
+| K7 | cost/1000 docs exceeds a paid per-page OCR baseline | external — see reported as cost_per_1000_docs; compare against the vendor's rate card | ⚪ not evaluated |
+
+## Provenance
+
+| Property | Value |
+|---|---|
+| Corpus | `cord` (test split) |
+| Schema | `cord_receipt.v2` @ `6169c5208ba925bd` |
+| Model | `claude-sonnet-5` |
+| Backend | `claude_cli` |
+| Normalisation spec hash | `d61532a5189e22d3` |
+| Split manifest hash | `a3e00f16920a80fe` |
+| Threshold source | external_calibration |
+| Sampling control | `none` |
+
+> `sampling_control: none` is not an oversight. The subscription backend exposes no temperature or seed, so this run is **not** deterministic. Reproducibility comes from the content-addressed transcript cache, and saying otherwise would claim control we do not have.

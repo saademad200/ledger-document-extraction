@@ -45,6 +45,7 @@ __all__ = [
     "TableComparison",
     "compare_tables",
     "match_rows",
+    "table_row_outcomes",
 ]
 
 
@@ -213,6 +214,74 @@ def compare_tables(
             n_predicted_rows=len(p_rows),
         )
     return out
+
+
+def table_row_outcomes(
+    doc_id: str,
+    comparison: TableComparison,
+    spec: TableSpec,
+    schema: DocumentSchema,
+    *,
+    confidence: float,
+    row_confidences: Mapping[int, float] | None = None,
+) -> list[Any]:
+    """One outcome per ROW, correct only if EVERY cell in it is correct.
+
+    Line items are calibrated at this granularity rather than per cell, and the reason is
+    structural rather than stylistic. Every cell in a row shares that row's confidence, so a
+    per-cell calibration set of 368 cells contains at most 92 distinct scores -- the tie-mass
+    gate refuses it, correctly, because a bound read off tied scores is a bound read off far
+    fewer observations than its `n` claims. The effective sample size IS the row count, and
+    pretending otherwise is how a guarantee gets quietly overstated by a factor of four.
+
+    Calibrating on rows also states a claim a client can act on. "This cell is right with
+    probability 1-alpha" is nearly useless for a line item: a row with one wrong cell is a
+    wrong row, whichever cell it was. All-or-nothing is both the honest unit and the strict
+    one -- it can only ever make the measured accuracy look worse than per-cell scoring.
+
+    A MISSED row is recorded at confidence 0.0. There is no prediction to stand behind, so it
+    must never be accepted; it stays in the denominator so that coverage reflects the rows the
+    engine failed to produce rather than quietly ignoring them.
+    """
+    from ledger.metrics import FieldOutcome
+
+    outcomes: list[FieldOutcome] = []
+    for match in comparison.matches:
+        row_conf = confidence
+        if row_confidences is not None and match.predicted_index is not None:
+            row_conf = row_confidences.get(match.predicted_index, confidence)
+        if match.predicted is None:
+            row_conf = 0.0
+
+        cells_correct = all(
+            values_equal(
+                (match.predicted or {}).get(column.name),
+                (match.gold or {}).get(column.name),
+                column.type,
+                locale=column.locale or schema.locale,
+                date_order=column.date_order or schema.date_order,
+                enum_values=column.enum_values,
+            )
+            for column in spec.columns
+        )
+        correct = (
+            match.predicted is not None and match.gold is not None and cells_correct
+        )
+        outcomes.append(
+            FieldOutcome(
+                doc_id=doc_id,
+                field_name=f"{spec.name}[]",
+                predicted=match.predicted,
+                gold=match.gold,
+                correct=correct,
+                confidence=row_conf,
+                gold_present=match.gold is not None,
+                predicted_present=match.predicted is not None,
+                required=spec.required,
+                field_class="line_item_row",
+            )
+        )
+    return outcomes
 
 
 def table_field_outcomes(

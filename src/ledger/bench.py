@@ -28,7 +28,12 @@ from typing import TYPE_CHECKING, Any
 from ledger.calibrate import CalibrationCertificate, GateFailure, calibrate
 from ledger.confidence import ConfidenceModel, Signals
 from ledger.corpus import Corpus, Document
-from ledger.engine import DocumentResult, LedgerEngine, field_outcomes_from
+from ledger.engine import (
+    DocumentResult,
+    LedgerEngine,
+    field_outcomes_from,
+    row_outcomes_from,
+)
 from ledger.ingest import Ingestor
 from ledger.metrics import FieldOutcome, summarise
 from ledger.normalise import spec_hash
@@ -170,6 +175,10 @@ class SplitRun:
     labels: list[bool]
     evidence_mix: dict[str, int] = dataclass_field(default_factory=dict)
     row_stats: dict[str, int] = dataclass_field(default_factory=dict)
+    # Row-granularity outcomes, kept OUT of `outcomes` because they describe the same
+    # predictions the cell outcomes do -- pooling them would double-count every table in
+    # every accuracy figure the benchmark publishes.
+    row_outcomes: list[FieldOutcome] = dataclass_field(default_factory=list)
 
 
 class BenchRunner:
@@ -280,6 +289,7 @@ class BenchRunner:
         signals: list[Signals] = []
         labels: list[bool] = []
         row_stats: dict[str, int] = {}
+        row_outcomes: list[FieldOutcome] = []
         cost = 0.0
         tokens = 0
         cache_hits = 0
@@ -299,6 +309,7 @@ class BenchRunner:
 
             doc_outcomes = field_outcomes_from(result, doc.gold, self.schema)
             outcomes.extend(doc_outcomes)
+            row_outcomes.extend(row_outcomes_from(result, doc.gold, self.schema))
 
             # Row-level honesty. These were computed and thrown away: invented and missed
             # ROWS never reached any report, so the one line-item failure the docstring
@@ -350,6 +361,7 @@ class BenchRunner:
             labels=labels,
             evidence_mix=evidence_mix,
             row_stats=row_stats,
+            row_outcomes=row_outcomes,
         )
 
     def fit_and_certify(
@@ -420,7 +432,7 @@ class BenchRunner:
         # selective inference, and it invalidates exactly the bound it appears to protect.
         # The price is real -- a slightly stricter threshold for scalars than a single-
         # certificate run would use -- and it is paid rather than argued away.
-        line_thresh_probe = [o for o in thresh_run.outcomes if o.field_class == "line_item"]
+        line_thresh_probe = list(thresh_run.row_outcomes)
         n_attempted = 2 if line_thresh_probe else 1
         per_cert_delta = self.delta / n_attempted
 
@@ -465,7 +477,7 @@ class BenchRunner:
         line_certificate: CalibrationCertificate | None = None
         line_failures: list[GateFailure] = []
         if line_thresh:
-            line_certificate, line_failures = _certify(line_thresh, "line_item_cells")
+            line_certificate, line_failures = _certify(line_thresh, "line_item_rows")
 
         return model, certificate, failures, thresh_run, line_certificate, line_failures
 
@@ -526,19 +538,35 @@ class BenchRunner:
                 line_only, alpha=self.alpha,
                 threshold=line_certificate.threshold if line_certificate else None,
             )
+            row_metrics = summarise(
+                run.row_outcomes, alpha=self.alpha,
+                threshold=line_certificate.threshold if line_certificate else None,
+            ) if run.row_outcomes else {}
             metrics["line_items"] = {
+                # The certified claim is at ROW granularity: every cell in the row correct.
+                # Cell figures are reported beside it, descriptively, because they are what
+                # a reader expects to see -- but they are NOT what the bound covers, and a
+                # per-cell bound over cells that share one score would overstate the
+                # effective sample by the number of columns.
+                "certified_granularity": "row",
+                "n_rows_scored": len(run.row_outcomes),
+                "row_all_cells_correct": row_metrics.get("field_exact_match"),
+                "row_coverage": row_metrics.get("coverage"),
+                "row_selective_risk": row_metrics.get("selective_risk"),
+                "n_rows_accepted": row_metrics.get("n_accepted"),
+                "n_rows_accepted_and_wrong": row_metrics.get("n_errors_accepted"),
                 "certified": line_certificate is not None,
                 "certificate_id": (
                     line_certificate.certificate_id if line_certificate else None
                 ),
                 "threshold": line_certificate.threshold if line_certificate else None,
                 "n_cells": len(line_only),
-                "exact_match": line_metrics.get("exact_match"),
+                "exact_match": line_metrics.get("field_exact_match"),
                 "coverage": line_metrics.get("coverage"),
                 "selective_risk": line_metrics.get("selective_risk"),
                 "n_accepted": line_metrics.get("n_accepted"),
                 "n_errors_accepted": line_metrics.get("n_errors_accepted"),
-                "invention_rate": line_metrics.get("invention_rate"),
+                "invention_rate": line_metrics.get("false_invention_rate"),
                 "gate_failures": [{"gate": f.gate, "detail": f.detail}
                                   for f in line_failures],
             }
