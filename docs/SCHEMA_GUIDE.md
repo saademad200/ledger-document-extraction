@@ -125,6 +125,7 @@ Rules are declarative data, so a new job stays a config change.
 | `range` | a numeric field falls within `minimum`/`maximum` |
 | `not_empty` | a field is present |
 | `date_order` | `fields[0] <= fields[1]` |
+| `product` | `fields[0] * fields[1] * ... == target` within `tolerance` |
 
 ### What rules are for — and what they are not
 
@@ -139,6 +140,45 @@ visible rather than assumed away.
 
 A rule that cannot run — because an operand is missing — is recorded as `skipped`, never as
 `passed`. A missing value must not be able to manufacture reassurance.
+
+### `row_rules` — the same rules, evaluated per row
+
+A table may carry `row_rules`, which run against **one row's columns** rather than the
+document's top-level fields:
+
+```json
+{"name": "line_items", "description": "...",
+ "columns": [
+   {"name": "description", "type": "string", "description": "..."},
+   {"name": "quantity",    "type": "number", "description": "..."},
+   {"name": "unit_price",  "type": "money",  "description": "..."},
+   {"name": "line_total",  "type": "money",  "description": "..."}],
+ "row_rules": [
+   {"name": "row_math", "kind": "product",
+    "fields": ["quantity", "unit_price"], "target": "line_total",
+    "tolerance": 0.02, "severity": "warning"}]}
+```
+
+Every `kind` above is available, evaluated by the *same* code as document rules — there is
+not a second implementation of `sum` that can drift apart from the first. A rule referencing
+a column the table does not declare is rejected at load time rather than skipping silently
+forever, which is what a typo used to buy you.
+
+The reason `row_rules` exist is not that they catch errors a document-level rule misses.
+Often they catch the same arithmetic. It is that their answer **varies from row to row**, and
+a per-row signal is what makes line items certifiable at all — a score that takes one value
+per document has no order statistics for a conformal bound to use. See D-23.
+
+Two honest limits, both worth stating to a client before they over-trust a row rule:
+
+* On a receipt where quantity is almost always 1, `quantity × unit_price == line_total` passes
+  trivially and tells you nothing.
+* It passes just as happily when all three numbers were read off the **wrong line**.
+
+Note also that a rule operand must parse as a number under its **declared column type**. A
+`quantity` column typed `string` because the corpus writes `"1 x"` and `"x1"` will make every
+`product` rule `skipped`, not `failed` — correct behaviour, but it means the rule buys nothing
+on that schema.
 
 ---
 

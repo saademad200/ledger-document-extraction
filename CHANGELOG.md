@@ -24,7 +24,34 @@ numbers are comparable at all.
 - **Synthetic corpus generator**, clean and degraded-photograph modes.
 - **OCR + rules baseline** (`scripts/ocr_baseline.py`) for the head-to-head.
 
+- **Per-row confidence and a second certificate.** Table cells used to inherit one
+  confidence per document, which is not merely coarse but *uncalibratable*: a conformal bound
+  is read off the order statistics of a score, and a score with one value per document has
+  none. Each row now scores from four signals that vary row-to-row (key anchoring, non-key
+  cell anchoring, per-row corroboration by the second reading, and row rules plus intrinsic
+  per-cell type checks), and line items are certified separately from scalar fields against
+  their own threshold. Enforced end to end: the engine decides each row against the
+  certificate, `SchemaRegistry` loads `<schema_id>.line_items.json`, and
+  `ledger bench --publish-certs DIR` closes the loop from measurement to serving.
+- **`product` row rule** (`qty × unit == line total`) and `row_rules` on tables. Rule
+  evaluation was narrowed to depend on a *scope* of field specs rather than a
+  `DocumentSchema`, so document rules and row rules run through identical code.
+- **CORD corpus 200 → 399 documents** (calibration split 36 → 71) by ingesting the train
+  split from downloaded parquet shards. The HuggingFace datasets-server returns HTTP 500 for
+  that split at every offset, and it holds 800 of CORD's 1000 documents; the shards are
+  resumable where the row API is not.
+
 ### Fixed (defects found by running the thing, not by tests)
+- **Two certificates were being issued at the full δ each.** The populations are disjoint, so
+  each was individually valid — but `straight_through` requires both to hold, and that
+  conjunction is only valid at 2δ. Each certificate is now calibrated at δ/2 when both are
+  attempted, decided by what was *attempted* rather than what *succeeded* (deciding after the
+  fact is selective inference). This makes scalar certification strictly harder than before.
+- **Symmetric smoothing manufactured confidence for fabricated rows.** Add-half smoothing on
+  the anchored-cell fraction lifted a row where *nothing* anchored — descriptions copied off
+  the page, amounts invented — from 0 to 0.40. Smoothing is now asymmetric: it breaks ties
+  among rows with some support and does not apply to rows with none. Caught by the adversarial
+  regression suite on its first run.
 - **Correct nulls were penalised as hallucinations.** A correctly returned `null` scored 0.263
   with `match_kind='absent'`, identical to an invented value. Absence is now verified against
   the field's own label (`null_corroborated` / `null_contradicted`); the same field went to
