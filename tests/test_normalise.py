@@ -205,6 +205,65 @@ class TestNoMinorUnitLocales:
         assert normalise("1.50", FieldType.MONEY, locale="id") == Decimal("1.5")
 
 
+class TestInteriorCurrencyCodes:
+    """ parsed to 150. The token filter stripped a currency code wherever it
+    appeared, so a code sitting BETWEEN two numbers had the digits either side concatenated.
+    """
+
+    @pytest.mark.parametrize("raw", ["1 kr 50", "40 rs 50", "2 lei 50", "6 ft 2"])
+    def test_an_interior_code_makes_the_value_unparseable_not_wrong(self, raw: str) -> None:
+        """Refusing beats inventing: these strings are genuinely ambiguous."""
+        assert normalise(raw, FieldType.MONEY) is ABSENT
+
+    @pytest.mark.parametrize(
+        ("raw", "locale", "expected"),
+        [
+            ("EUR 1.234,50", "de", Decimal("1234.5")),
+            ("1234.50 USD", "en", Decimal("1234.5")),
+            ("Rs 40", "en", Decimal(40)),
+            ("Rp.118.000", "id", Decimal("118000")),
+        ],
+    )
+    def test_codes_at_the_ends_are_still_stripped(
+        self, raw: str, locale: str, expected: Decimal
+    ) -> None:
+        assert normalise(raw, FieldType.MONEY, locale=locale) == expected
+
+
+class TestSpecHashTracksItsRules:
+    """Two runs under materially different definitions of "equal" published the same hash.
+
+     was a module constant, snapshotted at import, so a change to any table it
+    interpolated was invisible until the process restarted. Every report carries this value,
+    and "a number computed under a different hash is a different measurement" only holds if
+    the hash actually moves.
+    """
+
+    def test_changing_a_currency_rule_moves_the_hash(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import ledger.normalise as module
+
+        before = spec_hash()
+        monkeypatch.setattr(
+            module, "_NO_MINOR_UNIT_LOCALES",
+            frozenset(set(module._NO_MINOR_UNIT_LOCALES) | {"hu"}),
+        )
+        assert spec_hash() != before
+
+    def test_changing_a_currency_code_moves_the_hash(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import ledger.normalise as module
+
+        before = spec_hash()
+        monkeypatch.setattr(
+            module, "_CURRENCY_CODES",
+            frozenset(set(module._CURRENCY_CODES) | {"huf"}),
+        )
+        assert spec_hash() != before
+
+
 class TestSpecHash:
     def test_hash_is_stable(self) -> None:
         assert spec_hash() == spec_hash()
@@ -216,4 +275,4 @@ class TestSpecHash:
         If this fails you changed comparison semantics: update the pin, record old and new
         in CHANGELOG.md, and re-run every published number (ACCURACY_SPEC preamble).
         """
-        assert spec_hash() == "65b1937262d1a89e"
+        assert spec_hash() == "d61532a5189e22d3"

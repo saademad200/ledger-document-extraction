@@ -130,6 +130,16 @@ gain without saying so would be taking credit for repairing our own instrument.
 | 2026-08-25 | `d2d21ff092dcc195` | initial frozen normalisation spec |
 | 2026-08-25 | `c4affa3d33e9e26f` | numeric magnitudes beyond 1e30 are unparseable |
 | 2026-08-25 | `65b1937262d1a89e` | alphabetic currency prefixes (`Rp.`, `Rs`, `USD`) stripped when a digit follows; no-minor-unit locales treat any 3-digit tail as grouping |
+| 2026-08-26 | `d61532a5189e22d3` | currency codes stripped only at the ends, never between numbers; hash now interpolates the currency tables and is computed at call time |
+
+**On the third change.** Two defects, both found by an independent audit. The token filter
+stripped a currency code *wherever* it appeared, so `1 kr 50` (one krona fifty) parsed to
+**150** and `6 ft 2` to **62** — a code between two numbers is a unit separator, and removing
+it concatenates the digits either side. Those now refuse to parse; an ambiguous string should
+fail, not become a plausible wrong number. Separately `_SPEC_RULES` was a module constant
+snapshotted at import, so changing a currency table left the hash unmoved and two runs under
+different definitions of "equal" published the same value. It is now built at call time and
+interpolates the tables it depends on.
 
 **On the second change.** A real benchmark run raised `decimal.Overflow` on one document: the
 model emitted a value whose exponent overflowed `Decimal.normalize()`. Values beyond 1e30 are

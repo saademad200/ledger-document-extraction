@@ -152,8 +152,18 @@ def _strip_currency(text: str) -> str:
         out = out.strip()[match.end():]
 
     # A leading or trailing code separated by whitespace: `EUR 1.234,50`, `1234.50 USD`.
+    #
+    # ONLY at the ends. Stripping a code token wherever it appeared corrupted real strings
+    # into plausible wrong numbers -- `1 kr 50` (one krona fifty) became 150, `40 rs 50`
+    # became 4050, `6 ft 2` became 62. A code sitting BETWEEN two numbers is a unit
+    # separator, not a prefix, and removing it silently concatenates the digits either side.
     parts = out.split()
-    parts = [p for p in parts if p.casefold().strip(_TERMINAL_PUNCT) not in _CURRENCY_CODES]
+    while parts and parts[0].casefold().strip(_TERMINAL_PUNCT) in _CURRENCY_CODES:
+        parts.pop(0)
+    while parts and parts[-1].casefold().strip(_TERMINAL_PUNCT) in _CURRENCY_CODES:
+        parts.pop()
+    # Anything left with an interior code is ambiguous by construction; leave it whole and
+    # let the parser fail rather than invent a number from the pieces.
     return " ".join(parts).strip()
 
 
@@ -360,24 +370,37 @@ def values_equal(
 # Canonical rule list. Derived from the RULES, not from this file's bytes, so that
 # reformatting cannot change the hash but changing a rule must. Every published report
 # carries this value; a number computed under a different hash is a different measurement.
-_SPEC_RULES: Final[list[str]] = [
-    "v1",
-    "nfkc; strip-zero-width; collapse-ws; trim",
-    f"absent-tokens={sorted(_ABSENT_TOKENS)}",
-    "number: strip-currency incl. alphabetic prefixes (Rp./Rs/USD) when a digit follows; "
-    "grouping-vs-decimal by last-separator then locale; no-minor-unit locales treat any "
-    "3-digit tail as grouping; accounting-parens negative; Decimal exact; trailing zeros "
-    "dropped; magnitude beyond 1e30 is unparseable",
-    "date: ISO via date_order (default DMY); month names supported; "
-    "two-digit years unparseable",
-    "string: casefold; strip terminal .,;: ; collapse ws",
-    "enum: casefold exact against declared values",
-    "bool: true/yes/y/1/t | false/no/n/0/f",
-    "scoring is exact; fuzzy matching lives only in ledger.anchor",
-]
+def _spec_rules() -> list[str]:
+    """The canonical rule list, built at CALL time.
+
+    Deliberately not a module constant. A constant is snapshotted at import, so a change to
+    any table it interpolates is invisible until the process restarts -- and an audit showed
+    exactly that: two runs under materially different definitions of "equal" published an
+    identical hash. Derived from the RULES, never from this file's bytes, so reformatting
+    cannot move the hash and changing a rule must.
+    """
+    return [
+        "v1",
+        "nfkc; strip-zero-width; collapse-ws; trim",
+        f"absent-tokens={sorted(_ABSENT_TOKENS)}",
+        f"currency-symbols={sorted(_CURRENCY_SYMBOLS)}",
+        f"currency-codes={sorted(_CURRENCY_CODES)}",
+        f"no-minor-unit-locales={sorted(_NO_MINOR_UNIT_LOCALES)}",
+        "number: strip-currency incl. alphabetic prefixes (Rp./Rs/USD) when a digit follows; "
+        "codes stripped only at the ends, never between numbers; grouping-vs-decimal by "
+        "last-separator then locale; no-minor-unit locales treat any 3-digit tail as "
+        "grouping; accounting-parens negative; Decimal exact; trailing zeros dropped; "
+        "magnitude beyond 1e30 is unparseable",
+        "date: ISO via date_order (default DMY); month names supported; "
+        "two-digit years unparseable",
+        "string: casefold; strip terminal .,;: ; collapse ws",
+        "enum: casefold exact against declared values",
+        "bool: true/yes/y/1/t | false/no/n/0/f",
+        "scoring is exact; fuzzy matching lives only in ledger.anchor",
+    ]
 
 
 def spec_hash() -> str:
     """Stable hash of the frozen normalisation rules (ACCURACY_SPEC §2)."""
-    payload = json.dumps(_SPEC_RULES, sort_keys=True, ensure_ascii=True).encode()
+    payload = json.dumps(_spec_rules(), sort_keys=True, ensure_ascii=True).encode()
     return hashlib.sha256(payload).hexdigest()[:16]
