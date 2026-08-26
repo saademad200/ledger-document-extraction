@@ -79,6 +79,22 @@ KILL_CRITERIA: dict[str, dict[str, Any]] = {
         "op": ">",
         "bound": 0.05,
     },
+    # K8 is STRICTER than K4, not a narrowing of it. K4 stays exactly as pre-registered --
+    # a criterion rewritten the moment it trips is not a criterion -- but the aggregate it
+    # reads has a real hole: pooling a passing population with a failing one produces a
+    # passing number. On CORD, scalar invention is 1.4% and line-item invention is 5.5%; the
+    # pooled 3.4% clears a 5% bound that one of its two halves plainly fails. Adding scalar
+    # fields to a schema could extinguish a line-item invention problem arithmetically.
+    #
+    # So K8 asks the same question per field class and trips on the worst. It can only ever
+    # make release harder, which is what stops it being goalpost-moving.
+    "K8": {
+        "criterion": "false-invention rate > 5% in ANY field class (K4 per class)",
+        "release_blocker": True,
+        "metric": "__per_class__false_invention_by_class",
+        "op": ">",
+        "bound": 0.05,
+    },
     "K6": {
         "criterion": "validated-but-wrong rate > 10%",
         "release_blocker": False,
@@ -135,7 +151,46 @@ def evaluate_kill_criteria(
             }
             continue
         bound = spec["bound"] if spec["bound"] is not None else alpha
-        observed = _dig(metrics, spec["metric"])
+
+        metric_path = str(spec["metric"])
+        if metric_path.startswith("__per_class__"):
+            by_class = _dig(metrics, metric_path.removeprefix("__per_class__")) or {}
+            # Only classes that actually have absent fields to measure. A class with zero
+            # absent cells cannot exhibit the failure and must not be reported as clearing it.
+            measurable = {
+                name: block for name, block in by_class.items()
+                if isinstance(block, dict) and (block.get("n_absent") or 0) > 0
+            }
+            if not measurable:
+                out[key] = {
+                    "criterion": spec["criterion"],
+                    "release_blocker": spec["release_blocker"],
+                    "observed": None,
+                    "observed_str": "n/a — no absent fields in any class",
+                    "tripped": False,
+                }
+                continue
+            worst_name = max(measurable, key=lambda n: measurable[n].get("rate", 0.0))
+            worst = measurable[worst_name]
+            observed = worst.get("rate", 0.0)
+            out[key] = {
+                "criterion": spec["criterion"],
+                "release_blocker": spec["release_blocker"],
+                "observed": observed,
+                "observed_str": (
+                    f"{observed:.4f} ({worst_name}: "
+                    f"{int(worst.get('n_invented', 0))} of {int(worst.get('n_absent', 0))})"
+                ),
+                "bound": bound,
+                "worst_class": worst_name,
+                "per_class": {
+                    n: round(b.get("rate", 0.0), 4) for n, b in sorted(measurable.items())
+                },
+                "tripped": bool(observed > bound),
+            }
+            continue
+
+        observed = _dig(metrics, metric_path)
 
         # K2 and K3 are meaningless without a certificate; reporting them as "clear" on an
         # uncertified run would read as a pass that was never actually tested.

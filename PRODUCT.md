@@ -43,12 +43,15 @@ these guarantees silently break — within-document clustering, score-refit leak
 score-distribution collapse — designed against from the first commit.
 
 ### Evidence to attach
-- `reports/HEAD_TO_HEAD_CORD.md` — vs free OCR on a public corpus: **99.2% vs 67.1%** exact
-  match and **0.0% vs 3.1%** invention, on the identical field set
+- `reports/HEAD_TO_HEAD_CORD.md` — vs free OCR on a public corpus: **97.3% vs 67.0%** exact
+  match on the identical field set, both sides on the same splits and the same frozen
+  normalisation spec. Invention is **1.4% vs 1.9%** — a narrow gap, stated as narrow. The
+  invention gap that matters is on degraded photographs (`reports/HEAD_TO_HEAD.md`):
+  **0.0% vs 35.9%**
 - `reports/` — accuracy reports with normalisation-spec and split-manifest hashes
 - `docs/RESEARCH.md` — landscape and the reproducible capability probes
 - `docs/ACCURACY_SPEC.md` — measurement spec, frozen *before* the first measurement
-- GitHub Actions: lint, strict types, 250+ tests, and a measuring-instrument-integrity job
+- GitHub Actions: lint, strict types, 400+ tests, and a measuring-instrument-integrity job
 
 ### Skills
 Python · Document AI / IDP · Vision LLMs · Conformal prediction · Pydantic · OCR ·
@@ -156,12 +159,23 @@ regression gate demonstrably fails a deliberately degraded build.
   procedure; without labelled held-out documents there is nothing to calibrate against and the
   pipeline will correctly refuse to auto-accept anything. Tiers 2 and 3 cannot be delivered
   without it, and I would rather say that in the listing than in week three.
-- **Line items are delivered and measured, but not covered by the error bound.** Measured on
-  CORD: 92.9% cell-level exact match, inventing on 7.8% of absent cells against 0.0% for
-  scalar fields. The reason they are outside the guarantee is not that they are unreliable —
-  it is that **every cell in a table shares one per-document confidence**, and a single tied
-  value cannot be calibrated into a per-cell error bound. Certifying line items needs a
-  per-cell confidence signal, which is honest future work rather than a switch to flip.
+- **Line items are delivered, measured, and certified *separately* — and on CORD they do not
+  certify.** Measured on CORD: **94.9% of cells** correct, **84.2% of rows** entirely correct,
+  inventing on 5.5% of absent cells against 1.4% for scalar fields.
+
+  They carry their own certificate rather than sharing the scalar one, because the two are
+  different populations: one pooled threshold would be too lax for scalars and too strict for
+  rows, and the resulting coverage figure would mean nothing for either. That certificate is
+  calibrated at **row** granularity — a row is correct only when every cell in it is correct —
+  because every cell in a row shares that row's confidence, so a per-cell bound would claim an
+  effective sample larger than the data by a factor of the column count.
+
+  On CORD the answer is currently **no certificate**: the best available threshold accepts 57
+  rows of which 4 are wrong, against a required binomial tail of 0.0125. The dominant error is
+  the item description (F1 0.865) — truncated names, dropped item codes. So line items are
+  delivered as **reviewed output**, never as straight-through, and a schema that marks a table
+  required cannot post a document unattended. What changed is that this is now a *measured*
+  refusal with a stated reason, rather than a structural impossibility.
 - **Handwriting**: supported, but accuracy is materially lower and is measured separately.
   Discussed before the tier is agreed.
 - **Line items / tables**: quoted separately — row-level extraction is a different accuracy

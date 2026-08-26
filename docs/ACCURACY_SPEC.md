@@ -88,6 +88,21 @@ split(doc) = "train" | "cal" | "test"   keyed on sha256(document_bytes)
 
 Reported at **α = 0.05, δ = 0.05** by default.
 
+**Two certificates, and δ is split between them.** Scalar fields and line-item cells are
+calibrated separately, against disjoint populations, because their error rates differ by
+roughly an order of magnitude and one pooled threshold would be wrong for both. Disjointness
+makes each certificate individually valid at δ — but document straight-through requires
+**both** to hold, and by the union bound that conjunction is only valid at 2δ. So when both
+certifications are attempted, each is calibrated at **δ/2**, and the joint guarantee holds at
+the δ that was asked for. The split is decided by what was *attempted*, never by what
+*succeeded*: choosing it after seeing the outcome is selective inference. See D-25.
+
+**Line items are calibrated at ROW granularity**, where a row counts as correct only when
+every cell in it is correct. Every cell in a row shares that row's confidence, so a per-cell
+bound would claim an effective sample larger than the data by a factor of the column count —
+the distinct-score gate below refuses exactly that. All-or-nothing is also the stricter
+reading: it can only make measured accuracy look worse than per-cell scoring. See D-27.
+
 - **Tier 1 (practical):** split add-one conformal.
   `τ = min{t : (1 + #err≥t) / (1 + #acc≥t) ≤ α}`. Guarantees `E[selective risk] ≤ α`.
 - **Tier 3 (rigorous):** Learn-then-Test, exact binomial tail p-values, Holm step-down FWER at δ,
@@ -96,7 +111,7 @@ Reported at **α = 0.05, δ = 0.05** by default.
 **Health gates — certification is refused, not degraded, if any fail:**
 | Gate | Threshold |
 |---|---|
-| distinct fused score values on `cal_thresh` | ≥ 200 |
+| distinct fused score values on `cal_thresh` | ratio-based, scaled to the sample |
 | `cal` documents | ≥ 30 (below this: `UNCALIBRATED`) |
 | accepted fields at chosen τ | ≥ 50 |
 | measured design effect | reported; > 3.0 flags the certificate |
@@ -118,6 +133,7 @@ honest.
 | **K4** | False-invention rate on absent fields **> 5%** | The deadliest failure is live. Block release regardless of every other number. |
 | **K5** | Ledger fails to beat Tesseract on the hard-case corpus | Publish the loss and drop the head-to-head claim. Do not re-pick the corpus. |
 | **K6** | Validated-but-wrong rate **> 10%** | Validation is misleading users; cap its score contribution further and say so in the report. |
+| **K8** | False-invention rate **> 5% in ANY field class** | Release blocker for that class. Added after CORD showed scalar 1.4% and line items 5.5% pooling to a passing 3.4% — a pooled rate lets a passing population carry a failing one. K4 is untouched: K8 is strictly harder, never a narrowing. |
 | **K7** | Cost/1,000 docs exceeds Textract's published per-page rate | The cost claim dies; report it. |
 
 **K3 and K4 are release blockers.** The rest narrow the claim rather than blocking the release.

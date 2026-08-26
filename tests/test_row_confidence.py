@@ -578,3 +578,60 @@ class TestTheLineItemBlockPublishesNumbersNotNulls:
                     "n_errors_accepted", "false_invention_rate"):
             assert key in produced, f"summarise() no longer produces {key!r}"
             assert produced[key] is not None, f"{key!r} came back None on real data"
+
+
+class TestK8CatchesWhatThePooledRateHides:
+    """K4 reads a pooled invention rate, and pooling a passing population with a failing one
+    produces a passing number. On CORD: scalar 1.4%, line items 5.5%, pooled 3.4% — clearing
+    a 5% bound that one of its two halves plainly fails."""
+
+    @staticmethod
+    def _evaluate(by_class: dict[str, dict[str, float]], pooled: float):  # type: ignore[no-untyped-def]
+        from ledger.bench import evaluate_kill_criteria
+
+        return evaluate_kill_criteria(
+            {"false_invention_rate": pooled, "false_invention_by_class": by_class},
+            alpha=0.05, certified=True,
+        )
+
+    def test_k8_trips_where_k4_clears(self) -> None:
+        result = self._evaluate(
+            {"scalar": {"rate": 0.014, "n_absent": 214.0, "n_invented": 3.0},
+             "line_item": {"rate": 0.055, "n_absent": 199.0, "n_invented": 11.0}},
+            pooled=0.0339,
+        )
+        assert result["K4"]["tripped"] is False, "K4 stays exactly as pre-registered"
+        assert result["K8"]["tripped"] is True
+        assert result["K8"]["worst_class"] == "line_item"
+        assert result["K8"]["release_blocker"] is True
+
+    def test_k8_is_never_weaker_than_k4(self) -> None:
+        """It reads the worst class, so it can only make release harder. That is what stops
+        a per-class criterion being goalpost-moving."""
+        result = self._evaluate(
+            {"scalar": {"rate": 0.02, "n_absent": 100.0, "n_invented": 2.0},
+             "line_item": {"rate": 0.03, "n_absent": 100.0, "n_invented": 3.0}},
+            pooled=0.025,
+        )
+        assert result["K4"]["tripped"] is False
+        assert result["K8"]["tripped"] is False
+        assert result["K8"]["observed"] >= result["K4"]["observed"]
+
+    def test_a_class_with_no_absent_fields_cannot_clear_the_criterion(self) -> None:
+        """A class with nothing to measure has not passed; it was not tested. Counting it as
+        0.0% would let a corpus with no absent line-item cells report a clean line-item
+        invention rate."""
+        result = self._evaluate(
+            {"scalar": {"rate": 0.06, "n_absent": 100.0, "n_invented": 6.0},
+             "line_item": {"rate": 0.0, "n_absent": 0.0, "n_invented": 0.0}},
+            pooled=0.06,
+        )
+        assert result["K8"]["worst_class"] == "scalar"
+        assert "line_item" not in result["K8"]["per_class"]
+
+    def test_no_measurable_class_reports_not_applicable_rather_than_clear(self) -> None:
+        result = self._evaluate(
+            {"scalar": {"rate": 0.0, "n_absent": 0.0, "n_invented": 0.0}}, pooled=0.0
+        )
+        assert result["K8"]["tripped"] is False
+        assert "no absent fields" in result["K8"]["observed_str"]
