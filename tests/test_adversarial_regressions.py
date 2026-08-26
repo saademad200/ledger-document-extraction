@@ -493,3 +493,62 @@ class TestF4F5TablesAreNotVouchedFor:
         assert result.required_tables == ["rows"]
         assert not result.straight_through
         assert any("marked required" in w for w in result.warnings)
+
+
+class TestF8ServiceHardening:
+    """One request took the whole service down for its duration, and a 0.27 MB file could
+    do it. Effective concurrency was one."""
+
+    def test_a_page_bomb_is_refused_before_any_per_page_work(self, tmp_path: Path) -> None:
+        """A valid 3,000-page PDF is well under the byte limit — page count and byte count
+        are unrelated, so the size limit could never prevent this."""
+        import time
+
+        from reportlab.pdfgen import canvas
+
+        from ledger.ingest import Ingestor, TooManyPages
+
+        bomb = tmp_path / "bomb.pdf"
+        c = canvas.Canvas(str(bomb), pagesize=(200, 200))
+        for _ in range(400):
+            c.drawString(10, 100, "x")
+            c.showPage()
+        c.save()
+        assert bomb.stat().st_size < 2 * 1024 * 1024
+
+        started = time.monotonic()
+        with pytest.raises(TooManyPages), Ingestor(ocr=False, max_pages=200) as ing:
+            ing.ingest(bomb)
+        # The point is not merely that it raises, but that it raises CHEAPLY.
+        assert time.monotonic() - started < 5.0
+
+    def test_a_document_within_the_cap_still_ingests(self, invoice_pdf: Path) -> None:
+        from ledger.ingest import Ingestor
+
+        with Ingestor(ocr=False, max_pages=200) as ing:
+            assert ing.ingest(invoice_pdf).n_pages == 1
+
+    def test_the_upload_limit_is_enforced_while_reading(self, tmp_path: Path) -> None:
+        """The limit used to be checked AFTER buffering the whole body, so it could not
+        prevent the allocation it names."""
+        pytest.importorskip("fastapi")
+        from fastapi.testclient import TestClient
+
+        from ledger.api import MAX_UPLOAD_BYTES, SchemaRegistry, build_app
+
+        schema = DocumentSchema.model_validate({
+            "id": "t.v1", "name": "T",
+            "fields": [{"name": "total", "type": "money", "description": "t"}],
+        })
+        cfg = tmp_path / "configs"
+        cfg.mkdir()
+        (cfg / "t.json").write_text(schema.model_dump_json())
+
+        client = TestClient(build_app(SchemaRegistry(cfg)))
+        oversized = b"%PDF-1.4\n" + b"0" * (MAX_UPLOAD_BYTES + 1024)
+        r = client.post(
+            "/extract",
+            files={"file": ("big.pdf", oversized, "application/pdf")},
+            data={"schema_id": "t.v1"},
+        )
+        assert r.status_code == 413

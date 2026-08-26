@@ -27,6 +27,7 @@ from ledger.backends import TranscriptCache, get_backend
 from ledger.calibrate import CalibrationCertificate
 from ledger.confidence import ConfidenceModel
 from ledger.engine import Decision, LedgerEngine
+from ledger.ingest import TooManyPages
 from ledger.schema import DocumentSchema, load_schema
 
 # Imported at MODULE level, not inside build_app. This file uses
@@ -35,6 +36,7 @@ from ledger.schema import DocumentSchema, load_schema
 # unresolvable ForwardRef and every route fails at request time, not at import time.
 try:
     from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+    from fastapi.concurrency import run_in_threadpool
     from fastapi.responses import JSONResponse
 
     FASTAPI_AVAILABLE = True
@@ -47,6 +49,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 __all__ = ["build_app", "create_app"]
 
 MAX_UPLOAD_BYTES = 32 * 1024 * 1024  # matches the vision request limit
+UPLOAD_CHUNK_BYTES = 1 << 20
 ALLOWED_SUFFIXES = frozenset({".pdf", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".tif",
                               ".tiff", ".bmp"})
 
@@ -152,11 +155,20 @@ def build_app(
                      f"{sorted(ALLOWED_SUFFIXES)}"
             )
 
-        payload = await file.read()
+        # Read in chunks and stop at the limit. `await file.read()` buffered the entire body
+        # first and checked the size afterwards, so MAX_UPLOAD_BYTES could not prevent the
+        # allocation it names -- a caller could force an arbitrarily large read and only then
+        # be told it was too big.
+        chunks: list[bytes] = []
+        total = 0
+        while chunk := await file.read(UPLOAD_CHUNK_BYTES):
+            total += len(chunk)
+            if total > MAX_UPLOAD_BYTES:
+                raise HTTPException(413, f"file exceeds {MAX_UPLOAD_BYTES} bytes")
+            chunks.append(chunk)
+        payload = b"".join(chunks)
         if not payload:
             raise HTTPException(400, "empty upload")
-        if len(payload) > MAX_UPLOAD_BYTES:
-            raise HTTPException(413, f"file exceeds {MAX_UPLOAD_BYTES} bytes")
 
         engine = LedgerEngine(
             schema, backend,
@@ -172,7 +184,17 @@ def build_app(
         with tempfile.NamedTemporaryFile(suffix=suffix, delete=True) as tmp:
             tmp.write(payload)
             tmp.flush()
-            result = engine.process(tmp.name, doc_id=file.filename or "upload")
+            # OFF the event loop. `engine.process` is fully synchronous -- subprocess
+            # rasterisation, OCR, a model call measured at ~25s per document -- and running
+            # it in an `async def` blocked the whole service for its full duration. /health
+            # sent 0.2s into a request did not answer until the request finished. Effective
+            # concurrency was one.
+            try:
+                result = await run_in_threadpool(
+                    engine.process, tmp.name, doc_id=file.filename or "upload"
+                )
+            except TooManyPages as exc:
+                raise HTTPException(413, str(exc)) from exc
 
         accepted = {
             f.name: f.value for f in result.fields if f.decision is Decision.AUTO_ACCEPT

@@ -29,6 +29,17 @@ TextLayer = Literal["native", "ocr", "none", "unavailable"]
 
 IMAGE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp", ".tif", ".tiff", ".bmp"})
 
+# Hard ceiling on pages, checked BEFORE any per-page work. `ledger.extract` caps what the
+# MODEL sees at 20 pages, but ingestion happily ran pdfplumber word extraction, 200-DPI
+# rasterisation and OCR over every page of the file. A valid 0.27 MB 3,000-page PDF -- under
+# 1% of the API's upload limit -- did not finish in three minutes. The size limit could not
+# prevent it because page count and byte count are unrelated.
+MAX_PAGES = 200
+
+
+class TooManyPages(ValueError):
+    """The document has more pages than ingestion will process."""
+
 
 @dataclass(frozen=True)
 class Token:
@@ -136,8 +147,10 @@ class Ingestor:
         dpi: int = 200,
         render_dir: str | Path | None = None,
         ocr: bool = True,
+        max_pages: int = MAX_PAGES,
     ) -> None:
         self.dpi = dpi
+        self.max_pages = max_pages
         # On by default: without a text layer the anchor cannot run, and the primary
         # hallucination defence is silently unavailable on exactly the hardest documents.
         self.use_ocr = ocr
@@ -240,6 +253,9 @@ class Ingestor:
         warnings: list[str] = []
         pages: list[PageEvidence] = []
 
+        # Before ANY per-page work. Counting is cheap; rasterising and OCR are not.
+        self._reject_oversized_pdf(path)
+
         try:
             import pdfplumber
         except ImportError:
@@ -290,6 +306,25 @@ class Ingestor:
         self._apply_ocr(pages, warnings)
         return IngestResult(doc_hash=doc_hash, path=path, pages=pages, kind="pdf",
                             warnings=warnings)
+
+    def _reject_oversized_pdf(self, path: Path) -> None:
+        """Count pages cheaply and refuse before doing per-page work.
+
+        Uses pypdf's lazy reader rather than pdfplumber: counting must not cost the very
+        work the cap exists to avoid.
+        """
+        try:
+            from pypdf import PdfReader
+
+            n_pages = len(PdfReader(str(path)).pages)
+        except Exception:  # unreadable header -- let the normal path report it
+            return
+        if n_pages > self.max_pages:
+            raise TooManyPages(
+                f"{path.name} has {n_pages} pages; this build processes at most "
+                f"{self.max_pages}. Split the document, or raise Ingestor(max_pages=...) "
+                f"knowing that rendering and OCR cost scales linearly with pages."
+            )
 
     def _pdf_without_text(
         self, path: Path, doc_hash: str, warnings: list[str]
