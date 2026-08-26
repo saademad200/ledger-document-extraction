@@ -419,3 +419,59 @@ class TestMultiplicityAcrossTheTwoCertificates:
         deltas = self._deltas_used(monkeypatch, with_line_items=True)
         assert deltas == [0.025, 0.025]
         assert sum(deltas) == pytest.approx(0.05)
+
+
+class TestStrengthNotABoolean:
+    """Anchoring is scored by strength, not by a yes/no.
+
+    Two reasons, one of which is not cosmetic. A fuzzy hit, a value found in twelve places,
+    and a value sitting under a *different* column's label are all `found` and all far weaker
+    evidence than an exact unique match. And a score whose mass piles onto a handful of values
+    fails the tie-mass gate, which means it cannot be certified at all.
+    """
+
+    def test_the_endpoints_are_unchanged(self) -> None:
+        """An exact key with every cell exactly matched must score what it always did."""
+        exact = _row_confidence(
+            {"key_anchored": True, "key_strength": 1.0, "cells_located": 3,
+             "cells_total": 3, "cells_strength": 3.0,
+             "mapper_corroborated": True, "rules_ok": True},
+            row_count_agrees=True,
+        )
+        assert exact == pytest.approx((3 + 0.5) / (3 + 1.0))
+
+    def test_a_fuzzily_matched_key_lands_between_found_and_absent(self) -> None:
+        base = {"cells_located": 2, "cells_total": 2, "cells_strength": 2.0,
+                "mapper_corroborated": True, "rules_ok": True}
+        strong = _row_confidence({**base, "key_anchored": True, "key_strength": 1.0},
+                                 row_count_agrees=True)
+        fuzzy = _row_confidence({**base, "key_anchored": True, "key_strength": 0.55},
+                                row_count_agrees=True)
+        absent = _row_confidence({**base, "key_anchored": False, "key_strength": 0.0},
+                                 row_count_agrees=True)
+        assert absent < fuzzy < strong
+
+    def test_weak_cell_matches_score_below_exact_ones_at_the_same_count(self) -> None:
+        """The binary count cannot tell these two rows apart at all."""
+        base = {"key_anchored": True, "key_strength": 1.0, "cells_located": 3,
+                "cells_total": 3, "mapper_corroborated": True, "rules_ok": True}
+        assert (_row_confidence({**base, "cells_strength": 1.65}, row_count_agrees=True)
+                < _row_confidence({**base, "cells_strength": 3.0}, row_count_agrees=True))
+
+    def test_a_row_with_no_located_cells_is_still_hard_zero(self) -> None:
+        """The F7 guarantee survives the change to strengths."""
+        assert _row_confidence(
+            {"key_anchored": True, "key_strength": 1.0, "cells_located": 0,
+             "cells_total": 2, "cells_strength": 0.0,
+             "mapper_corroborated": True, "rules_ok": True},
+            row_count_agrees=True,
+        ) == 0.0
+
+    def test_evidence_without_strengths_still_scores(self) -> None:
+        """Evidence recorded by an older run has no strength keys; falling back to the
+        boolean must not raise, and must reproduce the old number exactly."""
+        assert _row_confidence(
+            {"key_anchored": True, "cells_located": 3, "cells_total": 3,
+             "mapper_corroborated": True, "rules_ok": True},
+            row_count_agrees=True,
+        ) == pytest.approx((3 + 0.5) / (3 + 1.0))

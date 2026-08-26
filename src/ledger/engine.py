@@ -739,7 +739,8 @@ def _row_evidence(
     out: list[dict[str, Any]] = []
     for row in rows:
         if not isinstance(row, dict):
-            out.append({"key_anchored": False, "cells_located": 0, "cells_total": 0,
+            out.append({"key_anchored": False, "key_strength": 0.0, "cells_located": 0,
+                        "cells_total": 0, "cells_strength": 0.0,
                         "mapper_corroborated": None, "rules_ok": None})
             continue
 
@@ -751,17 +752,26 @@ def _row_evidence(
         )
 
         located = total = 0
+        strength_sum = 0.0
         for col in tspec.columns[1:]:
             value = row.get(col.name)
             if isinstance(normalise(value), Absent):
                 continue
             total += 1
-            located += int(anchor_value(
+            cell_anchor = anchor_value(
                 value, ingested.pages, field_type=col.type,
                 locale=col.locale or schema.locale,
                 date_order=col.date_order or schema.date_order,
                 enum_values=col.enum_values,
-            ).found)
+            )
+            located += int(cell_anchor.found)
+            # Strength, not a yes/no. A fuzzy hit, a value found in twelve places, and a
+            # value sitting under another column's label are all `found` and all much weaker
+            # evidence than an exact unique match -- `match_quality` already knows the
+            # difference and the binary count was throwing it away. It also spreads the score
+            # distribution, which is not cosmetic: a score whose mass piles onto a handful of
+            # values fails the tie-mass gate and cannot be certified.
+            strength_sum += match_quality(cell_anchor)
 
         corroborated: bool | None = None
         if mapper_keys is not None:
@@ -779,8 +789,10 @@ def _row_evidence(
 
         out.append({
             "key_anchored": key_anchor.found,
+            "key_strength": round(match_quality(key_anchor), 6),
             "cells_located": located,
             "cells_total": total,
+            "cells_strength": round(strength_sum, 6),
             "mapper_corroborated": corroborated,
             "rules_ok": rules_ok,
         })
@@ -798,7 +810,14 @@ _ROW_RULES = {True: 1.0, False: 0.45, None: 0.92}
 
 def _row_confidence(evidence: dict[str, Any], *, row_count_agrees: bool | None) -> float:
     """Confidence for ONE row. See `_row_evidence` for what it can and cannot see."""
-    key = 1.0 if evidence.get("key_anchored") else _ROW_KEY_UNANCHORED
+    # Interpolated from anchor STRENGTH rather than switched on a boolean, so the endpoints
+    # are unchanged -- an exact key still scores 1.0, a key found nowhere still scores
+    # _ROW_KEY_UNANCHORED -- while a fuzzy or ambiguously-placed key lands in between
+    # instead of being rounded up to "found".
+    key_strength = evidence.get("key_strength")
+    if key_strength is None:  # evidence from an older run: fall back to the boolean
+        key_strength = 1.0 if evidence.get("key_anchored") else 0.0
+    key = _ROW_KEY_UNANCHORED + (1.0 - _ROW_KEY_UNANCHORED) * float(key_strength)
 
     # Smoothing here is ASYMMETRIC, and the asymmetry is the point. Add-half smoothing keeps
     # a 1-of-1 row from tying with a 9-of-9 row, which is what a conformal bound needs. But
@@ -809,12 +828,15 @@ def _row_confidence(evidence: dict[str, Any], *, row_count_agrees: bool | None) 
     # scores 0.6: weak, neither confirmed nor refuted.
     total = evidence.get("cells_total", 0) or 0
     located = evidence.get("cells_located", 0) or 0
+    strength = evidence.get("cells_strength")
+    if strength is None:
+        strength = float(located)
     if not total:
         cells = 0.6
     elif located == 0:
         cells = 0.0
     else:
-        cells = (located + 0.5) / (total + 1.0)
+        cells = (float(strength) + 0.5) / (total + 1.0)
 
     score = key * cells
     score *= _ROW_CORROBORATION[evidence.get("mapper_corroborated")]
