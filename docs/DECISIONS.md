@@ -460,3 +460,63 @@ protect. The test asserts the delta split from the attempted count, not the issu
 The cost is real and is paid rather than argued away: scalars now certify against a stricter
 threshold than a single-certificate run would use, and some runs that would have certified at
 δ = 0.05 will not certify at δ = 0.025. That is the correct price for a joint claim.
+
+## D-26 · The instrument was blind in the same direction twice
+
+An audit of every wrong line-item cell on the CORD test split found that **32 of 55 were
+`pred='1'` against `gold='1 x'`**. The model read the quantity correctly every single time.
+CORD writes quantities with their multiplier token; our config declared the column `string`;
+the comparison charged the extractor for our own type declaration. Three more were `@21,000`
+scored against `21,000`.
+
+This is the second time. The first was 47 of 691 gold Rupiah values that our own normalisation
+spec could not parse, every one charged to the model. Two observations are worth more than
+either fix:
+
+**It failed in the same direction both times.** An instrument that cannot read the ground
+truth does not produce noise, it produces a *pessimistic bias* — the value is scored wrong,
+never right. That asymmetry is what makes it easy to live with: nobody investigates a number
+that flatters nothing, and a team that reports 83.8% when the truth is 95.7% looks rigorous
+rather than broken. The bias points away from the direction anyone audits.
+
+**A green test suite cannot see it.** Both defects sat under a fully passing suite, because
+the tests encoded the same belief about what a value looks like that the parser did. The only
+thing that found either was reading the actual disagreements, one by one, and asking of each
+one *"is the model wrong, or are we?"*. That question is now a standing step after any run
+where a field class underperforms, not a one-off.
+
+The fixes were kept narrow, symmetric and end-anchored so they cannot cause the failure the
+currency-code rule already taught us about: `2 x 4` stays unparseable rather than becoming 24,
+`1 kr 50` is still not 150, `6 ft 2` is still not 62. And `.48000` is deliberately **not**
+repaired — a leading stray dot is genuinely ambiguous, and repairing it means guessing at the
+value of money. It fails loudly instead.
+
+What it bought, stated so nobody can mistake it for engineering: quantity F1 0.838 → 0.984,
+unit price 0.950 → 0.978, line-item cells 91.4% → 94.9%, fully-correct rows 70.0% → 84.2%.
+**None of that is the extractor getting better.**
+
+## D-27 · Line items are certified per row, and on CORD they are not certified at all
+
+The first attempt to certify line items failed the tie-mass gate: 64 distinct score values
+across 368 calibration cells, against a requirement of 184. The instinct is to read that as a
+scoring problem and go looking for more score diversity. It is not. Every cell in a row
+*shares that row's confidence by construction*, so 368 cells carry at most 92 independent
+observations. A per-cell bound over them would claim an effective sample four times the size
+of the data. The gate was right and the granularity was wrong.
+
+So line items are calibrated at **row** granularity, where a row counts as correct only when
+*every* cell in it is correct. This is both the honest unit and the strictly harder one — it
+can only ever make measured accuracy look worse than per-cell scoring, and on CORD it does:
+94.9% of cells are correct, but only 84.2% of rows are entirely correct. It is also the claim
+a client can act on. "This cell is right with probability 1−α" is nearly useless for a line
+item; a row with one wrong cell is a wrong row, whichever cell it was.
+
+At row granularity the score is admissible and the answer is still no. The best available
+threshold accepts 57 rows of which 4 are wrong, against a required binomial tail of 0.0125.
+The dominant remaining error is the item description (F1 0.865) — truncated names, dropped
+item codes, one outright misread — and those are genuine model errors, correctly charged.
+
+**Line items are therefore reported UNCERTIFIED beside a scalar certificate that stands.**
+That asymmetry is the whole reason the two are calibrated separately rather than pooled: one
+certificate over both populations would have produced a single threshold that is wrong for
+each, and a coverage number that means nothing for either.
