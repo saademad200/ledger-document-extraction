@@ -408,6 +408,22 @@ class BenchRunner:
         # (D-23) gives table cells a score that actually varies, so the population is now
         # calibratable. If it still fails a gate, it fails honestly and reports UNCERTIFIED
         # for line items while scalars certify -- which is the correct outcome, not a bug.
+        # MULTIPLICITY. Two certifications are attempted against the same threshold split.
+        # Each is individually valid at delta for its own population -- the two sets of
+        # outcomes are disjoint -- but `straight_through` requires BOTH to hold, and by the
+        # union bound that joint claim is only valid at 2*delta. Since the headline product
+        # claim is the joint one, each certificate is calibrated at delta/2 so the joint
+        # guarantee holds at the delta the user asked for.
+        #
+        # The split is decided by whether line items are ATTEMPTED, never by whether they
+        # succeeded. Choosing the correction after seeing which certification passed is
+        # selective inference, and it invalidates exactly the bound it appears to protect.
+        # The price is real -- a slightly stricter threshold for scalars than a single-
+        # certificate run would use -- and it is paid rather than argued away.
+        line_thresh_probe = [o for o in thresh_run.outcomes if o.field_class == "line_item"]
+        n_attempted = 2 if line_thresh_probe else 1
+        per_cert_delta = self.delta / n_attempted
+
         def _certify(
             outcomes: list[FieldOutcome], scope: str
         ) -> tuple[CalibrationCertificate | None, list[GateFailure]]:
@@ -421,13 +437,20 @@ class BenchRunner:
                 model=self.hunter_model,
                 backend=getattr(self.backend, "name", "unknown"),
                 alpha=self.alpha,
-                delta=self.delta,
+                delta=per_cert_delta,
                 prefer_tier=self.tier,  # type: ignore[arg-type]
                 allow_tier1_fallback=self.allow_tier1,
             )
             if cert is not None:
                 cert.evidence_mix = dict(thresh_run.evidence_mix)
                 cert.scope = scope
+                if n_attempted > 1:
+                    cert.flags.append(
+                        f"delta split {n_attempted} ways (Bonferroni) because {n_attempted} "
+                        f"certifications were attempted on the same calibration split; this "
+                        f"certificate holds at delta={per_cert_delta}, and the joint claim "
+                        f"across both holds at delta={self.delta}"
+                    )
                 if not model.fitted:
                     cert.flags.append(
                         "confidence model was NOT fitted (single-class calibration data); "
@@ -438,7 +461,7 @@ class BenchRunner:
         scalar_thresh = [o for o in thresh_run.outcomes if o.field_class == "scalar"]
         certificate, failures = _certify(scalar_thresh, "scalar_fields")
 
-        line_thresh = [o for o in thresh_run.outcomes if o.field_class == "line_item"]
+        line_thresh = line_thresh_probe
         line_certificate: CalibrationCertificate | None = None
         line_failures: list[GateFailure] = []
         if line_thresh:

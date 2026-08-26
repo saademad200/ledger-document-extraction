@@ -434,3 +434,29 @@ split from 36 to 71.
 The lesson is narrow and worth stating plainly: *"the download keeps failing"* was accepted as
 a property of the network for far too long, when it was a property of the download not being
 restartable.
+
+## D-25 · Two certificates is a family of two tests
+
+Splitting certification into a scalar certificate and a line-item certificate created a
+multiplicity problem that was not obvious, because the two populations are *disjoint*: no
+outcome is scored in both. Disjointness makes each certificate individually valid at δ, and
+it is tempting to stop there.
+
+It does not make the *joint* claim valid at δ. `straight_through` — the headline product
+claim, a document posting itself unattended — requires both certificates to hold at once, and
+by the union bound that conjunction is only valid at 2δ. A client told "δ = 0.05" and shown a
+straight-through rate is being told something about the conjunction.
+
+So each certificate is calibrated at δ/2 when both are attempted, and the joint guarantee
+holds at the δ that was asked for. Each certificate records the correction in its own flags,
+so a reader of one certificate in isolation can see that its δ is not the run's δ and why.
+
+The subtle half is *when* the correction is decided: by whether line items were **attempted**,
+never by whether they **succeeded**. Applying the full δ to scalars in runs where line items
+happened to fail their gates would be choosing the correction after seeing the outcome — the
+textbook form of selective inference, and it invalidates precisely the bound it appears to
+protect. The test asserts the delta split from the attempted count, not the issued count.
+
+The cost is real and is paid rather than argued away: scalars now certify against a stricter
+threshold than a single-certificate run would use, and some runs that would have certified at
+δ = 0.05 will not certify at δ = 0.025. That is the correct price for a joint claim.

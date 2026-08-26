@@ -335,3 +335,87 @@ class TestTheApiNeverLeaksAnUncertifiedRowIntoAccepted:
         table = body["uncertified"]["tables"]["rows"]
         assert table["certified"] is False
         assert "no line-item certificate" in table["why_uncertified"]
+
+
+class TestMultiplicityAcrossTheTwoCertificates:
+    """Two certifications on one calibration split is a family of two tests.
+
+    Each is individually valid at delta for its own (disjoint) population, but
+    `straight_through` needs both to hold, and the joint claim is only valid at 2*delta by
+    the union bound. The correction must also be decided by whether line items are
+    ATTEMPTED, never by whether they succeeded -- choosing it after seeing the outcome is
+    selective inference, which invalidates the very bound it appears to protect.
+    """
+
+    @staticmethod
+    def _deltas_used(monkeypatch, *, with_line_items: bool) -> list[float]:  # type: ignore[no-untyped-def]
+        from ledger import bench as bench_module
+        from ledger.bench import BenchRunner, SplitRun
+        from ledger.metrics import FieldOutcome
+
+        def _outcomes() -> list[FieldOutcome]:
+            out = [
+                FieldOutcome(doc_id=f"d{i}", field_name="f", predicted="p", gold="p",
+                             correct=i % 4 != 0, confidence=0.5 + i / 100,
+                             gold_present=True, predicted_present=True,
+                             field_class="scalar")
+                for i in range(40)
+            ]
+            if with_line_items:
+                out += [
+                    FieldOutcome(doc_id=f"d{i}", field_name="li[].x", predicted="p",
+                                 gold="p", correct=i % 5 != 0, confidence=0.4 + i / 200,
+                                 gold_present=True, predicted_present=True,
+                                 field_class="line_item")
+                    for i in range(40)
+                ]
+            return out
+
+        runner = object.__new__(BenchRunner)
+        runner.schema = _schema(_table())
+        runner.alpha = 0.05
+        runner.delta = 0.05
+        runner.tier = "tier3_rigorous"
+        runner.allow_tier1 = True
+        runner.hunter_model = "m"
+        runner.progress = False
+        runner.backend = type("B", (), {"name": "fake"})()
+
+        class _Corpus:
+            name = "c"
+
+            @staticmethod
+            def calibration_halves():  # type: ignore[no-untyped-def]
+                return [], []
+
+            @staticmethod
+            def split_manifest_hash() -> str:
+                return "h"
+
+        runner.corpus = _Corpus()
+
+        def _fake_run_split(documents, **kwargs):  # type: ignore[no-untyped-def]
+            return SplitRun(outcomes=_outcomes(), cost_usd=0.0, tokens=0, cache_hits=0,
+                            n_documents=10, signals=[], labels=[],
+                            evidence_mix={"native_text": 10})
+
+        monkeypatch.setattr(runner, "_run_split", _fake_run_split)
+
+        seen: list[float] = []
+
+        def _spy(outcomes, **kwargs):  # type: ignore[no-untyped-def]
+            seen.append(float(kwargs["delta"]))
+            return None, []
+
+        monkeypatch.setattr(bench_module, "calibrate", _spy)
+        runner.fit_and_certify()
+        return seen
+
+    def test_one_population_uses_the_full_delta(self, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+        assert self._deltas_used(monkeypatch, with_line_items=False) == [0.05]
+
+    def test_two_populations_each_get_half_the_delta(self, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+        """So the JOINT claim -- which is what straight-through rests on -- holds at 0.05."""
+        deltas = self._deltas_used(monkeypatch, with_line_items=True)
+        assert deltas == [0.025, 0.025]
+        assert sum(deltas) == pytest.approx(0.05)
