@@ -101,13 +101,26 @@ class DocumentResult:
     duration_ms: int = 0
     fast_path: bool = False
     tables: dict[str, Any] = field(default_factory=dict)
+    # Names of tables the schema marks required. Line items are not certified, so a document
+    # whose schema requires one can never be straight-through -- see `straight_through`.
+    required_tables: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     sampling_control: str = "none"
 
     @property
     def straight_through(self) -> bool:
-        """Every required field auto-accepted -- the only sense in which a doc 'posts itself'."""
+        """Every required field auto-accepted -- the only sense in which a doc 'posts itself'.
+
+        A schema may also mark a TABLE required. `self.fields` never contains a table, so an
+        earlier version silently ignored those: `/schemas` advertised `line_items` as
+        required while a document with a wholly hallucinated table still reported
+        straight-through. Since line items carry one tied per-document confidence and are
+        outside the certified claim, a required table means this document cannot post itself
+        unattended -- full stop.
+        """
+        if self.required_tables:
+            return False
         required = [f for f in self.fields if f.required]
         return bool(required) and all(f.decision is Decision.AUTO_ACCEPT for f in required)
 
@@ -140,6 +153,7 @@ class DocumentResult:
             "sampling_control": self.sampling_control,
             "n_pages": self.n_pages,
             "straight_through": self.straight_through,
+            "required_tables_block_straight_through": self.required_tables,
             "n_review": self.n_review,
             "cost_usd": self.cost_usd,
             "tokens": self.tokens,
@@ -406,6 +420,13 @@ class LedgerEngine:
             }
 
         warnings = list(ingested.warnings)
+        for tspec in self.schema.tables:
+            if tspec.required:
+                warnings.append(
+                    f"table {tspec.name!r} is marked required, but line items are not "
+                    f"covered by any certificate — this document cannot be straight-through "
+                    f"until a human confirms its rows"
+                )
         for name, payload in tables.items():
             if payload["row_count_agrees"] is False:
                 warnings.append(
@@ -441,6 +462,7 @@ class LedgerEngine:
             duration_ms=hunter.duration_ms + (mapper.duration_ms if mapper else 0),
             fast_path=fast_path,
             tables=tables,
+            required_tables=[t.name for t in self.schema.tables if t.required],
             warnings=warnings,
         )
 

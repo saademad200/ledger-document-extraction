@@ -423,3 +423,73 @@ class TestF2RowFallbackSimilarity:
         assert c.n_matched == 1
         assert c.n_invented_rows == 0
         assert c.n_missed_rows == 0
+
+
+class TestF4F5TablesAreNotVouchedFor:
+    """The API returned line items as a peer of `accepted`, with no status.
+
+    An audit produced a response carrying two wholly fabricated rows with
+    `anchored_rows: 0` — the engine had established that not one row key appeared anywhere
+    on the page — shipped with no confidence, no decision, no provenance and no warning,
+    while `needs_review` was empty. Separately, `/schemas` advertised a table as required
+    while `straight_through` ignored tables entirely.
+    """
+
+    def test_tables_are_returned_under_uncertified(self, tmp_path: Path) -> None:
+        pytest.importorskip("fastapi")
+        from fastapi.testclient import TestClient
+
+        import ledger.api as api_module
+        from ledger.api import SchemaRegistry, build_app
+
+        schema = DocumentSchema.model_validate({
+            "id": "t.v1", "name": "T",
+            "fields": [{"name": "total", "type": "money", "description": "t",
+                        "required": True}],
+            "tables": [{"name": "rows", "description": "r", "columns": [
+                {"name": "name", "type": "string", "description": "n"}]}],
+        })
+        cfg = tmp_path / "configs"
+        cfg.mkdir()
+        (cfg / "t.json").write_text(schema.model_dump_json())
+
+        ghost = {"total": "1,368.00", "rows": [{"name": "GHOST PRODUCT"}]}
+        original = api_module.get_backend
+        api_module.get_backend = lambda *a, **k: FakeBackend([ghost])  # type: ignore[assignment]
+        try:
+            client = TestClient(build_app(SchemaRegistry(cfg)))
+            from reportlab.pdfgen import canvas
+
+            pdf = tmp_path / "i.pdf"
+            c = canvas.Canvas(str(pdf), pagesize=(300, 200))
+            c.drawString(20, 100, "TOTAL DUE: 1,368.00")
+            c.save()
+            body = client.post(
+                "/extract",
+                files={"file": ("i.pdf", pdf.read_bytes(), "application/pdf")},
+                data={"schema_id": "t.v1"},
+            ).json()
+        finally:
+            api_module.get_backend = original  # type: ignore[assignment]
+
+        assert "tables" not in body, "tables must not be a peer of `accepted`"
+        assert body["uncertified"]["tables"]["rows"]["certified"] is False
+        assert body["uncertified"]["tables"]["rows"]["why_uncertified"]
+
+    def test_a_required_table_blocks_straight_through(
+        self, invoice_pdf: Path, perfect_extraction: dict
+    ) -> None:
+        schema = DocumentSchema.model_validate({
+            "id": "t.v1", "name": "T",
+            "fields": [{"name": "total_amount", "type": "money", "description": "t",
+                        "required": True, "aliases": ["TOTAL DUE"]}],
+            "tables": [{"name": "rows", "description": "r", "required": True,
+                        "columns": [{"name": "name", "type": "string",
+                                     "description": "n"}]}],
+        })
+        engine = LedgerEngine(schema, FakeBackend([{"total_amount": "1,368.00", "rows": []}]),
+                              certificate=make_certificate(0.01))
+        result = engine.process(invoice_pdf)
+        assert result.required_tables == ["rows"]
+        assert not result.straight_through
+        assert any("marked required" in w for w in result.warnings)

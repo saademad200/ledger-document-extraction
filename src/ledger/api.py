@@ -189,6 +189,26 @@ def build_app(
             for f in result.fields if f.decision is not Decision.AUTO_ACCEPT
         ]
 
+        # Line items are NOT covered by any certificate: every cell in a table shares one
+        # per-document confidence, which is not a calibratable score. Returning them as a
+        # peer of `accepted` let a caller lift wholly hallucinated rows straight out of the
+        # response -- an audit produced two GHOST PRODUCT rows with `anchored_rows: 0`,
+        # meaning the engine itself had established that not one row key appeared anywhere
+        # on the page, and shipped them anyway with no confidence, decision or warning.
+        # They now sit under `uncertified`, carrying that status in the payload itself.
+        uncertified_tables = {
+            name: {
+                **payload,
+                "certified": False,
+                "why_uncertified": (
+                    "every cell in a table shares one per-document confidence, which cannot "
+                    "be calibrated into a per-cell error bound"
+                ),
+                "rows_located_on_page": payload.get("anchored_rows"),
+            }
+            for name, payload in result.tables.items()
+        }
+
         return JSONResponse({
             # Top level, so a caller cannot miss it.
             "certified": result.calibrated,
@@ -197,7 +217,7 @@ def build_app(
             # declined value out of the same dict as an accepted one.
             "accepted": accepted,
             "needs_review": needs_review,
-            "tables": result.tables,
+            "uncertified": {"tables": uncertified_tables},
             "provenance": {
                 f.name: f.anchor.as_dict() for f in result.fields
             },
