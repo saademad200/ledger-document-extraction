@@ -159,6 +159,23 @@ JPEG-compressed at 70–110 dpi. Calibrated on 30 disjoint documents. `claude-so
 | Silent failures (accepted but wrong documents) | — | **0** |
 | Cost / 1,000 documents | $0.00 | $22.05 |
 
+Corpus `cord` — **CORD-v2, a public third-party corpus we did not build** (Naver Clova AI,
+CC BY-SA 4.0): 87 held-out Indonesian receipts from a 399-document corpus, calibrated on 71
+disjoint documents. This is the stronger of the two claims, because the documents, the ground
+truth and the field conventions are all somebody else's.
+
+| | Free OCR + rules | **Ledger** |
+|---|---|---|
+| Field exact match *(scalar — the set both sides attempt)* | 67.0% | **97.3%** |
+| False-invention rate *(scalar)* | 1.9% | **1.4%** |
+| Field coverage @ risk ≤ 0.05 | — *(impossible)* | **99.6%** |
+| Document straight-through | — *(impossible)* | **97.7%** |
+| **Observed selective risk on held-out data** | — | **0.0250** |
+| Cost / 1,000 documents | $0.00 | $49.31 |
+| Line items — **cells** | ❌ not attempted | 94.9% |
+| Line items — **rows entirely correct** | ❌ not attempted | 84.2% |
+| Line items certified? | — | ❌ **no** — see below |
+
 Full comparisons: **`reports/HEAD_TO_HEAD.md`** (photographs) and
 **`reports/HEAD_TO_HEAD_CORD.md`** (CORD receipts). Both sides scored on identical documents,
 splits and normalisation spec — the script *refuses to run* otherwise — and compared on the
