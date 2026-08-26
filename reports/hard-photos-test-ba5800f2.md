@@ -1,6 +1,6 @@
 # Accuracy report — hard-photos (test)
 
-`hard-photos-test-354778f7` · 2026-08-25T18:27:00.731221+00:00
+`hard-photos-test-ba5800f2` · 2026-08-26T02:43:03.955235+00:00
 
 ## Headline
 
@@ -11,7 +11,7 @@
 | **Field coverage @ risk** | 99.8% | fields |
 | **Document straight-through** | 95.3% | documents |
 | Observed selective risk | 0.0112 | — |
-| Accept threshold | 0.9580 | score |
+| Accept threshold | 0.9576 | score |
 | Silent failures (accepted but wrong docs) | 2 | documents |
 
 > Field coverage and document straight-through are **different numbers**. A document goes straight through only when *every* required field is accepted **and correct**; reading field coverage as a straight-through rate overstates what a client will actually see.
@@ -46,7 +46,7 @@
 | Property | Value |
 |---|---|
 | Tier | tier1_practical |
-| Tier 1 (practical, expected risk) | τ=0.9580, coverage 100.0% |
+| Tier 1 (practical, expected risk) | τ=0.9576, coverage 100.0% |
 | Tier 3 (rigorous, PAC) | τ=n/a, coverage n/a |
 | Measured design effect | 1.64 |
 | Effective sample size | 128 of 210 fields |
@@ -62,7 +62,7 @@
 | Cost / 1,000 documents | $22.05 |
 | Total cost this run | $1.4114 |
 | Tokens (all four usage fields) | 474,710 |
-| Wall time | 3.0s |
+| Wall time | 1.1s |
 | Cache hits | 0 |
 
 ## Pre-registered kill criteria
@@ -85,7 +85,7 @@
 | Schema | `invoice.v1` @ `7671133a1d64974a` |
 | Model | `claude-sonnet-5` |
 | Backend | `claude_cli` |
-| Normalisation spec hash | `65b1937262d1a89e` |
+| Normalisation spec hash | `d61532a5189e22d3` |
 | Split manifest hash | `ac7945e836a5a719` |
 | Threshold source | external_calibration |
 | Sampling control | `none` |

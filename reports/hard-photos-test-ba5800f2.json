@@ -1,6 +1,6 @@
 {
-  "run_id": "hard-photos-test-354778f7",
-  "created_at": "2026-08-25T18:27:00.731221+00:00",
+  "run_id": "hard-photos-test-ba5800f2",
+  "created_at": "2026-08-26T02:43:03.955235+00:00",
   "corpus": "hard-photos",
   "split": "test",
   "schema_id": "invoice.v1",
@@ -9,7 +9,7 @@
   "model": "claude-sonnet-5",
   "backend": "claude_cli",
   "sampling_control": "none",
-  "normalisation_spec_hash": "65b1937262d1a89e",
+  "normalisation_spec_hash": "d61532a5189e22d3",
   "split_manifest_hash": "ac7945e836a5a719",
   "certified": true,
   "certificate": {
@@ -19,7 +19,7 @@
     "alpha": 0.05,
     "delta": 0.05,
     "tier": "tier1_practical",
-    "threshold": 0.9579912534624557,
+    "threshold": 0.9576319472544116,
     "coverage": 1.0,
     "achieved_risk": 0.014285714285714285,
     "n_calibration_documents": 30,
@@ -28,22 +28,22 @@
     "design_effect": 1.6442,
     "n_effective": 127.72,
     "distinct_score_values": 162,
-    "tier1_threshold": 0.9579912534624557,
+    "tier1_threshold": 0.9576319472544116,
     "tier1_coverage": 1.0,
     "tier3_threshold": null,
     "tier3_coverage": null,
     "model": "claude-sonnet-5",
     "backend": "claude_cli",
-    "normalisation_spec_hash": "65b1937262d1a89e",
+    "normalisation_spec_hash": "d61532a5189e22d3",
     "split_manifest_hash": "ac7945e836a5a719",
     "sampling_control": "none",
     "evidence_mix": {
       "ocr": 30
     },
-    "created_at": "2026-08-25T18:26:59.510837+00:00",
+    "created_at": "2026-08-26T02:43:03.518828+00:00",
     "flags": []
   },
-  "certificate_id": "815a7a2d49900194",
+  "certificate_id": "3a10a670e044deef",
   "gate_failures": [],
   "metrics": {
     "n_fields": 448,
@@ -116,7 +116,7 @@
         "n_predicted": 64.0
       }
     },
-    "expected_calibration_error": 0.01072147550623015,
+    "expected_calibration_error": 0.010715813897308801,
     "calibration_bins": [
       {
         "bin_lower": 0.0,
@@ -185,7 +185,7 @@
         "bin_lower": 0.9,
         "bin_upper": 1.0,
         "n": 448.0,
-        "mean_confidence": 0.9758856673509128,
+        "mean_confidence": 0.9758913289598341,
         "accuracy": 0.9866071428571429
       }
     ],
@@ -198,7 +198,7 @@
     "alpha": 0.05,
     "threshold_source": "external_calibration",
     "certified": true,
-    "threshold": 0.9579912534624557,
+    "threshold": 0.9576319472544116,
     "coverage": 0.9977678571428571,
     "selective_risk": 0.011185682326621925,
     "n_accepted": 447,
@@ -213,7 +213,7 @@
   "cost_usd": 1.411421,
   "cost_per_1000_docs": 22.0535,
   "tokens": 474710,
-  "wall_seconds": 2.98,
+  "wall_seconds": 1.11,
   "cache_hits": 0,
   "kill_criteria": {
     "K1": {

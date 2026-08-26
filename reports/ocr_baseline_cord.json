@@ -4,7 +4,7 @@
   "split": "test",
   "n_documents": 40,
   "n_fields": 240,
-  "normalisation_spec_hash": "65b1937262d1a89e",
+  "normalisation_spec_hash": "d61532a5189e22d3",
   "split_manifest_hash": "f9e5130d327a0c55",
   "field_exact_match": 0.6708333333333333,
   "false_invention_rate": 0.030612244897959183,
@@ -54,7 +54,7 @@
     }
   },
   "n_ocr_failed": 0,
-  "wall_seconds": 0.04,
+  "wall_seconds": 0.02,
   "cost_usd": 0.0,
   "has_confidence_model": false,
   "note": "This baseline emits every field with equal certainty. It cannot rank its own answers, so it cannot support selective acceptance at a bounded error rate at any coverage -- the comparison on accuracy alone understates the difference."

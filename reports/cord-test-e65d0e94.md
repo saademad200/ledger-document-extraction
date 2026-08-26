@@ -1,6 +1,6 @@
 # Accuracy report — cord (test)
 
-`cord-test-8068ba81` · 2026-08-25T19:35:34.764314+00:00
+`cord-test-e65d0e94` · 2026-08-26T02:43:02.653690+00:00
 
 ## Headline
 
@@ -23,7 +23,7 @@ Refused because:
 | &nbsp;&nbsp;↳ line_item | 7.8% (6 of 77) |
 | &nbsp;&nbsp;↳ scalar | 0.0% (0 of 98) |
 | Validated-but-wrong rate | 0.0% (n=137) |
-| Expected calibration error | 0.0594 |
+| Expected calibration error | 0.0697 |
 | Fields scored | 580 |
 | Documents | 40 |
 
@@ -66,7 +66,7 @@ Refused because:
 | Cost / 1,000 documents | $45.04 |
 | Total cost this run | $1.8014 |
 | Tokens (all four usage fields) | 529,925 |
-| Wall time | 1.2s |
+| Wall time | 0.5s |
 | Cache hits | 0 |
 
 ## Pre-registered kill criteria
@@ -89,7 +89,7 @@ Refused because:
 | Schema | `cord_receipt.v2` @ `def6c486eb7efe61` |
 | Model | `claude-sonnet-5` |
 | Backend | `claude_cli` |
-| Normalisation spec hash | `65b1937262d1a89e` |
+| Normalisation spec hash | `d61532a5189e22d3` |
 | Split manifest hash | `f9e5130d327a0c55` |
 | Threshold source | derived_in_sample |
 | Sampling control | `none` |

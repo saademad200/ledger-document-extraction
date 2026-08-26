@@ -314,6 +314,49 @@ comparison across unequal populations is invalid in whichever direction it happe
 
 ---
 
+## D-21 · A guard that is never called tests exactly as well as no guard
+**Date:** 2026-08-26
+
+Two of this round's fixes were written correctly and did nothing, because the code that
+called them was never wired in:
+
+* The page cap was implemented, typed, linted and committed — and the call site never
+  inserted. It only surfaced by running the auditor's actual 3,000-page bomb, which sailed
+  through in 1.0s.
+* Earlier, the label-conflict damping was added to a function shape an earlier edit had
+  already replaced, so the patch silently applied to nothing.
+
+Both passed review, `ruff`, `mypy --strict` and the full suite. Neither would have been
+caught by any of them.
+
+**Rule:** after adding a guard, run the input it exists to stop and confirm it *fires*. The
+assertion is not "the code exists" but "the bad thing is now refused".
+
+---
+
+## D-22 · Ten findings, two audits, one pattern
+**Date:** 2026-08-26
+
+Across both adversarial audits, fourteen confirmed findings. Sorting them by cause:
+
+| Cause | Count | Examples |
+|---|---|---|
+| A defence with a hole in it | 5 | alias `Total` owning `Total Discount`; validation guard an AND; agreement overriding an absent anchor |
+| A metric measuring the wrong population | 4 | invention rate's denominator manufactured by over-generation; head-to-head across unequal field sets; K6 over type-checks; mixed-scope overwrite |
+| Honest machinery never published | 2 | invented/missed rows computed and discarded; row precision/recall in no report path |
+| Our own instrument wrong | 2 | 47 unparseable Rupiah values charged to the model; `1 kr 50` → 150 |
+| Resource/robustness | 1 | blocking event loop, no page cap |
+
+**Only five of fourteen were the model doing something wrong.** The rest were the harness
+measuring, reporting, or guarding incorrectly — and every one of them passed a full green
+suite, because a test written by the author of a defect encodes the same belief the defect
+does.
+
+That is the argument for the independent adversary, stated as a number rather than a
+principle.
+
+---
+
 ## Open
 
 - **CORD not yet run.** The headline claim waits on it; it is the corpus with a directly

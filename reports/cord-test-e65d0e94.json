@@ -1,6 +1,6 @@
 {
-  "run_id": "cord-test-8068ba81",
-  "created_at": "2026-08-25T19:35:34.764314+00:00",
+  "run_id": "cord-test-e65d0e94",
+  "created_at": "2026-08-26T02:43:02.653690+00:00",
   "corpus": "cord",
   "split": "test",
   "schema_id": "cord_receipt.v2",
@@ -9,7 +9,7 @@
   "model": "claude-sonnet-5",
   "backend": "claude_cli",
   "sampling_control": "none",
-  "normalisation_spec_hash": "65b1937262d1a89e",
+  "normalisation_spec_hash": "d61532a5189e22d3",
   "split_manifest_hash": "f9e5130d327a0c55",
   "certified": false,
   "certificate": null,
@@ -112,7 +112,7 @@
         "n_predicted": 40.0
       }
     },
-    "expected_calibration_error": 0.059391556432820944,
+    "expected_calibration_error": 0.06973638401902785,
     "calibration_bins": [
       {
         "bin_lower": 0.0,
@@ -131,9 +131,9 @@
       {
         "bin_lower": 0.2,
         "bin_upper": 0.3,
-        "n": 16.0,
+        "n": 24.0,
         "mean_confidence": 0.25,
-        "accuracy": 1.0
+        "accuracy": 0.875
       },
       {
         "bin_lower": 0.3,
@@ -152,9 +152,9 @@
       {
         "bin_lower": 0.5,
         "bin_upper": 0.6,
-        "n": 24.0,
+        "n": 20.0,
         "mean_confidence": 0.5,
-        "accuracy": 0.75
+        "accuracy": 0.85
       },
       {
         "bin_lower": 0.6,
@@ -166,9 +166,9 @@
       {
         "bin_lower": 0.7,
         "bin_upper": 0.8,
-        "n": 0.0,
-        "mean_confidence": NaN,
-        "accuracy": NaN
+        "n": 16.0,
+        "mean_confidence": 0.75,
+        "accuracy": 1.0
       },
       {
         "bin_lower": 0.8,
@@ -180,9 +180,9 @@
       {
         "bin_lower": 0.9,
         "bin_upper": 1.0,
-        "n": 500.0,
-        "mean_confidence": 0.9728942294620723,
-        "accuracy": 0.966
+        "n": 480.0,
+        "mean_confidence": 0.9675981556896587,
+        "accuracy": 0.9645833333333333
       }
     ],
     "validated_but_wrong": {
@@ -190,7 +190,7 @@
       "n_validated": 137.0,
       "n_wrong": 0.0
     },
-    "distinct_score_values": 164,
+    "distinct_score_values": 166,
     "alpha": 0.05,
     "threshold_source": "derived_in_sample",
     "certified": false,
@@ -222,7 +222,7 @@
   "cost_usd": 1.801437,
   "cost_per_1000_docs": 45.0359,
   "tokens": 529925,
-  "wall_seconds": 1.17,
+  "wall_seconds": 0.54,
   "cache_hits": 0,
   "kill_criteria": {
     "K1": {
