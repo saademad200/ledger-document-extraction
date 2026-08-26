@@ -20,13 +20,14 @@
   "tier3_coverage": null,
   "model": "claude-sonnet-5",
   "backend": "claude_cli",
-  "normalisation_spec_hash": "d61532a5189e22d3",
+  "normalisation_spec_hash": "4250bb3146941889",
   "split_manifest_hash": "ac7945e836a5a719",
   "sampling_control": "none",
+  "scope": "scalar_fields",
   "evidence_mix": {
     "ocr": 30
   },
-  "created_at": "2026-08-26T02:43:03.518828+00:00",
+  "created_at": "2026-08-26T03:40:08.014366+00:00",
   "flags": [],
-  "certificate_id": "3a10a670e044deef"
+  "certificate_id": "adaad8c3eb073df2"
 }

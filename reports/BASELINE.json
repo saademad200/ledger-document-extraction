@@ -1,6 +1,6 @@
 {
-  "run_id": "hard-photos-test-ba5800f2",
-  "created_at": "2026-08-26T02:43:03.955235+00:00",
+  "run_id": "hard-photos-test-307d077b",
+  "created_at": "2026-08-26T03:40:08.549610+00:00",
   "corpus": "hard-photos",
   "split": "test",
   "schema_id": "invoice.v1",
@@ -9,7 +9,7 @@
   "model": "claude-sonnet-5",
   "backend": "claude_cli",
   "sampling_control": "none",
-  "normalisation_spec_hash": "d61532a5189e22d3",
+  "normalisation_spec_hash": "4250bb3146941889",
   "split_manifest_hash": "ac7945e836a5a719",
   "certified": true,
   "certificate": {
@@ -34,16 +34,19 @@
     "tier3_coverage": null,
     "model": "claude-sonnet-5",
     "backend": "claude_cli",
-    "normalisation_spec_hash": "d61532a5189e22d3",
+    "normalisation_spec_hash": "4250bb3146941889",
     "split_manifest_hash": "ac7945e836a5a719",
     "sampling_control": "none",
+    "scope": "scalar_fields",
     "evidence_mix": {
       "ocr": 30
     },
-    "created_at": "2026-08-26T02:43:03.518828+00:00",
+    "created_at": "2026-08-26T03:40:08.014366+00:00",
     "flags": []
   },
-  "certificate_id": "3a10a670e044deef",
+  "certificate_id": "adaad8c3eb073df2",
+  "line_item_certificate": null,
+  "line_item_certificate_id": null,
   "gate_failures": [],
   "metrics": {
     "n_fields": 448,
@@ -213,7 +216,7 @@
   "cost_usd": 1.411421,
   "cost_per_1000_docs": 22.0535,
   "tokens": 474710,
-  "wall_seconds": 1.11,
+  "wall_seconds": 1.25,
   "cache_hits": 0,
   "kill_criteria": {
     "K1": {
@@ -246,6 +249,18 @@
       "observed": 0.0,
       "observed_str": "0.0000",
       "bound": 0.05,
+      "tripped": false
+    },
+    "K8": {
+      "criterion": "false-invention rate > 5% in ANY field class (K4 per class)",
+      "release_blocker": true,
+      "observed": 0.0,
+      "observed_str": "0.0000 (scalar: 0 of 39)",
+      "bound": 0.05,
+      "worst_class": "scalar",
+      "per_class": {
+        "scalar": 0.0
+      },
       "tripped": false
     },
     "K6": {
