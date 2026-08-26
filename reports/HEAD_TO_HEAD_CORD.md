@@ -61,7 +61,7 @@ The baseline is RapidOCR (PaddleOCR models) plus a label-keyed rule set — deli
 
 ## Provenance
 
-- Ledger report: `cord-test-8b9cd4ce.json` · model `claude-sonnet-5` · backend `claude_cli`
+- Ledger report: `cord-test-69811c4c.json` · model `claude-sonnet-5` · backend `claude_cli`
 - Baseline report: `ocr_baseline_cord.json` · `rapidocr + rules`
 - Normalisation spec: `4250bb3146941889`
 - Split manifest: `a3e00f16920a80fe`

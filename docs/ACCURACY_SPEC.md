@@ -134,6 +134,15 @@ honest.
 | **K5** | Ledger fails to beat Tesseract on the hard-case corpus | Publish the loss and drop the head-to-head claim. Do not re-pick the corpus. |
 | **K6** | Validated-but-wrong rate **> 10%** | Validation is misleading users; cap its score contribution further and say so in the report. |
 | **K8** | False-invention rate **> 5% in ANY field class** | Release blocker for that class. Added after CORD showed scalar 1.4% and line items 5.5% pooling to a passing 3.4% — a pooled rate lets a passing population carry a failing one. K4 is untouched: K8 is strictly harder, never a narrowing. |
+
+**K8 status: TRIPPED on CORD** (line items, 5.5%, 11 of 199 absent cells). Disposition: the
+tripped class carries no certificate, so nothing in it can auto-accept — every line-item row
+routes to review and a required table blocks straight-through. The blocker therefore blocks
+what the missing certificate already blocks, and does not block the scalar claim, which is a
+separate population with its own certificate at 1.4%. This reasoning is written down rather
+than left implicit because it is the shape of argument normally used to explain away an
+inconvenient number; what makes it legitimate here is that the population separation is
+mechanical and predates the result.
 | **K7** | Cost/1,000 docs exceeds Textract's published per-page rate | The cost claim dies; report it. |
 
 **K3 and K4 are release blockers.** The rest narrow the claim rather than blocking the release.

@@ -333,6 +333,23 @@ documents. The route in was `curl -C -` against the parquet shards: they are ~45
 dropped repeatedly, but they are *resumable* and the row API is not. Corpus 200 → 399,
 calibration split 36 → 71, and the certificate followed.
 
+**A release blocker is currently tripped, and here is the disposition.** K8 — "false-invention
+rate > 5% in *any* field class" — trips on CORD's line items at **5.5% (11 of 199 absent
+cells)**. K4, the pre-registered aggregate, clears at 3.4%, and that gap is the entire reason
+K8 exists: pooling a passing population with a failing one produces a passing number, and
+adding scalar fields to a schema could extinguish a line-item invention problem arithmetically.
+K4 was left exactly as written — a criterion rewritten the moment it trips is not a criterion —
+and K8 was added as a strictly harder test.
+
+The disposition: **the tripped class has no certificate**, so nothing in it can auto-accept.
+Every line-item row routes to human review, and a schema marking a table required cannot post
+a document unattended. The blocker therefore blocks straight-through processing of line items,
+which the missing certificate already blocks by a separate mechanism. It does **not** block the
+scalar claim, which is a different population with its own certificate and a 1.4% invention
+rate. That argument is stated rather than assumed, because it is exactly the shape of reasoning
+that gets used to explain away an inconvenient number — the thing that makes it legitimate here
+is that the separation is mechanical and predates the result, not that it is convenient.
+
 **Line items are certified separately, and on CORD they do not certify.** They are calibrated
 at **row** granularity — a row counts as correct only when every cell in it is correct —
 because every cell in a row shares that row's confidence, so a per-cell bound would claim an
