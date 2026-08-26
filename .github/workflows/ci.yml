@@ -76,6 +76,86 @@ jobs:
             "tests/test_engine.py::TestValidationCannotCertifyAlone" \
             "tests/test_engine.py::TestUncalibratedRefusal" -q
 
+      # Each step below names tests by string. A renamed class would make the step vacuously
+      # green if pytest treated an unmatched selector as "nothing to do" -- it does not, it
+      # exits 4, which is verified rather than assumed. That distinction is the whole
+      # difference between a guard and a decoration (D-21).
+      #
+      # A row reaches `accepted` only by clearing a real threshold from a real certificate.
+      # Named here rather than left inside the general test count because it is the barrier
+      # that a live audit once got past: two GHOST PRODUCT rows shipped as peers of accepted
+      # fields, with the engine's own evidence saying no row key appeared on the page.
+      - name: An uncertified row cannot reach `accepted`
+        run: |
+          .venv/bin/python -m pytest \
+            "tests/test_row_confidence.py::TestTheApiNeverLeaksAnUncertifiedRowIntoAccepted" \
+            "tests/test_row_confidence.py::TestTheTableCertificateIsEnforced" -q
+
+      # The bound is read off order statistics, so the score must vary at the granularity it
+      # is calibrated at, and the delta must be split across the two certificates.
+      - name: Line-item certification stays honest
+        run: |
+          .venv/bin/python -m pytest \
+            "tests/test_row_confidence.py::TestLineItemsAreCalibratedAtRowGranularity" \
+            "tests/test_row_confidence.py::TestMultiplicityAcrossTheTwoCertificates" \
+            "tests/test_row_confidence.py::TestK8CatchesWhatThePooledRateHides" -q
+
+  packaging:
+    name: wheel installs outside the repo
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Builds the wheel and imports it from a DIFFERENT directory with a clean interpreter.
+      # Running the test suite from the repo root proves the source tree works; it does not
+      # prove the package does. A missing entry in the wheel's file list passes every test
+      # and fails on a client's machine.
+      - name: Build and install into a clean environment
+        run: |
+          pip install --quiet build
+          python -m build --wheel
+          python -m venv /tmp/wheelcheck
+          /tmp/wheelcheck/bin/pip install --quiet dist/*.whl
+
+      - name: Import and run from outside the source tree
+        run: |
+          cd /tmp
+          /tmp/wheelcheck/bin/python - <<'PY'
+          from ledger.normalise import spec_hash, normalise, FieldType
+          from ledger.engine import LedgerEngine, _row_confidence
+          from ledger.validate import validate_row
+          from ledger.schema import DocumentSchema, FieldSpec, TableSpec, ValidationRule
+
+          assert spec_hash() == "4250bb3146941889", spec_hash()
+          assert normalise("1 x", FieldType.NUMBER, locale="id") == 1
+
+          table = TableSpec(
+              name="li", description="d",
+              columns=[FieldSpec(name="a", description="a"),
+                       FieldSpec(name="q", description="q", type="number"),
+                       FieldSpec(name="u", description="u", type="money"),
+                       FieldSpec(name="t", description="t", type="money")],
+              row_rules=[ValidationRule(name="m", kind="product", fields=["q", "u"],
+                                        target="t", tolerance=0.02)],
+          )
+          schema = DocumentSchema(id="x", name="x", description="d",
+                                  fields=[FieldSpec(name="f", description="f")],
+                                  tables=[table])
+          report = validate_row({"a": "x", "q": "2", "u": "5", "t": "10"}, table, schema)
+          assert report.field_status("t") is True
+          assert _row_confidence(
+              {"key_anchored": True, "key_strength": 1.0, "cells_located": 3,
+               "cells_total": 3, "cells_strength": 3.0, "mapper_corroborated": True,
+               "rules_ok": True},
+              row_count_agrees=True,
+          ) > 0.8
+          print("wheel OK")
+          PY
+          /tmp/wheelcheck/bin/ledger --help > /dev/null
+
   benchmark-regression:
     name: accuracy regression gate
     runs-on: ubuntu-latest
