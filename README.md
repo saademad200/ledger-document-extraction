@@ -227,7 +227,7 @@ be calibrated.** With zero errors there is nothing for the confidence model to l
 score distribution collapses, and the tie-mass gate correctly refuses to issue a threshold.
 Certification needs mistakes to calibrate against.
 
-#### Independently attacked
+#### Independently attacked — twice
 
 An independent adversarial audit was tasked with killing the five central claims. Against a
 fully green 279-test suite it **confirmed four**, with working reproductions:
@@ -239,13 +239,26 @@ fully green 279-test suite it **confirmed four**, with working reproductions:
 | F3 | Fields that could not be checked at all were auto-accepted, while the output's own warning said they could not be | **fixed** |
 | F7 | The validation guard was an AND that any agreeing pair disabled — including on the unverifiable anchor it named | **fixed** |
 
-Two claims **survived**: no test-set leakage path exists, and `metrics.py` is genuinely
-hand-verified. One finding was **examined and rejected** with the reasoning recorded, rather
-than fixed to look responsive.
+A **second audit** then attacked the surface added afterwards — tables, the HTTP service, the
+currency rules, the calibration scoping — and refuted four of five claims:
 
-Every kill is now a regression test written from the auditor's own reproduction script, and
-each fix was verified by re-running *their* scripts, not only mine. Details in
-`docs/DECISIONS.md` and `CHANGELOG.md`.
+| | Finding | Status |
+|---|---|---|
+| F1 | Alias `Total` **owned** a printed `Total Discount`, so a discount line was accepted as the invoice total at 0.98, straight-through — **5,000 instead of 48,000** on the shipped schema | **fixed** |
+| F2 | Invented and missed rows were **structurally impossible** whenever row counts matched; a table of entirely wrong rows scored precision 1.0, recall 1.0 | **fixed** |
+| F4 | The API returned fabricated line items — `anchored_rows: 0`, the engine's own verdict — as a peer of `accepted`, with no status | **fixed** |
+| F8 | One request blocked the whole service; a valid **1.3 MB, 3,000-page PDF** hung it indefinitely | **fixed** |
+| F10 | `1 kr 50` parsed to **150**, `6 ft 2` to **62** — a currency code between two numbers concatenated the digits | **fixed** |
+| F3 | The change that cleared K4 also cost line-item recall, 89.2% → 84.3%, and I reported only the improvement | **corrected** |
+
+All ten findings addressed, each with a regression test written from the auditor's own
+reproduction and verified by re-running *their* script rather than only mine.
+
+**The pattern is worth more than the individual bugs.** Across both audits, fourteen
+confirmed findings — and **only five were the model doing something wrong.** The rest were
+the harness measuring, reporting, or guarding incorrectly, and every one of them passed a
+fully green test suite. A test written by the author of a defect encodes the same belief the
+defect does. Details in `docs/DECISIONS.md` and `CHANGELOG.md`.
 
 #### CORD: two blockers fired, both cleared
 
