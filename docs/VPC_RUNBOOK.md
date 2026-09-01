@@ -1,0 +1,154 @@
+# Private-VPC Deployment & Pilot Runbook
+
+How to run Ledger inside a client's own environment on the client's own model key, and how the
+two-step pilot motion (Shadow Audit → certified pilot) actually executes. This is the launch
+product — single-tenant, the client pays inference directly, no data leaves their boundary
+beyond the model call. See `docs/ELEVATION_PLAN.md` for why this shape was chosen over a
+metered cloud API.
+
+Every claim here matches the code as shipped; where something is not yet built it says so.
+
+---
+
+## 0. What the client is buying
+
+A container that turns their documents into structured data and, for every field, tells them
+whether it can be posted unattended or needs review — with a certified error bound on what it
+auto-accepts, once calibrated on their data. It runs in their VPC, on their Anthropic key.
+
+---
+
+## 1. Prerequisites
+
+- Docker (or a K8s cluster; a Helm chart is roadmap — today it is a single container).
+- An **Anthropic API key** owned by the client — Ledger's paid path runs on `anthropic_sdk`,
+  **never** the developer's personal Claude subscription (the service refuses to start in that
+  combination — see §4). For strict data-residency, point the SDK backend at Anthropic on
+  **Bedrock/Vertex in the client's own cloud** (wiring that backend variant is roadmap; BYOK
+  direct-to-Anthropic is the shipped path).
+- `poppler-utils` — already in the image (free page rendering; no paid OCR anywhere).
+
+## 2. Build & smoke-test the image
+
+```bash
+docker build -t ledger:pilot .
+docker run --rm ledger:pilot --help          # CLI entrypoint
+```
+
+## 3. Configure (environment)
+
+| Variable | Purpose | Launch setting |
+|---|---|---|
+| `LEDGER_API_KEYS` | comma-separated API keys; enables auth | **set it** — see §4 |
+| `LEDGER_BACKEND` | `anthropic_sdk` or `claude_cli` | **`anthropic_sdk`** in any deployment |
+| `ANTHROPIC_API_KEY` | the client's model key | client-provided secret |
+| `LEDGER_CONFIG_DIR` | schema directory | `/app/configs` (or a mounted dir) |
+| `LEDGER_CERT_DIR` | calibration certificates | mount once calibrated (§7) |
+| `LEDGER_PERSIST_TRANSCRIPTS` | write extracted values to disk | **unset** (off) unless the client accepts the retention/encryption obligation |
+| `LEDGER_ALLOW_OPEN` | permit a keyless paid backend | **unset** — do not run open in production |
+
+## 4. The security posture, and the guards that enforce it
+
+The service fails closed on the two dangerous configurations, at startup, by design:
+
+- **Keys set + `claude_cli`** → refuses to start. The personal subscription is not a resale
+  license, has no BAA, and no tenant separation; it must never serve client traffic.
+- **Paid backend + no keys** (and no `LEDGER_ALLOW_OPEN=1`) → refuses to start. An
+  unauthenticated billable extraction endpoint is an open door.
+
+Auth: every `/extract` and `/schemas` call requires `X-API-Key: <key>` or
+`Authorization: Bearer <key>` (scheme case-insensitive), constant-time compared, fail-closed.
+`/health` is public and reports `"auth"` and `"transcript_persistence"` so an operator can
+confirm the posture. With no keys the service logs a loud `AUTH DISABLED` warning.
+
+Data at rest: with transcript persistence off (the default), **no client document and no
+extracted value is written to disk beyond the request** — the upload temp file and page
+renders are deleted, and the benchmark transcript cache is disabled on the service. Only page
+hashes ever reach logs.
+
+**Known gap, stated plainly:** there is no per-key rate limit or concurrency cap yet. Fine
+while key-holders are trusted pilot partners; add a quota gate before an untrusted prospect
+gets a key.
+
+## 5. Run the service
+
+```bash
+docker run -d --name ledger \
+  -e LEDGER_API_KEYS="$(openssl rand -hex 16)" \
+  -e LEDGER_BACKEND=anthropic_sdk \
+  -e ANTHROPIC_API_KEY="<client key>" \
+  -e LEDGER_CONFIG_DIR=/app/configs \
+  -p 8000:8000 \
+  --entrypoint uvicorn ledger:pilot \
+  ledger.api:create_app --factory --host 0.0.0.0 --port 8000
+
+curl -s localhost:8000/health | jq        # expect auth:"enabled", transcript_persistence:"off"
+curl -s localhost:8000/schemas -H "X-API-Key: <key>" | jq
+```
+
+## 6. Step one — the Shadow Audit (label-free, wins the room)
+
+The wedge needs **no labels and no certificate**. It judges the values the client's current
+tool already posted against each document's own pixels, entirely with local anchoring (zero
+model calls), and reports the exposure.
+
+```bash
+# their historical documents + a CSV/JSON dump of what their current tool posted
+docker run --rm -v "$PWD/client_docs:/data" -v "$PWD/out:/out" \
+  --entrypoint python ledger:pilot /app/scripts/shadow_audit.py \
+    --corpus /data/manifest.json --schema /app/configs/invoice.json \
+    --incumbent /data/incumbent.csv --id-column doc_id \
+    --out /out/shadow_audit.md
+```
+
+Output: counts of **invented** (posted value on no page), **contradicted** (posted under the
+wrong field's label), and **validation failures** (arithmetic that doesn't reconcile), plus
+money-at-risk (the largest exposed money value per document, summed — never overlapping fields
+double-counted) and page-citable examples.
+
+Two honesty rules baked into the tool, so the number survives scrutiny on the call:
+- The report states in its own words that it is an **exposure estimate, not a certified bound**
+  (there are no labels).
+- **Confident "invented" detection needs a native text layer.** On scanned/photographed docs,
+  a value that fails to match the OCR is reported as **unverifiable**, not invented — OCR
+  mangles totals and dates, and telling a prospect they fabricated a value that is really there
+  is the one thing this product must never do (D-30). Qualify scan-heavy prospects accordingly;
+  the confident wedge is strongest on digital/emailed PDFs.
+
+## 7. Step two — the certified pilot
+
+Converting the audit into a paying pilot needs a **certificate on the client's own ongoing
+flow**, which requires their labelled calibration set (~200 documents; ~40 calibration — see
+`reports/calibration_size_study.json`). Bake the labelling requirement into the SOW exactly as
+`PRODUCT.md` does.
+
+```bash
+docker run --rm -v "$PWD/client_docs:/data" -v "$PWD/certs:/certs" \
+  -e LEDGER_BACKEND=anthropic_sdk -e ANTHROPIC_API_KEY="<client key>" ledger:pilot \
+  bench --corpus /data/client_manifest.json --schema /app/configs/<schema>.json \
+  --alpha 0.05 --allow-tier1 --publish-certs /certs
+# then restart the service with LEDGER_CERT_DIR=/certs; it now auto-accepts above the threshold
+```
+
+**Set expectations precisely** (this is a feature, not an apology): the certified guarantee
+that ships today is **Tier-1** — an expectation bound `E[risk] ≤ α` at α=0.05 on scalar
+fields, marginal over the calibration distribution. It is **not** the finite-sample PAC/δ bound
+(Tier-3), which is not reachable at current corpus sizes (D-29); do not promise δ. Line items
+are delivered as reviewed output and are **not** certified (D-27). On the client's first batch,
+before calibration, everything routes to review — the certified claim delivers nothing until
+their data is labelled, and saying so is the product working as designed.
+
+## 8. Operating notes
+
+- A schema/model/normalisation-spec change invalidates certificates rather than silently
+  reusing an old threshold — re-run §7 after any such change.
+- Drift: today the engine refuses to auto-accept a document whose page-evidence type was not in
+  the calibration set (a categorical gate). True score-distribution drift monitoring (PSI/KS) is
+  roadmap.
+- Support and upgrades: version the image; migrate certificates on any schema change.
+
+---
+
+*Shipped vs roadmap is called out inline. The one-line summary: a single container, on the
+client's key, auth on, transcripts off, Shadow Audit first, certificate second — and every
+guarantee stated at exactly the tier that is real.*

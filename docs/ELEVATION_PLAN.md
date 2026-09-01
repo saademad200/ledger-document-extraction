@@ -141,7 +141,7 @@ NOW  0–6 WEEKS  — sell one audit, sign one pilot
     N3  ☐ Batch hardening for 10k docs (resume, per-doc isolation, cost cap, Batch API)
     N4  ☐ Re-run the adversarial audit (tables/API/currency) — trust insurance
     N5  ☐ Labelling loop → scoped certificate on the customer's own ~200 docs
-    N6  ☐ VPC deployment runbook (existing Docker image on the client's key)
+    N6  ✅ VPC deployment + pilot runbook (docs/VPC_RUNBOOK.md); Docker image now installs the api extra
     N7  ◐ K3 status / honest diagnostics — refusal diagnostic fixed (D-29); δ-on-Tier-1 labeling + ECE
         surfacing remain
     N8  ☐ Fintech outreach kit + target list — start day one, runs in parallel

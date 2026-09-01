@@ -12,7 +12,9 @@ WORKDIR /app
 # Dependency layer first so source edits do not invalidate the install.
 COPY pyproject.toml README.md ./
 COPY src ./src
-RUN pip install --no-cache-dir -e ".[ocr]"
+# ocr = local anchoring substrate for scans; api = the FastAPI service the VPC product runs.
+# Both are needed in a deployable image: the CLI, the Shadow Audit, and the HTTP service.
+RUN pip install --no-cache-dir -e ".[ocr,api]"
 
 COPY configs ./configs
 COPY scripts ./scripts
