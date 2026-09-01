@@ -128,20 +128,22 @@ P0  MUST FIX BEFORE ANY CLIENT DOCUMENT OR FURTHER SEND  (days–2 wks)
          PAC bound via pre-registered single-threshold Learn-then-Test (see below).
     P0.3 ✅ API auth (X-API-Key / Bearer, fail-closed, open-mode announced on /health)
     P0.4 ✅ Killed the plaintext-PII cache leak (service runs cache-disabled; opt-in only); comment fixed
-    P0.5 ◐ Default deploy to anthropic_sdk / forbid claude_cli in the service — auth+cache done;
-         backend default flip remains (create_app still defaults claude_cli for dev)
-    P0.6 ◐ PRODUCT.md redaction/local-only now honestly marked build-to-order (not shipped); the `pii`
-         flag consumer (real field-level redaction across CLI/API/batch) remains to build
+    P0.5 ✅ Production fails closed on personal-sub-with-keys AND paid-backend-without-keys
+         (create_app guards, both directions). claude_cli remains the keyless dev default only.
+    P0.6 ◐ PRODUCT.md + Dockerfile redaction/local-only claims made honest (build-to-order, not
+         shipped); real field-level redaction across CLI/API/batch remains to build (the `pii` flag)
 
 NOW  0–6 WEEKS  — sell one audit, sign one pilot
     N1  ✅ Shadow-Audit exposure-report generator — built, validated (0 false-invention on native text;
-        OCR gate per D-30), scripts/shadow_audit.py + tests
-    N2  ☐ Incumbent-output importer (their ERP/tool CSV → diff vs provenance) — script takes --incumbent
-        JSON today; a CSV/ERP importer remains
+        OCR gate D-30), adversarially reviewed + hardened (per-doc-max $ exposure, crash-safe on bad
+        records). src/ledger/shadow_audit.py, scripts/shadow_audit.py, tests
+    N2  ✅ Incumbent-output importer — --incumbent accepts CSV (a prospect's real export) or JSON
     N3  ☐ Batch hardening for 10k docs (resume, per-doc isolation, cost cap, Batch API)
-    N4  ☐ Re-run the adversarial audit (tables/API/currency) — trust insurance
+    N4  ◐ Adversarial audit — an independent review of the NEW auth + Shadow Audit code ran and its
+        findings (F1–F6) are fixed; a full tables/API/currency re-audit remains
     N5  ☐ Labelling loop → scoped certificate on the customer's own ~200 docs
-    N6  ✅ VPC deployment + pilot runbook (docs/VPC_RUNBOOK.md); Docker image now installs the api extra
+    N6  ✅ VPC deployment + pilot runbook (docs/VPC_RUNBOOK.md); image now installs the api extra;
+        §5 service flow verified live
     N7  ◐ K3 status / honest diagnostics — refusal diagnostic fixed (D-29); δ-on-Tier-1 labeling + ECE
         surfacing remain
     N8  ☐ Fintech outreach kit + target list — start day one, runs in parallel
@@ -159,6 +161,14 @@ LATER  6–12 MONTHS — only on proven signal
     L3  Logistics — iff line-item cert (X3) + multi-doc-per-page segmentation land
     L4  Healthcare/HIPAA — iff a named, funded partner co-funds it + a handwriting benchmark
 ```
+
+### Shipped this session (summary)
+Security P0 (auth + PII-cache-off + both-direction production guards, adversarially reviewed);
+the Tier-3 honesty half (α=0.01 verified, self-contradicting diagnostic fixed, D-29); the
+Shadow-Audit wedge built, validated and hardened (D-30 + F1–F6); a deployable image + verified
+VPC pilot runbook; CSV incumbent import; and PRODUCT.md/Dockerfile honesty fixes. Remaining
+launch-critical work is the deck edit (owner, on the .pptx), the real PAC-bound LTT (careful
+core change, specced in §5), N3/N5/N8, and the field-level-redaction consumer.
 
 RICE detail and per-phase success metrics are in `docs/elevation/product-roadmap.md`.
 
