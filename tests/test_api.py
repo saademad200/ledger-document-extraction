@@ -228,3 +228,73 @@ class TestResponseShape:
         monkeypatch.setattr(api_module, "get_backend",
                             lambda *a, **k: FakeBackend([dict(TRUTH)]))
         json.dumps(self._extract(config_dir, None, invoice_pdf))
+
+
+class TestAuthAndPrivacy:
+    """Two Critical pre-launch fixes: the service must not be an unauthenticated document
+    endpoint, and it must not silently persist extracted PII to disk. See docs/elevation/
+    security.md."""
+
+    def _client(self, config_dir: Path, monkeypatch, **kw) -> TestClient:  # type: ignore[no-untyped-def]
+        import ledger.api as api_module
+        from ledger.api import SchemaRegistry, build_app
+        monkeypatch.setattr(api_module, "get_backend",
+                            lambda *a, **k: FakeBackend([dict(TRUTH)]))
+        return TestClient(build_app(SchemaRegistry(config_dir, None), **kw))
+
+    def test_open_mode_is_allowed_but_announced(self, config_dir: Path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+        """No keys configured => dev/open mode, but /health says so rather than hiding it."""
+        c = self._client(config_dir, monkeypatch)
+        health = c.get("/health").json()
+        assert health["auth"] == "disabled"
+        assert health["transcript_persistence"] == "off"
+        assert c.get("/schemas").status_code == 200  # open mode: reachable
+
+    def test_configured_keys_are_enforced_on_schemas_and_extract(
+        self, config_dir: Path, invoice_pdf: Path, monkeypatch
+    ) -> None:  # type: ignore[no-untyped-def]
+        c = self._client(config_dir, monkeypatch, api_keys={"secret-key"})
+        assert c.get("/health").json()["auth"] == "enabled"
+        # No key => 401 on both protected routes.
+        assert c.get("/schemas").status_code == 401
+        r = c.post("/extract",
+                   files={"file": ("i.pdf", invoice_pdf.read_bytes(), "application/pdf")},
+                   data={"schema_id": "invoice.v1"})
+        assert r.status_code == 401
+        # Wrong key => 401.
+        assert c.get("/schemas", headers={"X-API-Key": "nope"}).status_code == 401
+        # Correct key (both header styles) => allowed.
+        assert c.get("/schemas", headers={"X-API-Key": "secret-key"}).status_code == 200
+        assert c.get("/schemas",
+                     headers={"Authorization": "Bearer secret-key"}).status_code == 200
+
+    def test_health_is_public_even_when_auth_is_on(self, config_dir: Path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+        c = self._client(config_dir, monkeypatch, api_keys={"k"})
+        assert c.get("/health").status_code == 200
+
+    def test_service_does_not_persist_transcripts_by_default(
+        self, config_dir: Path, invoice_pdf: Path, monkeypatch, tmp_path
+    ) -> None:  # type: ignore[no-untyped-def]
+        """The PII-at-rest fix: the default backend cache must be disabled on the service so
+        extracted field values are never written to .ledger_cache."""
+        import ledger.api as api_module
+        captured = {}
+
+        def _spy_backend(*a, **k):  # type: ignore[no-untyped-def]
+            captured["cache_enabled"] = k["cache"].enabled
+            return FakeBackend([dict(TRUTH)])
+
+        monkeypatch.setattr(api_module, "get_backend", _spy_backend)
+        from ledger.api import SchemaRegistry, build_app
+        build_app(SchemaRegistry(config_dir, None))
+        assert captured["cache_enabled"] is False, "service must not persist PII by default"
+
+    def test_persistence_is_opt_in(self, config_dir: Path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+        import ledger.api as api_module
+        captured = {}
+        monkeypatch.setattr(api_module, "get_backend",
+                            lambda *a, **k: (captured.update(enabled=k["cache"].enabled)
+                                             or FakeBackend([dict(TRUTH)])))
+        from ledger.api import SchemaRegistry, build_app
+        build_app(SchemaRegistry(config_dir, None), persist_transcripts=True)
+        assert captured["enabled"] is True

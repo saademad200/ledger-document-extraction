@@ -35,7 +35,7 @@ from ledger.schema import DocumentSchema, load_schema
 # resolves against the module globals -- a function-local import leaves `UploadFile` as an
 # unresolvable ForwardRef and every route fails at request time, not at import time.
 try:
-    from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+    from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
     from fastapi.concurrency import run_in_threadpool
     from fastapi.responses import JSONResponse
 
@@ -139,6 +139,8 @@ def build_app(
     backend_name: str = "claude_cli",
     hunter_model: str = "claude-sonnet-5",
     mapper_model: str = "claude-haiku-4-5",
+    api_keys: set[str] | None = None,
+    persist_transcripts: bool = False,
 ) -> FastAPI:
     if not FASTAPI_AVAILABLE:
         raise ImportError(
@@ -151,20 +153,58 @@ def build_app(
         summary="Document extraction with certified selective acceptance",
         version="0.1.0",
     )
-    backend = get_backend(backend_name, cache=TranscriptCache())
+
+    # The transcript cache is a BENCHMARK reproducibility tool. On the live service it is a
+    # standing liability: it writes every extraction's field values and model reasoning --
+    # i.e. the client's PII -- to an unencrypted, shared, never-purged directory on disk.
+    # A security audit found real receipt contents accumulating there. So the service does
+    # NOT persist transcripts unless an operator explicitly opts in (and accepts the
+    # retention obligation that comes with it).
+    cache = TranscriptCache(enabled=persist_transcripts)
+    backend = get_backend(backend_name, cache=cache)
+
+    # API-key auth. Enforced when keys are configured; open (dev) mode otherwise, and the
+    # open state is announced loudly rather than hidden, because a document-extraction service
+    # reachable without a key is a data-exfiltration endpoint. `/health` stays public.
+    keys = api_keys or set()
+    auth_enabled = bool(keys)
+
+    def require_key(
+        x_api_key: str | None = Header(default=None),
+        authorization: str | None = Header(default=None),
+    ) -> None:
+        if not auth_enabled:
+            return  # dev/open mode -- see /health "auth": "disabled"
+        presented = x_api_key
+        if presented is None and authorization and authorization.startswith("Bearer "):
+            presented = authorization[len("Bearer ") :].strip()
+        # Constant-time compare against the configured set; fail closed.
+        import hmac
+
+        if presented is None or not any(
+            hmac.compare_digest(presented, k) for k in keys
+        ):
+            raise HTTPException(401, "missing or invalid API key")
 
     @app.get("/health")
     def health() -> dict[str, Any]:
-        return {"status": "ok", "backend": backend_name, "schemas": len(registry.schemas)}
+        return {
+            "status": "ok",
+            "backend": backend_name,
+            "schemas": len(registry.schemas),
+            "auth": "enabled" if auth_enabled else "disabled",
+            "transcript_persistence": "on" if persist_transcripts else "off",
+        }
 
     @app.get("/schemas")
-    def schemas() -> list[dict[str, Any]]:
+    def schemas(_: None = Depends(require_key)) -> list[dict[str, Any]]:
         return registry.describe()
 
     @app.post("/extract")
     async def extract(
         file: UploadFile = File(...),
         schema_id: str = Form(...),
+        _: None = Depends(require_key),
     ) -> JSONResponse:
         schema = registry.schemas.get(schema_id)
         if schema is None:
@@ -202,8 +242,10 @@ def build_app(
         )
 
         # Written to a temp file rather than held in memory: ingestion renders pages via
-        # poppler, which needs a real path. Deleted immediately afterwards -- the service is
-        # stateless and keeps no client document on disk beyond the request.
+        # poppler, which needs a real path. Deleted immediately afterwards. With transcript
+        # persistence off (the default), no client document AND no extracted value is written
+        # to disk beyond the request -- the raw bytes here and the page renders inside the
+        # Ingestor are the only on-disk copies, and both are context-managed away.
         with tempfile.NamedTemporaryFile(suffix=suffix, delete=True) as tmp:
             tmp.write(payload)
             tmp.flush()
@@ -330,6 +372,12 @@ def create_app() -> FastAPI:
     """Entry point for `uvicorn ledger.api:create_app --factory`."""
     import os
 
+    # Comma-separated keys, e.g. LEDGER_API_KEYS="k1,k2". Empty => open dev mode.
+    raw_keys = os.environ.get("LEDGER_API_KEYS", "")
+    api_keys = {k.strip() for k in raw_keys.split(",") if k.strip()} or None
+    # Opt-in only, and never on the personal-subscription backend. Persisting transcripts
+    # writes client PII to disk; an operator who turns it on owns the retention/encryption.
+    persist = os.environ.get("LEDGER_PERSIST_TRANSCRIPTS", "").lower() in {"1", "true", "yes"}
     return build_app(
         SchemaRegistry(
             os.environ.get("LEDGER_CONFIG_DIR", "configs"),
@@ -338,4 +386,6 @@ def create_app() -> FastAPI:
         backend_name=os.environ.get("LEDGER_BACKEND", "claude_cli"),
         hunter_model=os.environ.get("LEDGER_HUNTER_MODEL", "claude-sonnet-5"),
         mapper_model=os.environ.get("LEDGER_MAPPER_MODEL", "claude-haiku-4-5"),
+        api_keys=api_keys,
+        persist_transcripts=persist,
     )
