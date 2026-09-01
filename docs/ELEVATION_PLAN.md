@@ -146,8 +146,8 @@ NOW  0–6 WEEKS  — sell one audit, sign one pilot
     N5  ☐ Labelling loop → scoped certificate on the customer's own ~200 docs
     N6  ✅ VPC deployment + pilot runbook (docs/VPC_RUNBOOK.md); image now installs the api extra;
         §5 service flow verified live
-    N7  ◐ K3 status / honest diagnostics — refusal diagnostic fixed (D-29); δ-on-Tier-1 labeling + ECE
-        surfacing remain
+    N7  ◐ Honest diagnostics — refusal diagnostic fixed (D-29) AND the report no longer renders a
+        Tier-1 cert as a PAC bound (M1). ECE-beside-coverage surfacing remains
     N8  ☐ Fintech outreach kit + target list — start day one, runs in parallel
 
 NEXT  6 WEEKS–6 MONTHS — make it recur and expand
