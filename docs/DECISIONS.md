@@ -608,3 +608,31 @@ actually faces, so a refusal can never again claim a number that would not certi
 fixed-sequence docstring is corrected to state it does no work here and why; and the
 `reports/alpha01/` verification plus this decision put the Tier-1-vs-Tier-3 reality on record.
 The deck must claim Tier-1 (α=0.05, scalar, marginal) today, per D-29 and the elevation plan.
+
+## D-30 · The Shadow Audit's invention signal is only honest on native text
+
+The Shadow Audit (`ledger.shadow_audit`) is the go-to-market wedge: judge a prospect's already-
+posted values against the document's own pixels, with no labels and no model calls, and report
+the exposure — invented values (on no page), contradicted values (under the wrong field's
+label), and arithmetic that does not reconcile.
+
+Before letting it near a prospect it was run against our own corpora with the gold used as the
+"incumbent" record — a precision check, since gold values are by definition on the page, so any
+"invented" verdict there is a false positive. On native-text PDFs it was clean: **0 false
+inventions across 79 fields.** On the degraded-photo corpus it flagged **30% of correct gold
+values as "invented".** Inspection showed why: OCR mangles printed totals, dates and currency
+(`€5.623,68`, `May 16, 2024`), so a value that is genuinely on the page fails to match the
+garbled OCR text and looks fabricated.
+
+Shipping that would be the exact failure the product exists to prevent — telling a prospect
+"you fabricated this total" on a sales call when the scan was merely noisy. So the invention
+verdict is now **gated on a native text layer** (`IngestResult.native_text_available`): on an
+OCR'd scan, a value that fails to anchor is reported as **unverifiable**, not invented. After
+the gate, the photo corpus reports 0 inventions and 15 unverifiable (honest), while native PDFs
+with injected fabrications are still caught (5 of 5). Contradiction (a positive match under
+another label) and validation failure (arithmetic) are robust to OCR noise and are not gated.
+
+The product consequence, which is a sales-qualification fact, not a bug: **the confident wedge
+works on digital/emailed PDF invoices; scan-heavy prospects get an honest "unverifiable" until
+their OCR quality is calibrated.** Same lesson as D-26/D-28 — the instrument must not report its
+own blindness as the subject's fault — applied before the first customer rather than after.
