@@ -378,12 +378,26 @@ def create_app() -> FastAPI:
     # Opt-in only, and never on the personal-subscription backend. Persisting transcripts
     # writes client PII to disk; an operator who turns it on owns the retention/encryption.
     persist = os.environ.get("LEDGER_PERSIST_TRANSCRIPTS", "").lower() in {"1", "true", "yes"}
+    backend_name = os.environ.get("LEDGER_BACKEND", "claude_cli")
+
+    # Fail closed on the one combination that must never reach production: authenticated
+    # (i.e. real-client) traffic processed through the owner's PERSONAL Claude subscription.
+    # The claude_cli backend has "zero cost" precisely because it is one human's subscription
+    # -- not a resale license, no BAA, no tenant separation, personal rate limits. It is the
+    # dev/demo default only. A deployment that has configured API keys has declared itself a
+    # real service and must run on anthropic_sdk (Ledger's own key, or the client's).
+    if api_keys and backend_name == "claude_cli":
+        raise RuntimeError(
+            "refusing to start: LEDGER_API_KEYS is set (production posture) but "
+            "LEDGER_BACKEND is 'claude_cli', a personal Claude subscription. Set "
+            "LEDGER_BACKEND=anthropic_sdk with a real API key before serving client traffic."
+        )
     return build_app(
         SchemaRegistry(
             os.environ.get("LEDGER_CONFIG_DIR", "configs"),
             os.environ.get("LEDGER_CERT_DIR"),
         ),
-        backend_name=os.environ.get("LEDGER_BACKEND", "claude_cli"),
+        backend_name=backend_name,
         hunter_model=os.environ.get("LEDGER_HUNTER_MODEL", "claude-sonnet-5"),
         mapper_model=os.environ.get("LEDGER_MAPPER_MODEL", "claude-haiku-4-5"),
         api_keys=api_keys,

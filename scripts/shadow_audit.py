@@ -31,6 +31,28 @@ from ledger.schema import load_schema
 from ledger.shadow_audit import audit_incumbent, render_markdown
 
 
+def _load_incumbent(path: Path, id_column: str) -> dict[str, dict]:
+    """A prospect's posted-values dump, from JSON or CSV. CSV is what they actually have."""
+    if path.suffix.lower() == ".csv":
+        import csv
+
+        out: dict[str, dict] = {}
+        with path.open(newline="", encoding="utf-8-sig") as fh:
+            reader = csv.DictReader(fh)
+            if reader.fieldnames is None or id_column not in reader.fieldnames:
+                raise SystemExit(
+                    f"CSV incumbent needs a {id_column!r} column; got {reader.fieldnames}"
+                )
+            for row in reader:
+                doc_id = (row.get(id_column) or "").strip()
+                if not doc_id:
+                    continue
+                out[doc_id] = {k: v for k, v in row.items()
+                               if k != id_column and v not in (None, "")}
+        return out
+    return json.loads(path.read_text())
+
+
 def _perturb(gold: dict, rng: random.Random) -> dict:
     """Simulate an incumbent that fabricates a total and swaps subtotal<->total."""
     posted = dict(gold)
@@ -48,7 +70,12 @@ def main() -> int:
     ap.add_argument("--corpus", type=Path, required=True, help="manifest.json")
     ap.add_argument("--schema", type=Path, required=True)
     ap.add_argument("--split", default="test")
-    ap.add_argument("--incumbent", type=Path, help="JSON: doc_id -> {field: value}")
+    ap.add_argument("--incumbent", type=Path,
+                    help="what the prospect's current tool posted. JSON (doc_id -> "
+                         "{field: value}) or CSV (one row per document; --id-column names the "
+                         "doc-id column, every other column is a posted field).")
+    ap.add_argument("--id-column", default="doc_id",
+                    help="CSV incumbent: the column holding the document id (default doc_id)")
     ap.add_argument("--self-test", action="store_true",
                     help="use each doc's gold as the incumbent record")
     ap.add_argument("--inject-errors", action="store_true",
@@ -70,7 +97,7 @@ def main() -> int:
 
     incumbent: dict[str, dict] = {}
     if args.incumbent:
-        incumbent = json.loads(args.incumbent.read_text())
+        incumbent = _load_incumbent(args.incumbent, args.id_column)
 
     rng = random.Random(0)
     ingested_pairs = []

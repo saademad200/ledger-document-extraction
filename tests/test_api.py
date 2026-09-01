@@ -298,3 +298,43 @@ class TestAuthAndPrivacy:
         from ledger.api import SchemaRegistry, build_app
         build_app(SchemaRegistry(config_dir, None), persist_transcripts=True)
         assert captured["enabled"] is True
+
+
+class TestProductionBackendGuard:
+    """create_app must refuse the one combination that must never serve real clients:
+    configured API keys (a production posture) on the personal-subscription backend."""
+
+    def test_keys_plus_claude_cli_refuses_to_start(self, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+        import ledger.api as api_module
+        monkeypatch.setenv("LEDGER_API_KEYS", "real-key")
+        monkeypatch.setenv("LEDGER_BACKEND", "claude_cli")
+        monkeypatch.setenv("LEDGER_CONFIG_DIR", "configs")
+        monkeypatch.delenv("LEDGER_CERT_DIR", raising=False)
+        import pytest
+        with pytest.raises(RuntimeError, match="personal Claude subscription"):
+            api_module.create_app()
+
+    def test_keys_plus_sdk_backend_is_allowed(self, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+        from tests.conftest import TRUTH, FakeBackend
+
+        import ledger.api as api_module
+        monkeypatch.setenv("LEDGER_API_KEYS", "real-key")
+        monkeypatch.setenv("LEDGER_BACKEND", "anthropic_sdk")
+        monkeypatch.setenv("LEDGER_CONFIG_DIR", "configs")
+        monkeypatch.delenv("LEDGER_CERT_DIR", raising=False)
+        monkeypatch.setattr(api_module, "get_backend",
+                            lambda *a, **k: FakeBackend([dict(TRUTH)]))
+        app = api_module.create_app()  # must not raise
+        assert app is not None
+
+    def test_open_mode_still_allows_claude_cli_for_dev(self, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+        from tests.conftest import TRUTH, FakeBackend
+
+        import ledger.api as api_module
+        monkeypatch.delenv("LEDGER_API_KEYS", raising=False)
+        monkeypatch.setenv("LEDGER_BACKEND", "claude_cli")
+        monkeypatch.setenv("LEDGER_CONFIG_DIR", "configs")
+        monkeypatch.delenv("LEDGER_CERT_DIR", raising=False)
+        monkeypatch.setattr(api_module, "get_backend",
+                            lambda *a, **k: FakeBackend([dict(TRUTH)]))
+        assert api_module.create_app() is not None
