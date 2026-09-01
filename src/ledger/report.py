@@ -203,10 +203,23 @@ def render_markdown(report: BenchReport) -> str:
     if report.certified and report.certificate:
         cert = report.certificate
         doc_stp = m.get("document_stp", {})
-        lines.append(
-            f"**Certified at α={cert.alpha}, δ={cert.delta} ({cert.tier}).** "
-            f"Of the fields auto-accepted, at most {cert.alpha:.0%} are expected to be wrong."
-        )
+        if cert.tier == "tier3_rigorous":
+            lines.append(
+                f"**Certified at α={cert.alpha}, δ={cert.delta} ({cert.tier}).** "
+                f"With probability ≥ {1 - cert.delta:.0%}, at most {cert.alpha:.0%} of the "
+                f"auto-accepted fields are wrong — a finite-sample PAC bound."
+            )
+        else:
+            # Tier-1 is an EXPECTATION bound (mean risk <= alpha), NOT a PAC bound. delta is
+            # only the budget the two-certificate procedure ran at, not a P(risk>alpha)<=delta
+            # guarantee -- say so, so this line can never be read as the PAC claim only Tier 3
+            # delivers (D-29, M1).
+            lines.append(
+                f"**Certified at α={cert.alpha} ({cert.tier}).** "
+                f"Of the fields auto-accepted, at most {cert.alpha:.0%} are *expected* to be "
+                f"wrong — an expectation bound, not a PAC δ-guarantee (no Tier-3 certificate "
+                f"issued; see docs/DECISIONS.md D-29)."
+            )
         lines.append("")
         lines.append("| Metric | Value | Unit |")
         lines.append("|---|---|---|")

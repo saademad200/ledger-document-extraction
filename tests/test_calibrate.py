@@ -329,3 +329,37 @@ class TestDiagnosticIsHonestAboutMultiplicity:
         assert "min_error_free_actual_fields" in diag
         assert diag["best_clears_single_threshold_bar"] in (True, False)
         assert diag["best_clears_actual_bar"] in (True, False)
+
+
+class TestReportDoesNotOverstateTier1AsPac:
+    """M1: a Tier-1 (expectation-bound) certificate must not render as the PAC/δ guarantee that
+    only Tier-3 delivers. See D-29."""
+
+    def _report(self, tier):  # type: ignore[no-untyped-def]
+        from ledger.calibrate import CalibrationCertificate
+        from ledger.report import BenchReport, render_markdown
+        cert = CalibrationCertificate(
+            schema_id="s", schema_version="v", corpus_name="c", alpha=0.05, delta=0.05,
+            tier=tier, threshold=0.9, coverage=0.9, achieved_risk=0.02,
+            n_calibration_documents=40, n_calibration_fields=200, n_accepted=180,
+            design_effect=1.5, n_effective=133.0, distinct_score_values=50,
+            tier1_threshold=0.9, tier1_coverage=0.9, tier3_threshold=None, tier3_coverage=None,
+            model="m", backend="b", normalisation_spec_hash="h", split_manifest_hash="h2",
+        )
+        r = BenchReport(run_id="x", corpus_name="c", schema_id="s", schema_version="v",
+                        split="test", metrics={"coverage": 0.9, "selective_risk": 0.02,
+                        "document_stp": {"stp": 0.9}}, normalisation_spec_hash="h",
+                        split_manifest_hash="h2", model="m", backend="b", n_documents=40,
+                        certificate=cert)
+        return render_markdown(r)
+
+    def test_tier1_render_says_expectation_bound_not_pac(self) -> None:
+        md = self._report("tier1_practical")
+        assert "expectation bound" in md
+        assert "not a PAC" in md
+        assert "With probability" not in md  # the PAC phrasing must not appear
+
+    def test_tier3_render_uses_pac_language(self) -> None:
+        md = self._report("tier3_rigorous")
+        assert "PAC bound" in md
+        assert "With probability" in md
