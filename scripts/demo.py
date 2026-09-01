@@ -34,6 +34,8 @@ def main() -> int:
                     default=Path("data/corpora/hard-photos/manifest.json"))
     ap.add_argument("--schema", type=Path, default=Path("configs/invoice.json"))
     ap.add_argument("--certificate", type=Path)
+    ap.add_argument("--line-item-certificate", type=Path,
+                    help="separate certificate for table rows; without it no row auto-accepts")
     ap.add_argument("--index", type=int, default=0, help="which test document to use")
     ap.add_argument("--model", default="claude-sonnet-5")
     args = ap.parse_args()
@@ -48,6 +50,10 @@ def main() -> int:
 
     certificate = (
         CalibrationCertificate.load(args.certificate) if args.certificate else None
+    )
+    table_certificate = (
+        CalibrationCertificate.load(args.line_item_certificate)
+        if args.line_item_certificate else None
     )
 
     print(f"\n{BOLD}Ledger demo{OFF}")
@@ -64,6 +70,7 @@ def main() -> int:
         schema,
         ClaudeCLIBackend(cache=TranscriptCache()),
         certificate=certificate,
+        table_certificate=table_certificate,
         hunter_model=args.model,
         mapper_model="claude-haiku-4-5",
     )
@@ -96,13 +103,26 @@ def main() -> int:
 
     for name, payload in result.tables.items():
         print()
+        cert_note = (
+            "no line-item certificate — every row routes to review"
+            if table_certificate is None
+            else f"line-item cert {table_certificate.certificate_id}"
+        )
         print(f"  {BOLD}{name}{OFF}: {payload['n_rows']} rows, "
               f"{payload['anchored_rows']} anchored on the page, "
               f"row-count cross-check: {payload['row_count_agrees']}")
-        for row in payload["rows"][:5]:
-            print(f"     {DIM}{json.dumps(row, ensure_ascii=False)[:96]}{OFF}")
-        if payload["n_rows"] > 5:
-            print(f"     {DIM}... {payload['n_rows'] - 5} more{OFF}")
+        print(f"  {DIM}{cert_note}{OFF}")
+        confidences = payload.get("row_confidence") or []
+        decisions = payload.get("row_decision") or []
+        for i, row in enumerate(payload["rows"][:6]):
+            conf = confidences[i] if i < len(confidences) else None
+            decision = decisions[i] if i < len(decisions) else "review"
+            mark = f"{GREEN}✓{OFF}" if decision == "auto_accept" else f"{YELLOW}?{OFF}"
+            conf_s = f"{conf:.3f}" if conf is not None else "  -  "
+            print(f"     {mark} {conf_s}  "
+                  f"{DIM}{json.dumps(row, ensure_ascii=False)[:88]}{OFF}")
+        if payload["n_rows"] > 6:
+            print(f"     {DIM}... {payload['n_rows'] - 6} more{OFF}")
 
     accepted = [f for f in result.fields if f.decision is Decision.AUTO_ACCEPT]
     wrong_accepted = [
