@@ -296,15 +296,18 @@ def tier3_threshold(
 
     # Two FWER-controlling procedures, delta/2 budget each; union of what they certify.
     #
-    # FIXED-SEQUENCE is the one that matters, and omitting it is what made an earlier version
-    # of this function effectively unable to certify anything at all. The candidate thresholds
-    # are an ORDERED, NESTED family -- accepting at a lower threshold is a superset of
-    # accepting at a higher one -- so they can be tested in a pre-specified order, spending
-    # the full budget at each step and stopping at the first non-rejection. That controls
-    # FWER with no multiplicity penalty. Holm alone treats the family as unordered and divides
-    # the budget by the number of candidates (~200 here): valid, but a ~200x penalty on
-    # hypotheses that are almost perfectly dependent, which puts certification out of reach in
-    # practice rather than because the data was insufficient.
+    # NOTE (measured, D-29): on real calibration sets the fixed-sequence step below certifies
+    # NOTHING, and Holm carries whatever power there is. The reason is structural, not a bug in
+    # the ordering: the threshold that certifies is always INTERIOR to the candidate set --
+    # it needs enough accepted fields for the binomial test to have power (ruling out the most
+    # conservative candidates) yet few enough errors (ruling out the most permissive). A
+    # fixed sequence that stops at the first non-rejection cannot reach an interior region from
+    # either end. Holm can, but pays a /m penalty across the ~50-200 distinct thresholds, which
+    # is what actually puts Tier 3 out of reach at current corpus sizes. The real fix is a
+    # pre-registered single-threshold Learn-then-Test (select the threshold on the fit split,
+    # test it once on the disjoint threshold split at full delta, m=1) -- specced in D-29, not
+    # yet wired. The fixed-sequence block is kept because it is VALID (never certifies a false
+    # positive) and cheap, and removing it would need a re-derivation; it simply does no work.
     half = delta / 2.0
 
     # Order by acceptance count, descending. This is a legitimate pre-specified order: it
@@ -339,14 +342,26 @@ def certification_diagnostic(
 
     A refusal that does not say what it would take to succeed is not actionable: the client
     hears "no" with no path forward, and the natural next move is to quietly lower alpha.
-    This reports the best candidate threshold and the error-free sample size that WOULD have
-    certified, so the answer becomes "you need N more labelled documents".
+
+    This reports the best candidate threshold and the requirement to certify it. Two numbers
+    matter and they are NOT the same, which an earlier version conflated into a self-
+    contradiction (it once told a run "you need 118 accepted fields" while it had 150 and was
+    still refused). The reason is multiplicity: `tier3_threshold` tests EVERY distinct
+    confidence value as a candidate and controls FWER across all of them (Holm at delta/2), so
+    the bar the best candidate must clear is not delta/2 but delta/2 divided by the number of
+    candidates. This function now reports both bars honestly:
+
+    * the SINGLE-THRESHOLD requirement (delta/2) -- the best case, reachable only if the grid
+      were pre-registered down to one threshold (proper Learn-then-Test; see D-29); and
+    * the ACTUAL multiplicity-adjusted bar the current all-distinct-values grid imposes.
     """
     best: dict[str, Any] | None = None
+    m = 0
     for t in sorted({o.confidence for o in outcomes}, reverse=True):
         accepted = [o for o in outcomes if o.confidence >= t]
         if len(accepted) < MIN_ACCEPTED_FIELDS:
             continue
+        m += 1
         errors = sum(not o.correct for o in accepted)
         n_eff = max(1, int(len(accepted) / max(deff, 1.0)))
         k_eff = round(errors / max(deff, 1.0))
@@ -358,13 +373,23 @@ def certification_diagnostic(
                 "p_value": round(p_value, 6),
             }
 
+    # Single-threshold best case: how many error-free effective fields clear delta/2 alone.
     needed = 1
     while binomial_cdf(0, needed, alpha) > delta / 2.0 and needed < 100_000:
         needed += 1
 
+    # The bar the best candidate actually faces under the current grid's Holm correction.
+    actual_bar = (delta / 2.0) / m if m else delta / 2.0
+    best_clears_single = best is not None and best["p_value"] <= delta / 2.0
+    best_clears_actual = best is not None and best["p_value"] <= actual_bar
+
     return {
         "best_candidate": best,
+        "n_candidate_thresholds": m,
         "required_p_value": delta / 2.0,
+        "required_p_value_multiplicity_adjusted": round(actual_bar, 8),
+        "best_clears_single_threshold_bar": best_clears_single,
+        "best_clears_actual_bar": best_clears_actual,
         "min_error_free_effective_fields": needed,
         "min_error_free_actual_fields": int(needed * max(deff, 1.0)),
         "design_effect": round(deff, 4),
@@ -474,10 +499,15 @@ def calibrate(
         if best:
             detail += (
                 f". Best candidate accepted {best['n_accepted']} fields with "
-                f"{best['errors']} error(s) -> p={best['p_value']} (need "
-                f"<= {diag['required_p_value']}). To certify with zero errors you need about "
-                f"{diag['min_error_free_actual_fields']} accepted fields, i.e. more labelled "
-                f"calibration documents"
+                f"{best['errors']} error(s) -> p={best['p_value']}. It clears the "
+                f"single-threshold bar (<= {diag['required_p_value']}) but NOT the "
+                f"multiplicity-adjusted bar this grid imposes "
+                f"(<= {diag['required_p_value_multiplicity_adjusted']}, Holm across "
+                f"{diag['n_candidate_thresholds']} candidate thresholds). Tier 3 is out of "
+                f"reach here on multiplicity, not just sample size -- the fix is a "
+                f"pre-registered single-threshold Learn-then-Test (see D-29) and/or more "
+                f"labelled data (a single pre-registered threshold would need about "
+                f"{diag['min_error_free_actual_fields']} error-free accepted fields)"
             )
         if t1 is not None:
             detail += f". Tier 1 would have allowed {t1:.4f}, but is a weaker guarantee"

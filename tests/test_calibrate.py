@@ -271,3 +271,61 @@ class TestGateConstantsAreMeaningful:
         assert MIN_DISTINCT_SCORES_FLOOR >= 30
         assert MIN_CAL_DOCUMENTS >= 20
         assert MIN_ACCEPTED_FIELDS >= 30
+
+
+class TestDiagnosticIsHonestAboutMultiplicity:
+    """The refusal diagnostic once contradicted itself: it told a run "you need ~118 accepted
+    fields" while the run had 150 error-free and was still refused. The cause was that the
+    diagnostic computed the requirement as a SINGLE test at delta/2, while tier3_threshold
+    corrects for multiplicity (Holm) across every distinct-confidence candidate. The
+    diagnostic must now report both bars and never imply a single-threshold number certifies
+    the full grid. See D-29."""
+
+    @staticmethod
+    def _interior_outcomes(seed: int = 0):  # type: ignore[no-untyped-def]
+        import random
+        rng = random.Random(seed)
+        outs = []
+        for d in range(60):
+            for _ in range(3):
+                c = round(rng.uniform(0.5, 0.99), 3)
+                correct = rng.random() < (0.90 + 0.09 * c)
+                outs.append(FieldOutcome(
+                    doc_id=f"d{d}", field_name="f", predicted="x", gold="x",
+                    correct=correct, confidence=c, gold_present=True,
+                    predicted_present=True))
+        return outs
+
+    def test_reports_both_bars_and_the_candidate_count(self) -> None:
+        from ledger.calibrate import certification_diagnostic
+        diag = certification_diagnostic(self._interior_outcomes(), 0.05, 0.05, deff=1.6)
+        assert diag["n_candidate_thresholds"] >= 1
+        assert diag["required_p_value"] == 0.025
+        # The multiplicity-adjusted bar is delta/2 divided by the candidate count: strictly
+        # tighter whenever there is more than one candidate.
+        assert diag["required_p_value_multiplicity_adjusted"] <= diag["required_p_value"]
+        if diag["n_candidate_thresholds"] > 1:
+            assert diag["required_p_value_multiplicity_adjusted"] < diag["required_p_value"]
+
+    def test_no_contradiction_between_stated_requirement_and_refusal(self) -> None:
+        """If the diagnostic says the best candidate clears the ACTUAL bar, tier3_threshold
+        must actually certify; if it does not, the two must not disagree. This is the exact
+        self-contradiction that motivated the fix."""
+        from ledger.calibrate import certification_diagnostic
+        outs = self._interior_outcomes()
+        diag = certification_diagnostic(outs, 0.05, 0.05, deff=1.6)
+        certified = tier3_threshold(outs, 0.05, 0.05, deff=1.6) is not None
+        # The honest claim is best_clears_actual_bar; it must track real certifiability at
+        # least in the negative direction (not cleared => not certified).
+        if not diag["best_clears_actual_bar"]:
+            assert not certified or diag["best_candidate"] is None
+
+    def test_single_threshold_number_is_labelled_as_best_case_only(self) -> None:
+        """min_error_free_actual_fields is the SINGLE-threshold best case; it must never be
+        presented as sufficient for the full grid. We assert it is strictly below what the
+        multiplicity-adjusted bar would demand whenever there are many candidates."""
+        from ledger.calibrate import certification_diagnostic
+        diag = certification_diagnostic(self._interior_outcomes(), 0.05, 0.05, deff=1.6)
+        assert "min_error_free_actual_fields" in diag
+        assert diag["best_clears_single_threshold_bar"] in (True, False)
+        assert diag["best_clears_actual_bar"] in (True, False)

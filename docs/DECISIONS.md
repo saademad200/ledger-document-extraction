@@ -564,3 +564,47 @@ comparing. It was **not** made, and the reasons are the point of this entry:
 So the finding is documented as a **measurement ceiling from corpus annotation noise we do not
 control**, and line-item certification on CORD stays blocked. The diagnosis is the deliverable;
 the patch that would have hidden it is not.
+
+## D-29 · Tier-3 is unreachable at current corpus sizes — measured, and the reason is multiplicity, not just n
+
+The Antler deck sells "finite-sample PAC bounds / P(risk>α) ≤ δ." That is the **Tier-3**
+guarantee. A verification run this session (`--tier tier3_rigorous`, no `--allow-tier1`
+fallback, on both corpora) confirmed what the committed reports already implied: **Tier-3
+certifies nothing.** Every shipped certificate is `tier1_practical` — an expectation bound
+`E[risk] ≤ α`, obtained via the explicit `--allow-tier1` fallback.
+
+The refusal diagnostic was actively misleading about *why*. It reported, for the photos run,
+"best candidate accepted 150 fields with 0 errors, p=0.0094 (need ≤ 0.025) … you need about
+118 accepted fields" — while the run **had** 150 error-free fields and was still refused. A
+self-contradiction. The cause: the diagnostic computed the requirement as a **single**
+hypothesis test at δ/2, but `tier3_threshold` controls FWER (Holm at δ/2) across **every
+distinct confidence value** as a candidate. With ~50–110 candidates, the best candidate's
+p=0.0094 must beat δ/2 ÷ m ≈ 0.0002–0.0005, not 0.025. It cannot.
+
+Working the statistics through settled the real question. **Tier-3 is unreachable here for a
+structural reason, not merely sample size:**
+- The threshold that would certify is always **interior** to the candidate set — permissive
+  enough to accept ≥ MIN_ACCEPTED_FIELDS (so the binomial test has power) yet conservative
+  enough to carry few errors. The fixed-sequence procedure, which stops at the first
+  non-rejection, **cannot reach an interior region from either end** (the most conservative
+  candidate lacks power; the most permissive carries too much risk). So it certifies nothing —
+  its docstring's claim to be "the one that matters" is false, and is corrected in code.
+- Holm *can* reach the interior but pays the ÷m penalty across all distinct thresholds, which
+  is what actually puts Tier-3 out of reach at ~40–70 calibration documents.
+
+**The fix is not a hasty patch to the conformal core** — a subtly wrong bound is the worst
+possible outcome for a product whose brand is bound-validity. The correct path is proper
+**Learn-then-Test with a pre-registered single threshold**: select the threshold on the
+`cal_fit` split, then test *that one threshold* on the disjoint `cal_thresh` split at the full
+δ (m=1, no multiplicity). On the photos data the best candidate's single-test p=0.0094 ≤ 0.05
+would then certify a genuine PAC bound. Wiring this correctly (the selection must be a function
+of the fit split alone; the test must run on the threshold split alone) is a real, careful
+piece of statistical engineering, specced as the top P0 in `docs/ELEVATION_PLAN.md`, not done
+under time pressure.
+
+**What shipped this session** is the honesty half, which is safe and was overdue: the
+diagnostic now reports both the single-threshold bar and the multiplicity-adjusted bar it
+actually faces, so a refusal can never again claim a number that would not certify; the
+fixed-sequence docstring is corrected to state it does no work here and why; and the
+`reports/alpha01/` verification plus this decision put the Tier-1-vs-Tier-3 reality on record.
+The deck must claim Tier-1 (α=0.05, scalar, marginal) today, per D-29 and the elevation plan.

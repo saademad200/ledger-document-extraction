@@ -156,14 +156,25 @@ RICE detail and per-phase success metrics are in `docs/elevation/product-roadmap
 
 ## 5. The two P0 engineering tracks, in detail
 
-**P0.2 — make the bound match the claim (statistical).** Today `tier1_threshold` ignores the very
-cluster correction (`deff`) that its docstring says it needs, and no Tier-3 certificate has ever
-issued, so nothing published is the PAC bound the deck sells. Two acceptable fixes: (a) deflate the
-Tier-1 add-one estimator by `n_eff` so the shipped expectation bound is cluster-aware; or (b) make
-Tier-3 actually reachable (fix/replace the dead fixed-sequence step; Holm at δ/2 already carries the
-power) and ship real δ certificates. Either way: re-run α=0.01 on CORD and **do not quote any α≤0.01
-number until K3 clears**; and per schema, state the minimum labelled documents at which the *shipped*
-tier certifies. This is the work that turns "certified error bounds" from marketing into a fact.
+**P0.2 — make the bound match the claim (statistical).** No Tier-3 certificate has ever issued, so
+nothing published is the PAC bound the deck sells; every shipped cert is a Tier-1 expectation bound.
+A `--tier tier3_rigorous` verification this session (no fallback) confirmed Tier-3 certifies **nothing**
+on either corpus, and — critically — established *why*: it is a **multiplicity** problem, not merely
+sample size (D-29). The certifying threshold is always interior to the candidate set, so the
+fixed-sequence step is structurally dead (it certifies nothing from either end), and Holm's ÷m penalty
+across every distinct-confidence candidate crushes the best candidate's p (~0.009) against a ~0.0003
+bar. **The correct fix is proper Learn-then-Test with a pre-registered single threshold:** select the
+threshold on the `cal_fit` split, then test that one threshold on the disjoint `cal_thresh` split at
+full δ (m=1, no multiplicity). On the photos data the best candidate's single-test p=0.009 ≤ 0.05
+would then certify a genuine PAC bound. This is a careful core change (the selection must depend on
+the fit split alone; the test on the threshold split alone) — do it with the test suite as guardrail
+plus an empirical re-validation that observed test risk ≤ α, never as a rushed patch. Until it ships,
+the deck claims Tier-1; and **do not quote any α≤0.01 number** (CORD trips K3 there).
+
+*Shipped this session (the safe honesty half):* the refusal diagnostic no longer contradicts itself
+(it reports both the single-threshold and the multiplicity-adjusted bar), the dead fixed-sequence
+step is documented as such in code, and `reports/alpha01/` + D-29 put the Tier-1-vs-Tier-3 reality on
+record. What remains is the LTT wiring above.
 
 **P0.3–P0.6 — make it safe to hold a client's documents (security).** In order: auth + tenant
 scoping on `/extract` and `/schemas` (fail closed); stop the transcript cache persisting extracted
