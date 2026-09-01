@@ -31,3 +31,6 @@ credentials.json
 
 # OS
 .DS_Store
+
+# Confidential business docs — never track in the code repo
+docs/*.pptx
