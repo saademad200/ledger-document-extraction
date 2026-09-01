@@ -139,9 +139,15 @@ level and we agree it before delivery — I do not weaken the guarantee to hit a
 - **Up to 3 document types**
 - FastAPI service with async batch processing
 - CI/CD with an accuracy-regression gate: a merge that lowers a published number fails the build
-- Monitoring: score-distribution drift detection with automatic de-certification when your
-  incoming documents stop resembling the calibration set
-- PII handling: local-only mode, field-level redaction, retention and purge
+- Monitoring: automatic de-certification when your incoming documents stop resembling the
+  calibration set. *Shipped today:* a categorical evidence-mix gate (a document whose page
+  evidence type was not in the calibration set is refused). *Built in the engagement:*
+  score-distribution drift detection (PSI/KS on the fused score).
+- PII handling: retention and purge (shipped — append-only audit trail and a proof-returning
+  delete path), plus **field-level redaction and a local-only/BYO-cloud deployment mode built
+  as part of the engagement**. These last two are deliverables of the Tier-3 build, not
+  pre-existing features — stated plainly rather than implied, because a control represented as
+  already-in-place to a regulated buyer had better be in place.
 - Handover: schema-authoring guide and a runbook so your team adds document types without me
 - 30 days of support
 - **Delivery: 25 business days**

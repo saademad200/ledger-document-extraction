@@ -117,24 +117,34 @@ As Chief of Staff, with authority to decide, these are settled:
 
 ## 4. Priority stack (the whole plan on one page)
 
+Progress markers: ✅ shipped this session · ◐ partially shipped · ☐ open.
+
 ```
 P0  MUST FIX BEFORE ANY CLIENT DOCUMENT OR FURTHER SEND  (days–2 wks)
-    P0.1  Correct the deck: G1–G4 (Tier-1/α=0.05/scalar/marginal; α=0.01→photos; "bounded" not "zero")
-    P0.2  Apply deff to the shipped bound OR refuse α≤0.01; re-run α=0.01 CORD until K3 clears
-    P0.3  API auth + tenant scoping; fail closed
-    P0.4  Kill the plaintext-PII cache leak (disable/encrypt/TTL per tenant); fix the false "stateless" comment
-    P0.5  Default the service to anthropic_sdk (never the personal subscription); forbid claude_cli in deploy
-    P0.6  Implement field-level redaction (the `pii` flag already exists) OR strike the claim from PRODUCT.md
+    P0.1 ☐ Correct the deck: G1–G4 (Tier-1/α=0.05/scalar/marginal; α=0.01→photos; "bounded" not "zero")
+         (owner action on the .pptx — exact corrections in docs/elevation/deck-corrections.md)
+    P0.2 ◐ No α≤0.01 claim until K3 clears (verified: CORD trips K3 at α=0.01). Honesty half SHIPPED —
+         diagnostic no longer self-contradicts, Tier-3 reality recorded (D-29). Remaining: the real
+         PAC bound via pre-registered single-threshold Learn-then-Test (see below).
+    P0.3 ✅ API auth (X-API-Key / Bearer, fail-closed, open-mode announced on /health)
+    P0.4 ✅ Killed the plaintext-PII cache leak (service runs cache-disabled; opt-in only); comment fixed
+    P0.5 ◐ Default deploy to anthropic_sdk / forbid claude_cli in the service — auth+cache done;
+         backend default flip remains (create_app still defaults claude_cli for dev)
+    P0.6 ◐ PRODUCT.md redaction/local-only now honestly marked build-to-order (not shipped); the `pii`
+         flag consumer (real field-level redaction across CLI/API/batch) remains to build
 
 NOW  0–6 WEEKS  — sell one audit, sign one pilot
-    N1  Shadow-Audit exposure-report generator (reuse anchor+validate+report)   [engine core exists]
-    N2  Incumbent-output importer (their ERP/tool CSV → diff vs provenance)
-    N3  Batch hardening for 10k docs (resume, per-doc isolation, cost cap, Batch API)
-    N4  Re-run the adversarial audit (tables/API/currency) — trust insurance
-    N5  Labelling loop → scoped certificate on the customer's own ~200 docs
-    N6  VPC deployment runbook (existing Docker image on the client's key)
-    N7  Stamp δ=N/A on Tier-1 certs; publish ECE beside coverage; K3 status beside every α  (honesty polish)
-    N8  Fintech outreach kit + target list — start day one, runs in parallel
+    N1  ✅ Shadow-Audit exposure-report generator — built, validated (0 false-invention on native text;
+        OCR gate per D-30), scripts/shadow_audit.py + tests
+    N2  ☐ Incumbent-output importer (their ERP/tool CSV → diff vs provenance) — script takes --incumbent
+        JSON today; a CSV/ERP importer remains
+    N3  ☐ Batch hardening for 10k docs (resume, per-doc isolation, cost cap, Batch API)
+    N4  ☐ Re-run the adversarial audit (tables/API/currency) — trust insurance
+    N5  ☐ Labelling loop → scoped certificate on the customer's own ~200 docs
+    N6  ☐ VPC deployment runbook (existing Docker image on the client's key)
+    N7  ◐ K3 status / honest diagnostics — refusal diagnostic fixed (D-29); δ-on-Tier-1 labeling + ECE
+        surfacing remain
+    N8  ☐ Fintech outreach kit + target list — start day one, runs in parallel
 
 NEXT  6 WEEKS–6 MONTHS — make it recur and expand
     X1  One ERP connector (QuickBooks or NetSuite) + read-only pull for ground truth
