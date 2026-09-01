@@ -34,7 +34,13 @@ USER ledger
 ENV LEDGER_CONFIG_DIR=/app/configs
 ENV LEDGER_SCHEMAS=/app/configs
 
-# Local-only by default. Nothing leaves the container unless the operator wires it out.
+# Data posture, stated accurately (the earlier "nothing leaves the container" was false):
+# OCR, page rendering and deterministic anchoring are local, but EXTRACTION sends the document
+# to a model. The default `claude_cli` backend ships it to Anthropic via the CLI; a production
+# deployment sets LEDGER_BACKEND=anthropic_sdk on the client's own key (or Bedrock/Vertex in
+# the client's cloud) so document bytes stay inside their trust boundary. Only page hashes are
+# logged; the HTTP service does not persist extracted values unless LEDGER_PERSIST_TRANSCRIPTS
+# is set. A genuinely offline (no-model) deployment is not possible with this architecture.
 VOLUME ["/data"]
 WORKDIR /data
 
