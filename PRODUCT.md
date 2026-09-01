@@ -144,10 +144,11 @@ level and we agree it before delivery — I do not weaken the guarantee to hit a
   evidence type was not in the calibration set is refused). *Built in the engagement:*
   score-distribution drift detection (PSI/KS on the fused score).
 - PII handling: retention and purge (shipped — append-only audit trail and a proof-returning
-  delete path), plus **field-level redaction and a local-only/BYO-cloud deployment mode built
-  as part of the engagement**. These last two are deliverables of the Tier-3 build, not
-  pre-existing features — stated plainly rather than implied, because a control represented as
-  already-in-place to a regulated buyer had better be in place.
+  delete path) and **field-level redaction on exports** (shipped — the `pii` flag hides a
+  field's value in CLI/JSON/CSV output via `--redact-pii`). A **redacted API-response mode**
+  and a **local-only/BYO-cloud deployment mode** are built as part of the engagement — stated
+  plainly rather than implied, because a control represented as already-in-place to a
+  regulated buyer had better be in place.
 - Handover: schema-authoring guide and a runbook so your team adds document types without me
 - 30 days of support
 - **Delivery: 25 business days**

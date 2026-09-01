@@ -225,6 +225,18 @@ class DocumentSchema(BaseModel):
             t.name for t in self.tables if t.required
         ]
 
+    def pii_field_names(self) -> list[str]:
+        """Fields flagged `pii`, whose values are hidden in redacted-export mode.
+
+        Includes table columns marked `pii`, reported as `<table>.<column>` so a caller
+        redacting an export can reach line-item cells too, not only scalar fields.
+        """
+        names = [f.name for f in self.fields if f.pii]
+        names += [
+            f"{t.name}.{c.name}" for t in self.tables for c in t.columns if c.pii
+        ]
+        return names
+
     def field_locale(self, name: str) -> str:
         return self.field(name).locale or self.locale
 

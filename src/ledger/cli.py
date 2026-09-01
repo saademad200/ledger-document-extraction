@@ -61,13 +61,21 @@ def cmd_extract(args: argparse.Namespace) -> int:
 
     result = engine.process(args.document)
 
+    redact = schema.pii_field_names() if args.redact_pii else None
+
     if args.json:
-        print(json.dumps(result.as_dict(), indent=2, default=str))
+        from ledger.output import _redact_document_dict
+        doc = _redact_document_dict(result.as_dict(), redact) if redact else result.as_dict()
+        print(json.dumps(doc, indent=2, default=str))
     else:
         _print_human(result)
 
     if args.out:
-        result.save(args.out)
+        if redact:
+            from ledger.output import write_json
+            write_json([result], args.out, accepted_only=False, redact=redact)
+        else:
+            result.save(args.out)
         print(f"\nwrote {args.out}", file=sys.stderr)
 
     # Non-zero when a human still has to look at something, so a shell pipeline cannot
@@ -259,6 +267,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_extract.add_argument("--model-file", type=Path, help="fitted confidence model")
     p_extract.add_argument("--out", type=Path)
     p_extract.add_argument("--json", action="store_true")
+    p_extract.add_argument("--redact-pii", action="store_true",
+                           help="hide values of fields flagged `pii` in the JSON output and "
+                                "the saved file (redacted-export mode)")
     common(p_extract)
     p_extract.set_defaults(func=cmd_extract)
 

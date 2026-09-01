@@ -130,8 +130,8 @@ P0  MUST FIX BEFORE ANY CLIENT DOCUMENT OR FURTHER SEND  (days–2 wks)
     P0.4 ✅ Killed the plaintext-PII cache leak (service runs cache-disabled; opt-in only); comment fixed
     P0.5 ✅ Production fails closed on personal-sub-with-keys AND paid-backend-without-keys
          (create_app guards, both directions). claude_cli remains the keyless dev default only.
-    P0.6 ◐ PRODUCT.md + Dockerfile redaction/local-only claims made honest (build-to-order, not
-         shipped); real field-level redaction across CLI/API/batch remains to build (the `pii` flag)
+    P0.6 ◐ Field-level redaction SHIPPED on the export path (`pii` flag → --redact-pii in
+         CLI/JSON/CSV/parquet, complete + tested); a redacted API-response mode remains
 
 NOW  0–6 WEEKS  — sell one audit, sign one pilot
     N1  ✅ Shadow-Audit exposure-report generator — built, validated (0 false-invention on native text;
