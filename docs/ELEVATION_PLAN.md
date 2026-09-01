@@ -138,7 +138,9 @@ NOW  0–6 WEEKS  — sell one audit, sign one pilot
         OCR gate D-30), adversarially reviewed + hardened (per-doc-max $ exposure, crash-safe on bad
         records). src/ledger/shadow_audit.py, scripts/shadow_audit.py, tests
     N2  ✅ Incumbent-output importer — --incumbent accepts CSV (a prospect's real export) or JSON
-    N3  ☐ Batch hardening for 10k docs (resume, per-doc isolation, cost cap, Batch API)
+    N3  ◐ Batch hardening — Shadow-Audit runner now has per-doc isolation + JSONL checkpoint/
+        --resume (survives crashes; one bad file no longer aborts the batch). The certified-
+        pilot bench path (Batch API, cost cap) remains
     N4  ◐ Adversarial audit — an independent review of the NEW auth + Shadow Audit code ran and its
         findings (F1–F6) are fixed; a full tables/API/currency re-audit remains
     N5  ☐ Labelling loop → scoped certificate on the customer's own ~200 docs

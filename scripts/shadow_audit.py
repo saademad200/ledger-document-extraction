@@ -28,7 +28,7 @@ from pathlib import Path
 from ledger.corpus import Corpus
 from ledger.ingest import Ingestor
 from ledger.schema import load_schema
-from ledger.shadow_audit import audit_incumbent, render_markdown
+from ledger.shadow_audit import render_markdown
 
 
 def _load_incumbent(path: Path, id_column: str) -> dict[str, dict]:
@@ -82,6 +82,10 @@ def main() -> int:
                     help="with --self-test, perturb a fraction of docs to prove recall")
     ap.add_argument("--limit", type=int, default=0, help="sample the first N docs")
     ap.add_argument("--out", type=Path, default=Path("reports/shadow_audit.md"))
+    ap.add_argument("--checkpoint", type=Path,
+                    help="per-document JSONL checkpoint (default: <out>.jsonl)")
+    ap.add_argument("--resume", action="store_true",
+                    help="skip documents already in the checkpoint and reuse their findings")
     ap.add_argument("--dpi", type=int, default=200)
     ap.add_argument("--no-ocr", action="store_true")
     args = ap.parse_args()
@@ -99,19 +103,49 @@ def main() -> int:
     if args.incumbent:
         incumbent = _load_incumbent(args.incumbent, args.id_column)
 
+    # Checkpoint/resume + per-document isolation, so a 10k-document audit survives a crash and
+    # one unreadable file does not abort the batch. Each document's findings are appended to a
+    # JSONL as it completes; --resume replays what is already there and skips re-ingesting it
+    # (ingestion/OCR is the only expensive step). audit_document itself needs no model calls.
+    from ledger.shadow_audit import DocumentFindings, aggregate_exposure, audit_document
+
+    checkpoint = args.checkpoint or args.out.with_suffix(".jsonl")
+    checkpoint.parent.mkdir(parents=True, exist_ok=True)
+    done: dict[str, DocumentFindings] = {}
+    if args.resume and checkpoint.exists():
+        for line in checkpoint.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                df = DocumentFindings.from_dict(json.loads(line))
+                done[df.doc_id] = df
+        print(f"  resuming: {len(done)} documents already audited", flush=True)
+
     rng = random.Random(0)
-    ingested_pairs = []
-    with Ingestor(dpi=args.dpi, ocr=not args.no_ocr) as ing:
+    findings_by_doc: dict[str, DocumentFindings] = dict(done)
+    n_errored = 0
+    mode = "a" if (args.resume and checkpoint.exists()) else "w"
+    with Ingestor(dpi=args.dpi, ocr=not args.no_ocr) as ing, \
+            checkpoint.open(mode, encoding="utf-8") as ckpt:
         for i, d in enumerate(docs, 1):
-            print(f"  [{i}/{len(docs)}] ingest {d.doc_id}", flush=True)
-            result = ing.ingest(d.path)
+            if d.doc_id in done:
+                continue
             if args.self_test:
                 posted = _perturb(d.gold, rng) if args.inject_errors else dict(d.gold)
             else:
                 posted = incumbent.get(d.doc_id, {})
-            ingested_pairs.append((result, posted))
+            try:
+                result = ing.ingest(d.path)
+                df = audit_document(result, posted, schema, doc_id=d.doc_id)
+            except Exception as exc:  # one bad file must not kill a 10k-document audit
+                n_errored += 1
+                print(f"  [{i}/{len(docs)}] ERROR {d.doc_id}: {exc}", flush=True)
+                continue
+            findings_by_doc[d.doc_id] = df
+            ckpt.write(json.dumps(df.as_dict(), default=str) + "\n")
+            ckpt.flush()
+            if i % 25 == 0 or i == len(docs):
+                print(f"  [{i}/{len(docs)}] audited (errors so far: {n_errored})", flush=True)
 
-    report = audit_incumbent(ingested_pairs, schema, corpus_name=corpus.name)
+    report = aggregate_exposure(findings_by_doc.values(), schema, corpus_name=corpus.name)
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(render_markdown(report), encoding="utf-8")

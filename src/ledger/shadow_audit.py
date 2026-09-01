@@ -31,6 +31,7 @@ the customer's labelled calibration set -- see PRODUCT.md and docs/ELEVATION_PLA
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any, Literal
@@ -48,6 +49,7 @@ __all__ = [
     "ExposureReport",
     "FieldFinding",
     "Verdict",
+    "aggregate_exposure",
     "audit_document",
     "audit_incumbent",
     "render_markdown",
@@ -114,6 +116,31 @@ class DocumentFindings:
 
     def exposures(self) -> list[FieldFinding]:
         return [f for f in self.findings if f.is_exposure]
+
+    def as_dict(self) -> dict[str, Any]:
+        """Serialisable form, so a 10k-document run can checkpoint per document and resume
+        without re-ingesting what it already processed."""
+        return {
+            "doc_id": self.doc_id,
+            "had_readable_text": self.had_readable_text,
+            "findings": [f.as_dict() for f in self.findings],
+        }
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> DocumentFindings:
+        from decimal import Decimal as _D
+        findings = [
+            FieldFinding(
+                doc_id=f["doc_id"], field_name=f["field"], posted_value=f["posted_value"],
+                verdict=f["verdict"], page=f.get("page"),
+                bbox=tuple(f["bbox"]) if f.get("bbox") else None,
+                detail=f.get("detail", ""),
+                dollar_exposure=_D(str(f.get("dollar_exposure", "0"))),
+            )
+            for f in d.get("findings", [])
+        ]
+        return cls(doc_id=d["doc_id"], findings=findings,
+                   had_readable_text=d.get("had_readable_text", True))
 
 
 def _money_exposure(posted: Any, spec: FieldSpec, schema: DocumentSchema) -> Decimal:
@@ -281,6 +308,23 @@ def audit_incumbent(
     the caller controls ingestion (and its cost). Ingestion is the only expensive step, and it
     is local -- OCR/rasterisation, never a model call.
     """
+    return aggregate_exposure(
+        (audit_document(ingested, posted, schema) for ingested, posted in documents),
+        schema, corpus_name=corpus_name, max_examples_per_verdict=max_examples_per_verdict,
+    )
+
+
+def aggregate_exposure(
+    doc_findings: Iterable[DocumentFindings],
+    schema: DocumentSchema,
+    *,
+    corpus_name: str,
+    max_examples_per_verdict: int = 8,
+) -> ExposureReport:
+    """Roll per-document findings into one report. Split out from `audit_incumbent` so a
+    resumable 10k-document run can checkpoint each `DocumentFindings` to disk and aggregate the
+    reloaded ones — identical arithmetic whether the findings were just computed or replayed
+    from a checkpoint."""
     from ledger.normalise import spec_hash
 
     report = ExposureReport(
@@ -291,9 +335,8 @@ def audit_incumbent(
     counts: Counter[str] = Counter()
     examples_by_verdict: dict[str, list[dict[str, Any]]] = {}
 
-    for ingested, posted in documents:
+    for findings in doc_findings:
         report.n_documents += 1
-        findings = audit_document(ingested, posted, schema)
         if not findings.had_readable_text:
             report.n_unreadable_docs += 1
         doc_has_exposure = False

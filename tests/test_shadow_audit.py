@@ -223,3 +223,45 @@ class TestAdversarialFixes:
         assert report.n_documents == 2
         assert report.verdict_counts.get("invented") == 1  # the good doc still audited
         assert report.dollar_exposure == Decimal("9999.00")
+
+
+class TestResumableAggregation:
+    """N3: a 10k-document audit must survive a crash and one bad file. The findings serialize
+    per document and aggregate identically whether freshly computed or replayed."""
+
+    def test_document_findings_round_trip(self) -> None:
+        from ledger.shadow_audit import DocumentFindings
+        df = audit_document(_ingested(), {"total_amount": "9,999.00"}, _schema(), doc_id="d1")
+        restored = DocumentFindings.from_dict(df.as_dict())
+        assert restored.doc_id == df.doc_id
+        assert restored.had_readable_text == df.had_readable_text
+        assert [f.verdict for f in restored.findings] == [f.verdict for f in df.findings]
+        assert restored.findings[0].dollar_exposure == df.findings[0].dollar_exposure
+
+    def test_aggregate_exposure_matches_audit_incumbent(self) -> None:
+        from ledger.shadow_audit import aggregate_exposure
+        docs = [
+            (_ingested(), {"total_amount": "9,999.00"}),
+            (_ingested(), {"total_amount": "1,140.00"}),
+        ]
+        direct = audit_incumbent(docs, _schema(), corpus_name="t")
+        via = aggregate_exposure(
+            [audit_document(i, p, _schema()) for i, p in docs], _schema(), corpus_name="t")
+        assert via.as_dict()["verdict_counts"] == direct.as_dict()["verdict_counts"]
+        assert via.dollar_exposure == direct.dollar_exposure
+
+    def test_aggregate_from_replayed_checkpoint_is_identical(self) -> None:
+        """Serialize -> deserialize -> aggregate must equal aggregating the live objects, so
+        --resume produces the same report as an uninterrupted run."""
+        from ledger.shadow_audit import DocumentFindings, aggregate_exposure
+        docs = [
+            (_ingested(), {"total_amount": "9,999.00", "subtotal": "8,888.00"}),
+            (_ingested(), {"total_amount": "1,140.00"}),
+        ]
+        live = [audit_document(i, p, _schema()) for i, p in docs]
+        replayed = [DocumentFindings.from_dict(df.as_dict()) for df in live]
+        a = aggregate_exposure(live, _schema(), corpus_name="t").as_dict()
+        b = aggregate_exposure(replayed, _schema(), corpus_name="t").as_dict()
+        assert a["verdict_counts"] == b["verdict_counts"]
+        assert a["dollar_exposure"] == b["dollar_exposure"]
+        assert a["exposure_rate"] == b["exposure_rate"]
