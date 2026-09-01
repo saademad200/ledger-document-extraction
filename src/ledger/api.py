@@ -19,6 +19,7 @@ FastAPI is an optional dependency; the engine, CLI, benchmark and tests all run 
 from __future__ import annotations
 
 import contextlib
+import logging
 import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -163,25 +164,33 @@ def build_app(
     cache = TranscriptCache(enabled=persist_transcripts)
     backend = get_backend(backend_name, cache=cache)
 
-    # API-key auth. Enforced when keys are configured; open (dev) mode otherwise, and the
-    # open state is announced loudly rather than hidden, because a document-extraction service
-    # reachable without a key is a data-exfiltration endpoint. `/health` stays public.
+    # API-key auth. Enforced when keys are configured; open (dev) mode otherwise. A
+    # document-extraction service reachable without a key is a data-exfiltration endpoint, so
+    # the open state is announced with an actual log warning, not just a /health field.
     keys = api_keys or set()
     auth_enabled = bool(keys)
+    if not auth_enabled:
+        logging.getLogger("ledger.api").warning(
+            "AUTH DISABLED: no API keys configured; every /extract and /schemas call is "
+            "unauthenticated. Set LEDGER_API_KEYS before exposing this service."
+        )
 
     def require_key(
         x_api_key: str | None = Header(default=None),
         authorization: str | None = Header(default=None),
     ) -> None:
         if not auth_enabled:
-            return  # dev/open mode -- see /health "auth": "disabled"
-        presented = x_api_key
-        if presented is None and authorization and authorization.startswith("Bearer "):
-            presented = authorization[len("Bearer ") :].strip()
+            return  # dev/open mode -- logged at startup; see /health "auth": "disabled"
+        presented = x_api_key.strip() if x_api_key else None
+        if presented is None and authorization:
+            # Scheme is case-insensitive per RFC 7235 ("Bearer"/"bearer"/...).
+            scheme, _, token = authorization.partition(" ")
+            if scheme.lower() == "bearer":
+                presented = token.strip()
         # Constant-time compare against the configured set; fail closed.
         import hmac
 
-        if presented is None or not any(
+        if not presented or not any(
             hmac.compare_digest(presented, k) for k in keys
         ):
             raise HTTPException(401, "missing or invalid API key")
@@ -196,6 +205,11 @@ def build_app(
             "transcript_persistence": "on" if persist_transcripts else "off",
         }
 
+    # KNOWN GAP (named on purpose): there is no per-key rate limit or concurrency cap beyond
+    # the ASGI threadpool. Each /extract is a ~25s synchronous, billable model call, so a
+    # keyed-but-abusive tenant can still exhaust the pool and run up cost. Acceptable while the
+    # only key-holders are trusted pilot partners; add a per-key concurrency/quota gate before
+    # an untrusted prospect gets a key (see docs/ELEVATION_PLAN.md §1 backend, and D-nn).
     @app.get("/schemas")
     def schemas(_: None = Depends(require_key)) -> list[dict[str, Any]]:
         return registry.describe()
@@ -391,6 +405,17 @@ def create_app() -> FastAPI:
             "refusing to start: LEDGER_API_KEYS is set (production posture) but "
             "LEDGER_BACKEND is 'claude_cli', a personal Claude subscription. Set "
             "LEDGER_BACKEND=anthropic_sdk with a real API key before serving client traffic."
+        )
+    # Symmetric fail-closed: a real paid backend serving with NO auth is the dangerous
+    # production posture (open door to a metered service). Refuse it unless the operator
+    # explicitly opts into an open deployment. The personal-subscription backend stays the
+    # convenient no-key dev default (the guard above already stops it serving keyed traffic).
+    allow_open = os.environ.get("LEDGER_ALLOW_OPEN", "").lower() in {"1", "true", "yes"}
+    if not api_keys and backend_name != "claude_cli" and not allow_open:
+        raise RuntimeError(
+            "refusing to start: LEDGER_BACKEND is a real paid backend but no LEDGER_API_KEYS "
+            "are set -- an unauthenticated, billable extraction endpoint. Configure "
+            "LEDGER_API_KEYS, or set LEDGER_ALLOW_OPEN=1 to deliberately run it open."
         )
     return build_app(
         SchemaRegistry(

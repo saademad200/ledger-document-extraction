@@ -127,7 +127,7 @@ def _money_exposure(posted: Any, spec: FieldSpec, schema: DocumentSchema) -> Dec
 
 def audit_document(
     ingested: IngestResult,
-    posted: dict[str, Any],
+    posted: Any,  # untrusted: a prospect's dump may map a doc to a list/str/null, not a dict
     schema: DocumentSchema,
     *,
     doc_id: str | None = None,
@@ -152,6 +152,16 @@ def audit_document(
     # validation failures (arithmetic) do not depend on this and are trusted regardless.
     invention_trustworthy = ingested.native_text_available
     out = DocumentFindings(doc_id=did, had_readable_text=readable)
+
+    # A prospect's dump is messy: one document may map to a list, a bare string, or an explicit
+    # null. A single bad record must not abort the audit of the other 9,999 -- record it as
+    # unparseable and move on, rather than raising on `.items()`.
+    if not isinstance(posted, dict):
+        out.findings.append(FieldFinding(
+            doc_id=did, field_name="<record>", posted_value=posted,
+            verdict="unverifiable",
+            detail=f"incumbent record is not a field map ({type(posted).__name__}); skipped"))
+        return out
 
     known = {f.name for f in schema.fields}
     for name, value in posted.items():
@@ -221,6 +231,8 @@ class ExposureReport:
     n_documents: int = 0
     n_fields_examined: int = 0
     verdict_counts: dict[str, int] = field(default_factory=dict)
+    # Sum over documents of the LARGEST exposed money value on each -- never a sum of every
+    # exposed money field, which would double-count overlapping subtotal/tax/total on one doc.
     dollar_exposure: Decimal = Decimal(0)
     n_docs_with_exposure: int = 0
     n_unreadable_docs: int = 0
@@ -257,7 +269,7 @@ class ExposureReport:
 
 
 def audit_incumbent(
-    documents: list[tuple[IngestResult, dict[str, Any]]],
+    documents: list[tuple[IngestResult, Any]],
     schema: DocumentSchema,
     *,
     corpus_name: str,
@@ -285,12 +297,20 @@ def audit_incumbent(
         if not findings.had_readable_text:
             report.n_unreadable_docs += 1
         doc_has_exposure = False
+        doc_max_exposure = Decimal(0)  # see below: per-document, NOT a naive field sum
         for f in findings.findings:
             counts[f.verdict] += 1
             if f.verdict != "validation_failure":
                 report.n_fields_examined += 1
             if f.is_exposure:
-                report.dollar_exposure += f.dollar_exposure
+                # Money at risk is aggregated as the LARGEST exposed money field PER DOCUMENT,
+                # then summed across documents -- never the sum of every exposed money field.
+                # On one invoice subtotal + tax + total + cash + change are overlapping views
+                # of the SAME transaction; summing them multiplies a single document's real
+                # exposure and produces a headline a prospect falsifies by checking one doc.
+                # The largest exposed amount (usually the total) is the honest per-document
+                # figure.
+                doc_max_exposure = max(doc_max_exposure, f.dollar_exposure)
                 doc_has_exposure = True
                 bucket = examples_by_verdict.setdefault(f.verdict, [])
                 if len(bucket) < max_examples_per_verdict:
@@ -301,6 +321,7 @@ def audit_incumbent(
                     bucket.append(f.as_dict())
         if doc_has_exposure:
             report.n_docs_with_exposure += 1
+            report.dollar_exposure += doc_max_exposure
 
     report.verdict_counts = dict(counts)
     report.examples = [e for bucket in examples_by_verdict.values() for e in bucket]
@@ -326,7 +347,8 @@ def render_markdown(report: ExposureReport) -> str:
          "real value posted under the wrong field"),
         ("🟠 **Validation failure**", c.get("validation_failure", 0),
          "the posted numbers don't reconcile"),
-        ("⚪ Unverifiable", c.get("unverifiable", 0), "no readable text; not judged"),
+        ("⚪ Unverifiable", c.get("unverifiable", 0),
+         "couldn't verify (blank page, or a scan with no native text layer)"),
         ("🟢 Anchored", c.get("anchored", 0), "found on the page under its own label"),
     ]
     for label, n, meaning in rows:
@@ -340,8 +362,9 @@ def render_markdown(report: ExposureReport) -> str:
     if report.dollar_exposure > 0:
         lines.append("")
         lines.append(
-            f"**Money at risk on those fields: {report.dollar_exposure:,}** "
-            f"(sum of money-typed values that were invented or misplaced)."
+            f"**Money at risk: {report.dollar_exposure:,}** — the largest exposed money value "
+            f"on each affected document, summed. Not a net-loss figure, and deliberately NOT a "
+            f"sum of every exposed money field (subtotal, tax and total on one invoice overlap)."
         )
     lines.append("")
     lines.append(

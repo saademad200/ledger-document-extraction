@@ -338,3 +338,52 @@ class TestProductionBackendGuard:
         monkeypatch.setattr(api_module, "get_backend",
                             lambda *a, **k: FakeBackend([dict(TRUTH)]))
         assert api_module.create_app() is not None
+
+
+class TestAuthHardening:
+    """Fixes from the adversarial review of the new auth code (F3, F4)."""
+
+    def _client(self, config_dir, monkeypatch, **kw):  # type: ignore[no-untyped-def]
+        import ledger.api as api_module
+        from ledger.api import SchemaRegistry, build_app
+        monkeypatch.setattr(api_module, "get_backend",
+                            lambda *a, **k: FakeBackend([dict(TRUTH)]))
+        return TestClient(build_app(SchemaRegistry(config_dir, None), **kw))
+
+    def test_bearer_scheme_is_case_insensitive(self, config_dir, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+        c = self._client(config_dir, monkeypatch, api_keys={"k"})
+        assert c.get("/schemas", headers={"Authorization": "bearer k"}).status_code == 200
+        assert c.get("/schemas", headers={"Authorization": "BEARER k"}).status_code == 200
+
+    def test_x_api_key_is_stripped_like_bearer(self, config_dir, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+        c = self._client(config_dir, monkeypatch, api_keys={"k"})
+        assert c.get("/schemas", headers={"X-API-Key": " k "}).status_code == 200
+
+    def test_open_mode_logs_a_warning(self, config_dir, monkeypatch, caplog) -> None:  # type: ignore[no-untyped-def]
+        import logging
+        with caplog.at_level(logging.WARNING, logger="ledger.api"):
+            self._client(config_dir, monkeypatch)  # no keys
+        assert any("AUTH DISABLED" in r.message for r in caplog.records)
+
+    def test_sdk_backend_without_keys_refuses_to_start(self, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+        import pytest
+
+        import ledger.api as api_module
+        monkeypatch.delenv("LEDGER_API_KEYS", raising=False)
+        monkeypatch.delenv("LEDGER_ALLOW_OPEN", raising=False)
+        monkeypatch.setenv("LEDGER_BACKEND", "anthropic_sdk")
+        monkeypatch.setenv("LEDGER_CONFIG_DIR", "configs")
+        monkeypatch.delenv("LEDGER_CERT_DIR", raising=False)
+        with pytest.raises(RuntimeError, match="unauthenticated, billable"):
+            api_module.create_app()
+
+    def test_explicit_allow_open_permits_sdk_without_keys(self, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+        import ledger.api as api_module
+        monkeypatch.delenv("LEDGER_API_KEYS", raising=False)
+        monkeypatch.setenv("LEDGER_ALLOW_OPEN", "1")
+        monkeypatch.setenv("LEDGER_BACKEND", "anthropic_sdk")
+        monkeypatch.setenv("LEDGER_CONFIG_DIR", "configs")
+        monkeypatch.delenv("LEDGER_CERT_DIR", raising=False)
+        monkeypatch.setattr(api_module, "get_backend",
+                            lambda *a, **k: FakeBackend([dict(TRUTH)]))
+        assert api_module.create_app() is not None

@@ -179,3 +179,47 @@ class TestInventionRequiresNativeText:
         v = {f.field_name: f.verdict for f in audit_document(
             self._ingested("ocr"), {"total_amount": "1,140.00"}, _schema()).findings}
         assert v["total_amount"] == "contradicted"
+
+
+class TestAdversarialFixes:
+    """Fixes from the adversarial review of the Shadow Audit (F1 dollar double-count, F2 crash
+    on a malformed record)."""
+
+    def test_dollar_exposure_does_not_double_count_overlapping_money_on_one_doc(self) -> None:
+        """F1: subtotal + tax + total on ONE receipt are overlapping views of the same
+        transaction. The reported money-at-risk must be the largest exposed value on that
+        document, not their sum."""
+        page = _ingested()  # page shows subtotal 1,140 / total 1,368
+        posted = {"total_amount": "9,999.00", "subtotal": "8,888.00", "tax_amount": "7,777.00"}
+        # all three are on no page -> invented, all money
+        report = audit_incumbent([(page, posted)], _schema(), corpus_name="t")
+        assert report.verdict_counts.get("invented") == 3
+        # honest exposure = the single largest (9,999), NOT 9,999+8,888+7,777 = 26,664
+        assert report.dollar_exposure == Decimal("9999.00")
+
+    def test_exposure_sums_the_per_document_max_across_docs(self) -> None:
+        docs = [
+            (_ingested(), {"total_amount": "9,999.00", "subtotal": "8,888.00"}),  # max 9,999
+            (_ingested(), {"total_amount": "5,000.00"}),                          # 5,000
+        ]
+        report = audit_incumbent(docs, _schema(), corpus_name="t")
+        assert report.dollar_exposure == Decimal("14999.00")
+
+    def test_a_non_dict_incumbent_record_is_skipped_not_crashed(self) -> None:
+        """F2: a prospect dump with a list / bare string / null for a doc must not abort the
+        whole batch."""
+        for bad in ([("total_amount", "1")], "just a string", 42):
+            findings = audit_document(_ingested(), bad, _schema(), doc_id="d")  # type: ignore[arg-type]
+            assert len(findings.findings) == 1
+            assert findings.findings[0].verdict == "unverifiable"
+            assert "not a field map" in findings.findings[0].detail
+
+    def test_a_null_record_in_a_batch_does_not_abort_the_rest(self) -> None:
+        docs = [
+            (_ingested(), None),                                # bad record
+            (_ingested(), {"total_amount": "9,999.00"}),        # good, invented
+        ]
+        report = audit_incumbent(docs, _schema(), corpus_name="t")  # type: ignore[list-item]
+        assert report.n_documents == 2
+        assert report.verdict_counts.get("invented") == 1  # the good doc still audited
+        assert report.dollar_exposure == Decimal("9999.00")
