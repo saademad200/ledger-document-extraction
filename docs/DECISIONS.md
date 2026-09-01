@@ -523,3 +523,44 @@ item codes, one outright misread — and those are genuine model errors, correct
 That asymmetry is the whole reason the two are calibrated separately rather than pooled: one
 certificate over both populations would have produced a single threshold that is wrong for
 each, and a coverage number that means nothing for either.
+
+## D-28 · The dominant line-item name error is CORD's, not ours — and we did not "fix" it
+
+With CORD line items still uncertified, the obvious next move was to attack the dominant
+error. So every wrong line-item `name` on a 50-document **train** slice was categorised (train,
+never test — the fix would be chosen by looking at these, which makes a test measurement of it
+leakage). 19 errors, and the shape was not what a prompt fix wants:
+
+- **8 (42%) "we added a prefix"** — the model kept an item's SKU code, e.g. `1069-ROTI KEJU
+  COKLAT`, where gold has `ROTI KEJU COKLAT`.
+- **3 (16%) "gold has a prefix we dropped"** — the mirror image: the model read `Choco Bun`
+  where gold has `1001-Choco Bun`.
+- 4 invented + 4 missed rows, mostly the row matcher failing to align a multi-line description
+  the model split differently, plus one true OCR-level misread (`CIPAIN`→`CTPAIN`).
+
+The first two categories are the same phenomenon pointing in opposite directions, and a corpus
+check explained why: 28 of 945 gold names carry a SKU prefix, and **no single receipt mixes
+the two conventions** (0 of 12 SKU-bearing receipts are internally inconsistent) — but the
+convention *flips between receipts*. One vendor's gold keeps `1001-Choco Bun`; another's drops
+`1069-` from a code printed just as plainly on the page. CORD's annotation policy is
+inconsistent across documents, and **no extractor policy — always-keep or always-drop — can
+match an inconsistent target.**
+
+The tempting fix is a scorer rule that strips a leading `\d{3,4}-` from both sides before
+comparing. It was **not** made, and the reasons are the point of this entry:
+
+1. This is not the `1 x` case (D-26). There the model demonstrably read the value correctly
+   and our own parser demonstrably could not read the gold — an instrument defect, fixed. Here
+   whether a SKU belongs in the "name" field is a genuine *field-definition* question, and
+   deciding it our way moves published numbers in our favour on a judgment call. D-20's rule
+   applies: be most conservative exactly when the error runs for us.
+2. It would not clear the blocker. Line items fail at 4 wrong of 57 accepted against a required
+   tail of 0.0125; the SKU cases are 3% of names and the genuine misreads and row-segmentation
+   errors remain. A definition change that moves numbers our way *and* does not reach the
+   finish line is the worst of both.
+3. String-field exact match is the honest, legible bar. Special-casing it once invites the next
+   special case, and each one is a small unfalsifiable improvement to our own favour.
+
+So the finding is documented as a **measurement ceiling from corpus annotation noise we do not
+control**, and line-item certification on CORD stays blocked. The diagnosis is the deliverable;
+the patch that would have hidden it is not.

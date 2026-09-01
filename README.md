@@ -373,9 +373,17 @@ because every cell in a row shares that row's confidence, so a per-cell bound wo
 effective sample larger than the data by a factor of the column count. The tie-mass gate
 refuses exactly that. At row granularity the score is admissible and the answer is still no:
 the best available threshold accepts 57 rows of which 4 are wrong, against a required
-binomial tail of 0.0125. The dominant remaining error is the item description (F1 0.865) —
-truncated names, dropped item codes, one outright misread — and those are real model errors.
-Reported as UNCERTIFIED with the reason, beside a scalar certificate that stands.
+binomial tail of 0.0125. Reported as UNCERTIFIED with the reason, beside a scalar certificate
+that stands.
+
+An audit of the dominant error is worth stating because it did **not** lead to a fix. The
+biggest single category of wrong line-item names is the item's SKU code — and CORD's own
+ground truth is inconsistent about whether it belongs in the name (`1001-Choco Bun` keeps it,
+`1069-ROTI KEJU COKLAT`'s gold drops it, both printed on the page). No extractor policy can
+match an inconsistent target. The obvious "fix" — teaching the scorer to ignore the SKU
+prefix — was declined: it would move our own numbers on a field-definition judgment call, and
+it would not clear the blocker anyway. That is a measurement ceiling from corpus annotation
+noise, documented rather than engineered away (D-28).
 
 **Not measured:** handwriting. The hard corpus is degraded *printed* text — rotation, blur,
 low dpi, JPEG artefacts — not handwritten pages, so no handwriting claim is made here.
