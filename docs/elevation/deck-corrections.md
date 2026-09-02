@@ -66,7 +66,7 @@ diligence partner. These edits keep the story strong and make it bulletproof.
 
 ## One-line diligence-proofing
 Add a footer note on the metrics slides: *"Every number is reproducible from committed reports
-(normalisation spec 4250bb3146941889); methodology frozen before measurement."* This turns the
+(normalisation spec 75fa10e0ebd5e84c); methodology frozen before measurement."* This turns the
 honesty constraint into a moat a prompt-wrapper competitor cannot copy.
 
 ---

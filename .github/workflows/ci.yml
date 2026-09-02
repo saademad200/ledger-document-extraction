@@ -129,7 +129,7 @@ jobs:
           from ledger.validate import validate_row
           from ledger.schema import DocumentSchema, FieldSpec, TableSpec, ValidationRule
 
-          assert spec_hash() == "4250bb3146941889", spec_hash()
+          assert spec_hash() == "75fa10e0ebd5e84c", spec_hash()
           assert normalise("1 x", FieldType.NUMBER, locale="id") == 1
 
           table = TableSpec(

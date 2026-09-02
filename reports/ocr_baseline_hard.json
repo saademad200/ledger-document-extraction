@@ -4,7 +4,7 @@
   "split": "test",
   "n_documents": 64,
   "n_fields": 448,
-  "normalisation_spec_hash": "4250bb3146941889",
+  "normalisation_spec_hash": "75fa10e0ebd5e84c",
   "split_manifest_hash": "ac7945e836a5a719",
   "field_exact_match": 0.49107142857142855,
   "false_invention_rate": 0.358974358974359,
@@ -32,11 +32,11 @@
       "n_predicted": 39.0
     },
     "subtotal": {
-      "precision": 0.43137254901960786,
+      "precision": 0.44,
       "recall": 0.34375,
-      "f1": 0.3826086956521739,
+      "f1": 0.3859649122807018,
       "support": 64.0,
-      "n_predicted": 51.0
+      "n_predicted": 50.0
     },
     "supplier_name": {
       "precision": 0.40625,
@@ -46,11 +46,11 @@
       "n_predicted": 64.0
     },
     "tax_amount": {
-      "precision": 0.14285714285714285,
+      "precision": 0.14516129032258066,
       "recall": 0.140625,
-      "f1": 0.14173228346456693,
+      "f1": 0.14285714285714288,
       "support": 64.0,
-      "n_predicted": 63.0
+      "n_predicted": 62.0
     },
     "total_amount": {
       "precision": 0.8064516129032258,
@@ -61,7 +61,7 @@
     }
   },
   "n_ocr_failed": 0,
-  "wall_seconds": 0.03,
+  "wall_seconds": 0.05,
   "cost_usd": 0.0,
   "has_confidence_model": false,
   "note": "This baseline emits every field with equal certainty. It cannot rank its own answers, so it cannot support selective acceptance at a bounded error rate at any coverage -- the comparison on accuracy alone understates the difference."

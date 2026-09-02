@@ -47,7 +47,7 @@ invoices), `make corpus-hard` (degraded photographs), `make bench-cord`, `make s
 ## 2. The claim-discipline rule
 
 **No number appears anywhere in this repository unless it came from a committed report in
-`reports/`, produced under the current normalisation spec (`spec_hash 4250bb3146941889`).**
+`reports/`, produced under the current normalisation spec (`spec_hash 75fa10e0ebd5e84c`).**
 
 That means, concretely:
 

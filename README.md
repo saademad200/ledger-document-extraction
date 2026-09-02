@@ -230,9 +230,11 @@ The headline run above carries a **Tier 1 (`tier1_practical`)** certificate: it 
 corpus**, via Learn-then-Test (D-31): one threshold is pre-selected on the disjoint fit split and
 tested *once* on the threshold split at the full δ, so no multiplicity penalty applies. On
 degraded photos at α=0.05, δ=0.05 it accepts **76.6% of fields with observed held-out risk
-0.006** (`reports/tier3/hard-photos-test-85d66195`). The ~23 points of coverage between the two
-tiers is the *measured* price of turning "expected" into "guaranteed with probability ≥ 95%" —
-the client chooses which side of that trade they want.
+0.006**, and posts **48.4% of documents straight through** (every required field accepted)
+versus 95.3% under Tier 1 (`reports/tier3/`). The ~23 points of field coverage — and the
+much larger drop in whole-document straight-through — is the *measured* price of turning
+"expected" into "guaranteed with probability ≥ 95%". The client chooses which side of that
+trade they want, with both numbers in front of them.
 
 For a long time Tier 3 was **not reachable** here, and the reason is worth keeping on record
 because it was not a data problem: the certifier tested every distinct confidence value as a

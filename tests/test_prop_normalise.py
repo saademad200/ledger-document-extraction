@@ -402,14 +402,6 @@ class TestIdempotence:
         twice = normalise(once, FieldType.DATE)
         assert twice == once
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="src/ledger/normalise.py: _base_clean checks absent/bool tokens before "
-        "_normalise_string strips terminal punctuation. normalise('None.') -> 'none' but "
-        "normalise('none') -> ABSENT; normalise('Yes.', BOOL) -> 'yes' but normalise('yes', "
-        "BOOL) -> True. Consequence: pred 'None.' vs gold 'None' scores WRONG. Tracked "
-        "regression; fix belongs in src, not here.",
-    )
     @pytest.mark.parametrize(
         ("raw", "ftype"),
         [("None.", FieldType.STRING), ("-.", FieldType.STRING), ("N/A:", FieldType.STRING),
@@ -419,11 +411,6 @@ class TestIdempotence:
         once = normalise(raw, ftype)
         assert normalise(once, ftype) == once
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="Same root cause as above, seen through the scorer: a trailing full stop on "
-        "an absent-token or bool-token prediction is charged as an error.",
-    )
     def test_trailing_punctuation_on_a_token_is_charged_to_the_model(self) -> None:
         assert values_equal("None.", "None", FieldType.STRING)
         assert values_equal("Yes.", "Yes", FieldType.BOOL)

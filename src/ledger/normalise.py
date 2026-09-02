@@ -149,7 +149,14 @@ def _base_clean(raw: object) -> str | Absent:
     text = unicodedata.normalize("NFKC", text)
     text = _ZERO_WIDTH.sub("", text)
     text = _WS.sub(" ", text).strip()
-    if text.casefold() in _ABSENT_TOKENS:
+    # Match the absent tokens both as written and with terminal punctuation stripped. A
+    # model that answers `None.` or `N/A:` has answered "absent" -- the trailing period is a
+    # sentence-ending habit, not information. Before this check ran only on the raw token,
+    # `None.` normalised to the STRING "none" while `None` normalised to ABSENT, so a
+    # prediction of `None.` against a gold of `None` was scored WRONG: an instrument charging
+    # the model for a full stop. Found by a property test (idempotence of normalise).
+    low = text.casefold()
+    if low in _ABSENT_TOKENS or low.strip(_TERMINAL_PUNCT).strip() in _ABSENT_TOKENS:
         return ABSENT
     return text
 
@@ -339,7 +346,8 @@ def normalise(
         return _normalise_date(cleaned, date_order=date_order)
 
     if ftype is FieldType.BOOL:
-        low = cleaned.casefold()
+        # `Yes.` / `no,` -- same trailing-punctuation habit as the absent tokens above.
+        low = (cleaned.casefold()).strip(_TERMINAL_PUNCT).strip()
         if low in {"true", "yes", "y", "1", "t"}:
             return True
         if low in {"false", "no", "n", "0", "f"}:
@@ -411,6 +419,8 @@ def _spec_rules() -> list[str]:
         "date: ISO via date_order (default DMY); month names supported; "
         "two-digit years unparseable",
         "string: casefold; strip terminal .,;: ; collapse ws",
+        "absent/bool tokens are matched after terminal .,;: are stripped (`None.` is absent, "
+        "`Yes.` is true)",
         "enum: casefold exact against declared values",
         "bool: true/yes/y/1/t | false/no/n/0/f",
         "scoring is exact; fuzzy matching lives only in ledger.anchor",

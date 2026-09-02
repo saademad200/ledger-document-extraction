@@ -42,6 +42,15 @@ numbers are comparable at all.
   resumable where the row API is not.
 
 ### Changed — normalisation spec
+- **`spec_hash 4250bb3146941889` → `75fa10e0ebd5e84c`.** Every published number was re-run.
+  Absent tokens (`None`, `N/A`, `-`, …) and boolean tokens (`yes`/`no`) are now matched
+  **after** terminal punctuation `.,;:` is stripped. Before, `None.` normalised to the string
+  `"none"` while `None` normalised to ABSENT, so a prediction of `None.` against a gold of
+  `None` was scored **wrong** — an instrument charging the model for a full stop. Same for
+  `Yes.` vs `yes`. Found by a property-based idempotence test; real strings ending in a period
+  (`Acme Ltd.`) are unaffected (they were never absent tokens).
+
+### Changed — normalisation spec (earlier)
 - **`spec_hash d61532a5189e22d3` → `4250bb3146941889`.** Every published number was re-run.
   Two narrow additions to the numeric parser, both anchored to the ends of the string and
   both requiring an adjacent digit: the multiplier token in `1 x` / `x1` / `2X`, and the

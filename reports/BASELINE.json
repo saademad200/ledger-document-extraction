@@ -1,6 +1,6 @@
 {
-  "run_id": "hard-photos-test-307d077b",
-  "created_at": "2026-08-26T03:40:08.549610+00:00",
+  "run_id": "hard-photos-test-f6575444",
+  "created_at": "2026-09-02T17:36:54.262863+00:00",
   "corpus": "hard-photos",
   "split": "test",
   "schema_id": "invoice.v1",
@@ -9,7 +9,7 @@
   "model": "claude-sonnet-5",
   "backend": "claude_cli",
   "sampling_control": "none",
-  "normalisation_spec_hash": "4250bb3146941889",
+  "normalisation_spec_hash": "75fa10e0ebd5e84c",
   "split_manifest_hash": "ac7945e836a5a719",
   "certified": true,
   "certificate": {
@@ -30,21 +30,21 @@
     "distinct_score_values": 162,
     "tier1_threshold": 0.9576319472544116,
     "tier1_coverage": 1.0,
-    "tier3_threshold": null,
-    "tier3_coverage": null,
+    "tier3_threshold": 0.9723414481762864,
+    "tier3_coverage": 0.7761904761904762,
     "model": "claude-sonnet-5",
     "backend": "claude_cli",
-    "normalisation_spec_hash": "4250bb3146941889",
+    "normalisation_spec_hash": "75fa10e0ebd5e84c",
     "split_manifest_hash": "ac7945e836a5a719",
     "sampling_control": "none",
     "scope": "scalar_fields",
     "evidence_mix": {
       "ocr": 30
     },
-    "created_at": "2026-08-26T03:40:08.014366+00:00",
+    "created_at": "2026-09-02T17:36:52.566010+00:00",
     "flags": []
   },
-  "certificate_id": "adaad8c3eb073df2",
+  "certificate_id": "702bdacacabc619e",
   "line_item_certificate": null,
   "line_item_certificate_id": null,
   "gate_failures": [],
@@ -216,7 +216,7 @@
   "cost_usd": 1.411421,
   "cost_per_1000_docs": 22.0535,
   "tokens": 474710,
-  "wall_seconds": 1.25,
+  "wall_seconds": 3.81,
   "cache_hits": 0,
   "kill_criteria": {
     "K1": {

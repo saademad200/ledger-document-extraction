@@ -125,7 +125,7 @@ calibratable score.
 
 ## Status of the pre-registered kill criteria
 
-Measured under normalisation spec `4250bb3146941889`. CORD: 87-document test split from a
+Measured under normalisation spec `75fa10e0ebd5e84c`. CORD: 87-document test split from a
 399-document corpus. hard-photos: 64-document test split.
 
 | | Criterion | CORD | hard-photos |

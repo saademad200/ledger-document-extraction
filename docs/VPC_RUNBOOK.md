@@ -132,12 +132,15 @@ docker run --rm -v "$PWD/client_docs:/data" -v "$PWD/certs:/certs" \
 
 **Set expectations precisely** (this is a feature, not an apology). Two guarantee tiers ship,
 and the client chooses:
-- **Tier-1 (default, `--allow-tier1`)** — an expectation bound `E[risk] ≤ α`. Maximum coverage
+- **Tier-1 (`--tier tier1_practical`)** — an expectation bound `E[risk] ≤ α`. Maximum coverage
   (photos: 99.8% of fields auto-accepted, observed risk 0.011 at α=0.05).
-- **Tier-3 (`--tier tier3_rigorous`, no fallback)** — a genuine finite-sample PAC bound
+- **Tier-3 (the default: `--allow-tier1` means "Tier-3 when the data supports it, otherwise an
+  honestly-labelled Tier-1"; `--tier tier3_rigorous` alone refuses instead of falling back)** — a
+  genuine finite-sample PAC bound
   `P(risk > α) ≤ δ`, earned by Learn-then-Test (D-31): one threshold pre-selected on the fit
   split, tested once on the disjoint threshold split. Lower coverage, stronger promise (photos:
-  76.6% auto-accepted, observed risk 0.006). It issues only when the data supports it; a corpus
+  76.6% of fields auto-accepted, observed risk 0.006, but only 48.4% of documents fully
+  straight-through vs 95.3% under Tier-1 — quote both numbers). It issues only when the data supports it; a corpus
   that cannot reach it (CORD today, at δ split across two certificates) refuses honestly and
   stays Tier-1 — it is never silently downgraded.
 Both are scalar-field, marginal over the calibration distribution. Line items are delivered as

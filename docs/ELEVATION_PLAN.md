@@ -230,7 +230,7 @@ Full slide-by-slide in `docs/elevation/deck-corrections.md`. The four that must 
   cost floor ($0.022–0.049/doc) is a *strength* when quoted as measured.
 
 Add a footer to every metrics slide: *"Every number reproducible from committed reports (spec
-`4250bb3146941889`); methodology frozen before measurement."* That turns the honesty constraint into
+`75fa10e0ebd5e84c`); methodology frozen before measurement."* That turns the honesty constraint into
 a moat a prompt-wrapper competitor cannot copy.
 
 ---

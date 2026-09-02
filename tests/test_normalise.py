@@ -275,7 +275,7 @@ class TestSpecHash:
         If this fails you changed comparison semantics: update the pin, record old and new
         in CHANGELOG.md, and re-run every published number (ACCURACY_SPEC preamble).
         """
-        assert spec_hash() == "4250bb3146941889"
+        assert spec_hash() == "75fa10e0ebd5e84c"
 
 
 class TestMultiplierAndAtPriceTokens:

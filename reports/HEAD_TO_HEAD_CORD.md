@@ -1,6 +1,6 @@
 # Head-to-head — Ledger vs free OCR + rules
 
-Corpus `cord` (test split, 87 documents). Both sides scored on the **same documents, the same splits and the same frozen normalisation spec** (`4250bb3146941889`).
+Corpus `cord` (test split, 87 documents). Both sides scored on the **same documents, the same splits and the same frozen normalisation spec** (`75fa10e0ebd5e84c`).
 
 The baseline is RapidOCR (PaddleOCR models) plus a label-keyed rule set — deliberately a stronger baseline than Tesseract, so that beating it means more.
 
@@ -57,13 +57,13 @@ The baseline is RapidOCR (PaddleOCR models) plus a label-keyed rule set — deli
 | `service_price` | 14.3% | 10.0% | **75.0%** | **90.0%** |
 | `subtotal_price` | 79.2% | 64.6% | **96.8%** | **93.8%** |
 | `tax_price` | 24.2% | 20.5% | **100.0%** | **94.9%** |
-| `total_price` | 43.9% | 41.9% | **98.8%** | **97.7%** |
+| `total_price` | 45.0% | 41.9% | **98.8%** | **97.7%** |
 
 ## Provenance
 
-- Ledger report: `cord-test-69811c4c.json` · model `claude-sonnet-5` · backend `claude_cli`
+- Ledger report: `cord-test-3f69c44a.json` · model `claude-sonnet-5` · backend `claude_cli`
 - Baseline report: `ocr_baseline_cord.json` · `rapidocr + rules`
-- Normalisation spec: `4250bb3146941889`
+- Normalisation spec: `75fa10e0ebd5e84c`
 - Split manifest: `a3e00f16920a80fe`
 
 Reproduce: `make corpus-hard && make bench && python scripts/ocr_baseline.py ...`

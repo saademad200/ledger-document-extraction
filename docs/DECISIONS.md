@@ -684,3 +684,18 @@ client can take **Tier-1** (expectation bound: 99.8% of fields auto-accepted, ob
 points of coverage between them is the *measured* price of turning "expected" into "guaranteed
 with probability ≥ 95%". The codebase's own line — "the gap between Tier 1 and Tier 3 is the
 honesty of the claim" — is now a number a CFO can read.
+
+## D-32 · The instrument charged the model for a full stop — found by a property test
+
+A hypothesis idempotence test (`normalise(normalise(x)) == normalise(x)`) failed on `None.`:
+it normalised to the string `"none"`, which then normalised to ABSENT. The cause was ordering —
+absent and boolean tokens were matched *before* terminal punctuation was stripped — and the
+consequence was a scoring defect: a prediction of `None.` against a gold of `None` counted as
+**wrong**, and `Yes.` was not a boolean. Third instance of the same class (D-26, D-28): the
+measuring instrument reporting its own blindness as the model's error, always in the
+pessimistic direction.
+
+Fixed in `_base_clean` and the boolean branch (spec `4250bb3146941889` → `75fa10e0ebd5e84c`),
+every published number re-run. Real strings ending in a period are untouched. The
+property-based suite that found it (~90 tests, D-31's Monte-Carlo among them) now runs in CI,
+and the two strict-xfail markers that tracked this defect became ordinary passing tests.

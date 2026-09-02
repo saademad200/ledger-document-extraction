@@ -245,7 +245,7 @@ top level is how you find out nothing was vouched for.
     "certificate_id": "adaad8c3eb073df2",
     "threshold": 0.9576,
     "model": "claude-sonnet-5",
-    "normalisation_spec_hash": "4250bb3146941889",
+    "normalisation_spec_hash": "75fa10e0ebd5e84c",
     "sampling_control": "none"
   },
   "cost_usd": 0.0182,

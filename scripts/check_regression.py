@@ -157,7 +157,20 @@ def main() -> int:
             )
 
     # --- quality regressions --------------------------------------------------------------
+    # Coverage and straight-through are TIER-DEPENDENT by design: a Tier-3 (PAC) certificate
+    # accepts fewer fields than a Tier-1 (expectation-bound) one on the same data -- that gap is
+    # the price of the stronger guarantee, not a regression (D-31: photos 99.8% vs 76.6%). So
+    # those two metrics are compared only like-for-like; accuracy and invention always are.
+    base_tier = (baseline.get("certificate") or {}).get("tier")
+    cand_tier = (candidate.get("certificate") or {}).get("tier")
+    tier_dependent = {"coverage", "document_stp.stp"}
+    if base_tier and cand_tier and base_tier != cand_tier:
+        print(f"note  certificate tier differs (baseline {base_tier}, candidate {cand_tier}); "
+              f"coverage/straight-through are not comparable across tiers and are skipped")
     for metric in WATCHED:
+        if base_tier and cand_tier and base_tier != cand_tier and metric in tier_dependent:
+            print(f"skip  {metric}: tier-dependent, tiers differ")
+            continue
         base = _dig(baseline.get("metrics", {}), metric)
         cand = _dig(candidate.get("metrics", {}), metric)
         if base is None or cand is None:

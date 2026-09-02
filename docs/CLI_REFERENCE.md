@@ -147,7 +147,7 @@ by field.
 | `--delta D` | `0.05` | The failure probability for a Tier-3 (PAC) certificate. When both a scalar and a line-item certificate are attempted, each is issued at `delta/2` so the joint claim holds at `delta`. |
 | `--few-shot N` | `0` | Few-shot examples, drawn from the `train` split only. A `cal` or `test` document reaching a prompt raises `LeakageError`. |
 | `--tier` | `tier3_rigorous` | The certificate to attempt. `tier3_rigorous` certifies `P(risk > alpha) <= delta` (PAC). `tier1_practical` bounds expected risk only, `E[risk] <= alpha`. |
-| `--allow-tier1` | off | If Tier 3 is unreachable, issue a Tier 1 certificate instead. It is **labelled `tier1_practical` in every artifact it touches**: a weaker guarantee, explicitly chosen, never silently substituted. Tier 3 is reachable via Learn-then-Test (D-31) — it issued on the photos corpus (coverage 76.6%, observed risk 0.006); CORD still falls back to Tier 1 honestly. |
+| `--allow-tier1` | off | Tier 3 is attempted first (Learn-then-Test, D-31); if it is unreachable, a Tier 1 certificate is issued instead, **labelled `tier1_practical` in every artifact it touches** — a weaker guarantee, explicitly chosen, never silently substituted. Because Tier 3 now succeeds on the photos corpus, this flag yields the Tier-3 certificate there; pass `--tier tier1_practical` when you want the max-coverage Tier-1 bound on purpose. CORD still falls back to Tier 1 honestly. |
 | `--concurrency N` | `4` | Parallel documents. |
 | `--out DIR` | `reports` | Where the run's report is written. |
 | `--publish-certs DIR` | unset | Write the certificates this run issued into `DIR` under the names the HTTP service expects: `<schema_id>.json` and `<schema_id>.line_items.json`. **Nothing is written for a run that did not certify**, and nothing already on disk is touched: a stale certificate is worse than none, because the service would keep applying it. |
@@ -174,7 +174,7 @@ by field.
   tripped and certification is broken (a P0 defect, not a tuning problem).
 - A `tier1_practical` certificate is an expectation bound. It is not a PAC bound and carries
   no meaningful `delta`; do not describe it as one.
-- Every report carries the normalisation-spec hash (`4250bb3146941889` today) and the split
+- Every report carries the normalisation-spec hash (`75fa10e0ebd5e84c` today) and the split
   manifest hash. Two reports with different hashes are not comparable, and
   `scripts/check_regression.py` refuses to compare them.
 
