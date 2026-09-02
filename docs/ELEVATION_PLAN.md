@@ -123,9 +123,10 @@ Progress markers: ✅ shipped this session · ◐ partially shipped · ☐ open.
 P0  MUST FIX BEFORE ANY CLIENT DOCUMENT OR FURTHER SEND  (days–2 wks)
     P0.1 ☐ Correct the deck: G1–G4 (Tier-1/α=0.05/scalar/marginal; α=0.01→photos; "bounded" not "zero")
          (owner action on the .pptx — exact corrections in docs/elevation/deck-corrections.md)
-    P0.2 ◐ No α≤0.01 claim until K3 clears (verified: CORD trips K3 at α=0.01). Honesty half SHIPPED —
-         diagnostic no longer self-contradicts, Tier-3 reality recorded (D-29). Remaining: the real
-         PAC bound via pre-registered single-threshold Learn-then-Test (see below).
+    P0.2 ✅ THE REAL PAC BOUND SHIPS (D-31). Learn-then-Test Tier-3 issued the project's first genuine
+         P(risk>α)≤δ certificate on the photos corpus: coverage 76.6%, observed test risk 0.0058,
+         p=0.039≤δ=0.05, m=1. Validity pinned by 10 tests incl. a 400-run Monte-Carlo. CORD stays
+         Tier-1 (refuses honestly at δ/2 with deff 2.5 — a data limit). No α≤0.01 claim on CORD (K3).
     P0.3 ✅ API auth (X-API-Key / Bearer, fail-closed, open-mode announced on /health)
     P0.4 ✅ Killed the plaintext-PII cache leak (service runs cache-disabled; opt-in only); comment fixed
     P0.5 ✅ Production fails closed on personal-sub-with-keys AND paid-backend-without-keys
@@ -215,8 +216,10 @@ Full slide-by-slide in `docs/elevation/deck-corrections.md`. The four that must 
 
 - **Slide 3 "Guaranteed zero silent errors" →** "Certified error rate — at most α of every
   auto-accepted field is wrong, proven on your held-out data." (True, and still category-defining.)
-- **Slide 5/6 "PAC bounds / P(Risk>α)≤δ" →** present the **Tier-1 expectation bound at α=0.05, scalar
-  scope**, which is what ships today; keep PAC/δ as the funded roadmap (P0.2), not a shipped feature.
+- **Slide 5/6 "PAC bounds / P(Risk>α)≤δ" →** now **honestly claimable for the photos corpus** (D-31):
+  a genuine Tier-3 PAC certificate issued via Learn-then-Test — 76.6% of fields auto-accepted with
+  P(risk>5%)≤5%, observed risk 0.006. Attribute it to photos; state CORD as Tier-1 (expectation bound,
+  99.6% coverage). Present the two tiers as the client's choice: coverage vs. strength of guarantee.
 - **Slide 6 α=0.01 block →** attribute "0.0000 error / 69% accepted" explicitly to **degraded
   photos**; present **CORD at α=0.05** (STP 97.7%, coverage 99.6%, risk 0.025). Never imply CORD holds
   at α=0.01 (it does not — K3).

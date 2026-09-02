@@ -223,17 +223,28 @@ comfortable number above it.
 
 #### What is certified, and what is not
 
-This run carries a **Tier 1 (`tier1_practical`)** certificate: it bounds *expected* selective
-risk. Tier 3 (PAC — certified with probability 1−δ) was **not reachable** on 30 calibration
-documents, and the engine says so explicitly rather than quietly presenting the weaker number
-under the stronger promise:
+The headline run above carries a **Tier 1 (`tier1_practical`)** certificate: it bounds
+*expected* selective risk, and buys the most coverage.
 
-> *no threshold certifies at alpha=0.05, delta=0.05 with deff=1.64. Best candidate accepted
-> 157 fields with 0 errors → p=0.0077 (need ≤ 0.025). To certify with zero errors you need
-> about 118 accepted fields, i.e. more labelled calibration documents.*
+**A genuine Tier 3 — a finite-sample PAC bound, P(risk > α) ≤ δ — now also ships on this
+corpus**, via Learn-then-Test (D-31): one threshold is pre-selected on the disjoint fit split and
+tested *once* on the threshold split at the full δ, so no multiplicity penalty applies. On
+degraded photos at α=0.05, δ=0.05 it accepts **76.6% of fields with observed held-out risk
+0.006** (`reports/tier3/hard-photos-test-85d66195`). The ~23 points of coverage between the two
+tiers is the *measured* price of turning "expected" into "guaranteed with probability ≥ 95%" —
+the client chooses which side of that trade they want.
+
+For a long time Tier 3 was **not reachable** here, and the reason is worth keeping on record
+because it was not a data problem: the certifier tested every distinct confidence value as a
+candidate under Holm, so the best p-value had to beat δ/2 divided by ~100 candidates. The
+engine said so rather than quietly presenting the weaker number under the stronger promise:
+
+> *… Tier 3 is out of reach here on multiplicity, not just sample size — the fix is a
+> pre-registered single-threshold Learn-then-Test …*
 
 A refusal that does not say what would fix it is not actionable — it just invites quietly
-lowering α.
+lowering α. This one named the fix, and the fix is what now ships. CORD still refuses Tier 3
+(its δ is split across two certificates and its design effect is 2.5) and stays honestly Tier 1.
 
 Tier 1 is available only when explicitly requested (`--allow-tier1`) and is labelled
 `tier1_practical` in every artifact it touches. There is no silent downgrade.

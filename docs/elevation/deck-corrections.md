@@ -21,6 +21,17 @@ diligence partner. These edits keep the story strong and make it bulletproof.
   α=1% on degraded photos we accepted 69% of fields with zero observed errors."
 - This is still a category-defining, honest claim.
 
+## Slides 3 & 5 — "PAC bounds / P(Risk>α)≤δ" → NOW TRUE for photos (D-31), state it precisely
+- Previously this was an overclaim: no Tier-3 certificate had ever issued. **That changed.** A
+  Learn-then-Test Tier-3 certificate issued on the degraded-photos corpus: **76.6% of fields
+  auto-accepted with a finite-sample guarantee P(risk>5%) ≤ 5%, observed held-out risk 0.006**
+  (`reports/tier3/hard-photos-test-85d66195`).
+- **Say:** "Two certificate tiers. Tier-1 (expectation bound) maximises coverage — 99.8% on photos,
+  99.6% on CORD. Tier-3 (finite-sample PAC, P(risk>α)≤δ) is the stronger promise — 76.6% coverage on
+  photos. The client picks the trade." Attribute Tier-3 to **photos**; CORD is Tier-1 today.
+- **Do not say** PAC/δ holds on CORD (it does not — refused at δ/2 with deff 2.5), and do not quote the
+  α=0.01 figure under CORD (see Slide 6).
+
 ## Slide 6 — the α=0.01 numbers → **CORRECT (C2, highest priority)**
 - Current layout puts "0.0000 Observed Error at alpha=0.01" and "69.0% of fields" directly
   under the "CORD-v2 Public Corpus" block, reading as a CORD result.

@@ -636,3 +636,51 @@ The product consequence, which is a sales-qualification fact, not a bug: **the c
 works on digital/emailed PDF invoices; scan-heavy prospects get an honest "unverifiable" until
 their OCR quality is calibrated.** Same lesson as D-26/D-28 — the instrument must not report its
 own blindness as the subject's fault — applied before the first customer rather than after.
+
+## D-31 · The first genuine Tier-3 PAC certificate — via Learn-then-Test, and what it cost
+
+D-29 established that Tier-3 was unreachable for a *multiplicity* reason: testing every distinct
+confidence value as a candidate under Holm meant the best p-value had to beat δ/2 ÷ ~50–200
+candidates. The fix is the textbook one — spend the selection on data the test never sees:
+
+1. **Select** one threshold λ* on the disjoint `cal_fit` split (re-scored with the fitted
+   model so both splits share a scale): the candidate accepting ≥ MIN_ACCEPTED_FIELDS with the
+   smallest fit-split binomial tail.
+2. **Test** that single hypothesis, H0: risk(λ*) > α, once on `cal_thresh` at the **full** δ
+   with the exact binomial tail on the deff-deflated effective sample. m = 1.
+
+λ* is a function of the fit split alone and the splits are disjoint by document, so this is one
+pre-specified level-δ test: P(certify | risk > α) ≤ δ. Selecting on the fit split can only cost
+power, never validity. Ten tests pin it, including a label-leakage guard (flipping every thresh
+label cannot move λ*), an adversarial regime that must refuse, and a 400-run Monte-Carlo
+false-certification check against δ.
+
+**Result on real data — the first Tier-3 certificate this project has ever issued.** Degraded
+photos, α=0.05, δ=0.05: λ*=0.9723, fit split 165 accepted / 0 errors → thresh split 163
+accepted / 2 errors, n_eff=99, **p=0.039 ≤ 0.05**. On the *held-out test split* it then delivers
+**coverage 76.6% with observed selective risk 0.0058** (`reports/tier3/hard-photos-test-85d66195`).
+The deck's flagship "finite-sample PAC bound" is now a fact on this corpus.
+
+**Two honest observations about the selection rule.** The obvious first rule — "the most
+permissive fit threshold whose fit risk ≤ α" — failed every synthetic good-regime test: it lands
+λ* on the boundary where true risk ≈ α, so the test has no room to reject. Yet on the real
+photos corpus that same edge rule *did* certify, at λ*=0.9576 with **higher** coverage (99.5%,
+observed risk 0.014; `reports/tier3/hard-photos-edge-rule-*`), because the corpus is unusually
+clean at high confidence. The p-minimiser trades coverage for margin and certifies far more
+robustly across regimes; the edge rule maximises coverage when it happens to pass. **Both are
+valid.** The p-minimiser ships, chosen on the synthetic evidence — and the rule is deliberately
+*not* tuned on real test results, because tuning the selection rule against the very test
+split that reports coverage would bias the published number (a meta-level snoop, even though it
+would not invalidate any single bound).
+
+**CORD still refuses Tier-3**, and now says exactly why from both routes: with line items
+present the δ is split (0.025 per certificate) and deff is 2.50, so the selected λ*'s single
+test does not clear 0.025. CORD remains honestly Tier-1 (0.9173). More calibration documents
+are the remedy there, not a procedure change.
+
+**The product consequence is a real, sellable choice, not a footnote.** On the same corpus a
+client can take **Tier-1** (expectation bound: 99.8% of fields auto-accepted, observed risk
+0.011) or **Tier-3** (PAC bound P(risk>α)≤δ: 76.6% auto-accepted, observed risk 0.006). The ~23
+points of coverage between them is the *measured* price of turning "expected" into "guaranteed
+with probability ≥ 95%". The codebase's own line — "the gap between Tier 1 and Tier 3 is the
+honesty of the claim" — is now a number a CFO can read.

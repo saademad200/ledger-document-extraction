@@ -130,13 +130,20 @@ docker run --rm -v "$PWD/client_docs:/data" -v "$PWD/certs:/certs" \
 # then restart the service with LEDGER_CERT_DIR=/certs; it now auto-accepts above the threshold
 ```
 
-**Set expectations precisely** (this is a feature, not an apology): the certified guarantee
-that ships today is **Tier-1** — an expectation bound `E[risk] ≤ α` at α=0.05 on scalar
-fields, marginal over the calibration distribution. It is **not** the finite-sample PAC/δ bound
-(Tier-3), which is not reachable at current corpus sizes (D-29); do not promise δ. Line items
-are delivered as reviewed output and are **not** certified (D-27). On the client's first batch,
-before calibration, everything routes to review — the certified claim delivers nothing until
-their data is labelled, and saying so is the product working as designed.
+**Set expectations precisely** (this is a feature, not an apology). Two guarantee tiers ship,
+and the client chooses:
+- **Tier-1 (default, `--allow-tier1`)** — an expectation bound `E[risk] ≤ α`. Maximum coverage
+  (photos: 99.8% of fields auto-accepted, observed risk 0.011 at α=0.05).
+- **Tier-3 (`--tier tier3_rigorous`, no fallback)** — a genuine finite-sample PAC bound
+  `P(risk > α) ≤ δ`, earned by Learn-then-Test (D-31): one threshold pre-selected on the fit
+  split, tested once on the disjoint threshold split. Lower coverage, stronger promise (photos:
+  76.6% auto-accepted, observed risk 0.006). It issues only when the data supports it; a corpus
+  that cannot reach it (CORD today, at δ split across two certificates) refuses honestly and
+  stays Tier-1 — it is never silently downgraded.
+Both are scalar-field, marginal over the calibration distribution. Line items are delivered as
+reviewed output and are **not** certified (D-27). On the client's first batch, before
+calibration, everything routes to review — the certified claim delivers nothing until their
+data is labelled, and saying so is the product working as designed.
 
 ## 8. Operating notes
 

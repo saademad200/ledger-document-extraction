@@ -625,6 +625,20 @@ def calibrate(
                 f"labelled data (a single pre-registered threshold would need about "
                 f"{diag['min_error_free_actual_fields']} error-free accepted fields)"
             )
+        if ltt_diag:
+            # Say why the powerful route declined too, or the refusal reads as if only the
+            # multiplicity-crippled Holm route was ever tried.
+            detail += (
+                f". Learn-then-Test (single pre-registered threshold) also declined: "
+                f"{ltt_diag.get('reason', 'no reason recorded')}"
+            )
+            if "p_value" in ltt_diag:
+                detail += (
+                    f" [lambda*={ltt_diag.get('selected_threshold')}, thresh accepted="
+                    f"{ltt_diag.get('thresh_n_accepted')}, errors={ltt_diag.get('thresh_errors')}, "
+                    f"n_eff={ltt_diag.get('n_effective')}, p={ltt_diag.get('p_value')} vs "
+                    f"delta={delta}]"
+                )
         if t1 is not None:
             detail += f". Tier 1 would have allowed {t1:.4f}, but is a weaker guarantee"
         return None, [
