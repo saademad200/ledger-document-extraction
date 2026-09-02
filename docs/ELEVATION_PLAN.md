@@ -130,7 +130,8 @@ P0  MUST FIX BEFORE ANY CLIENT DOCUMENT OR FURTHER SEND  (days–2 wks)
          declined on the next run (p=0.070) — reachable, not stable at 30 calibration docs. Shipped:
          photos Tier-1 τ=0.9592 (cov 99.8%, STP 93.8%, risk 0.0134); CORD Tier-1 τ=0.9183 (cov 99.4%,
          STP 97.7%, risk 0.0270), each carrying WHY Tier-3 declined. No PAC claim on either corpus.
-         Remaining: Monte-Carlo regimes in CI (audit F6); more calibration data is the remedy.
+         Monte-Carlo validity regimes now run in CI (tests/test_ltt_validity_mc.py, audit F6).
+         Remaining: more calibration data is the remedy.
     P0.7 ✅ CERTIFICATE IDENTITY (D-35): model hash on every certificate, model published beside it,
          engine refuses schema/spec/model mismatch, publish withdraws stale artifacts.
     P0.8 ✅ PROVENANCE BOUNDARIES (D-36): whole-token exact matches, label check on printed text,
@@ -175,8 +176,9 @@ NEXT  6 WEEKS–6 MONTHS — make it recur and expand
         scanned PDFs do not sequentially (≈37 h at 3 pages, 62 h at 5). Measured remedy: a process pool
         with OCR pinned to 1–2 intra-op threads per worker (5 workers × 2 threads = 4× throughput on
         10 physical cores; the default all-threads-per-image layout is no faster than one thread).
-        Order of work: delete rendered PNGs per document (12–37 GB /tmp growth on a 10k scan run — the
-        one operational hazard found) → the pool → a per-page evidence cache in anchor_value (anchoring
+        Order of work: ✅ rendered PNGs now deleted per document on the Shadow-Audit path (was 12–37 GB
+        /tmp growth on a 10k scan run — the one operational hazard found) → the pool → a per-page evidence
+        cache in anchor_value (anchoring
         cost is linear in page tokens and steep for values that miss the exact tier). Until the pool
         ships, state the 48 h promise PER PAGE for scans.
     X5  SQLite → Postgres; usage metering (read-only, pre-billing)

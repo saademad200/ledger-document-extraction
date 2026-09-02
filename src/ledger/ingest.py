@@ -156,6 +156,23 @@ class IngestResult:
     @property
     def n_pages(self) -> int:
         return len(self.pages)
+    # Set only by the `ingest()` wrapper: a directory of copied page renders this result owns.
+    owned_dir: Path | None = None
+
+    def release(self) -> None:
+        """Delete page renders this result owns. Idempotent; a no-op for Ingestor-managed
+        results, whose renders belong to the Ingestor's own temp dir."""
+        if self.owned_dir is not None:
+            shutil.rmtree(self.owned_dir, ignore_errors=True)
+            self.owned_dir = None
+            for page in self.pages:
+                page.image_path = None
+
+    def __enter__(self) -> IngestResult:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.release()
 
     @property
     def native_text_available(self) -> bool:
@@ -208,10 +225,18 @@ class Ingestor:
         ocr: bool = True,
         max_pages: int = MAX_PAGES,
         max_pixels: int = MAX_RENDER_PIXELS,
+        discard_renders_after_ocr: bool = False,
     ) -> None:
         self.dpi = dpi
         self.max_pages = max_pages
         self.max_pixels = max_pixels
+        # A rendered page is needed twice: by OCR (here) and by the model (the engine sends
+        # page images). The Shadow Audit never calls a model, so it can drop each document's
+        # renders as soon as they have been read; on a 10k-document scan batch that is the
+        # difference between a bounded temp dir and 12-37 GB of PNGs living until the run
+        # ends (the one operational hazard the performance audit found). Off by default,
+        # because the engine still needs the images after ingest.
+        self.discard_renders_after_ocr = discard_renders_after_ocr
         # On by default: without a text layer the anchor cannot run, and the primary
         # hallucination defence is silently unavailable on exactly the hardest documents.
         self.use_ocr = ocr
@@ -365,8 +390,18 @@ class Ingestor:
                 f"{path.name}: no native text layer (scanned or image-only)."
             )
         self._apply_ocr(pages, warnings)
+        if needs_render and self.discard_renders_after_ocr:
+            self._discard_renders(doc_hash, pages)
         return IngestResult(doc_hash=doc_hash, path=path, pages=pages, kind="pdf",
                             warnings=warnings)
+
+    def _discard_renders(self, doc_hash: str, pages: list[PageEvidence]) -> None:
+        """Delete this document's rendered pages; the OCR text they yielded stays on the
+        page evidence, and the OCR cache is keyed by image hash so a re-run is not a re-OCR."""
+        out_dir = self.render_dir / doc_hash[:16]
+        shutil.rmtree(out_dir, ignore_errors=True)
+        for page in pages:
+            page.image_path = None
 
     def _reject_oversized_pdf(self, path: Path) -> None:
         """Count pages cheaply and refuse before doing per-page work.
@@ -532,7 +567,9 @@ class Ingestor:
 
 
 def ingest(path: str | Path, *, dpi: int = 200, render: bool | None = None) -> IngestResult:
-    """Convenience wrapper. Renders into a temporary directory that is cleaned up."""
+    """Convenience wrapper. Rendered pages are copied into a directory the RESULT owns;
+    call `result.release()` (or use it as a context manager) when done with the images.
+    Prefer `with Ingestor() as ing: ing.ingest(...)` in anything long-running."""
     with Ingestor(dpi=dpi) as ing:
         result = ing.ingest(path, render=render)
         # Copy rendered pages out before the tempdir dies, else the paths dangle.
@@ -543,4 +580,5 @@ def ingest(path: str | Path, *, dpi: int = 200, render: bool | None = None) -> I
                     dest = keep / page.image_path.name
                     shutil.copy2(page.image_path, dest)
                     page.image_path = dest
+            result.owned_dir = keep
         return result

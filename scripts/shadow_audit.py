@@ -123,7 +123,7 @@ def main() -> int:
     findings_by_doc: dict[str, DocumentFindings] = dict(done)
     n_errored = 0
     mode = "a" if (args.resume and checkpoint.exists()) else "w"
-    with Ingestor(dpi=args.dpi, ocr=not args.no_ocr) as ing, \
+    with Ingestor(dpi=args.dpi, ocr=not args.no_ocr, discard_renders_after_ocr=True) as ing, \
             checkpoint.open(mode, encoding="utf-8") as ckpt:
         for i, d in enumerate(docs, 1):
             if d.doc_id in done:

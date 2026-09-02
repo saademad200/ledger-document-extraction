@@ -45,7 +45,10 @@ jobs:
         run: .venv/bin/python -m mypy
 
       - name: Tests
-        run: .venv/bin/python -m pytest -q --cov=ledger --cov-report=term-missing
+        run: .venv/bin/python -m pytest -q --cov=ledger --cov-report=term-missing -m "not slow"
+
+      - name: PAC-bound validity (Monte-Carlo, the audit's regimes — D-34)
+        run: .venv/bin/python -m pytest tests/test_ltt_validity_mc.py -m slow -q
 
   harness-integrity:
     name: measuring-instrument integrity

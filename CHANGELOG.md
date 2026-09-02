@@ -37,7 +37,12 @@ corrections should: photos STP 95.3% → 93.8%, risk 0.0112 → 0.0134; CORD cov
 99.4%, risk 0.0250 → 0.0270; exact match and invention unchanged. Regression baseline moved to
 the corrected run (`reports/BASELINE.json`).
 
-**Added.** `ledger.drift` + `ledger drift` (D-33): PSI/KS score-distribution drift against the
+**Added.** A Monte-Carlo validity harness for the certification procedure in the audit's four
+regimes (boundary iid, clustered, diluted design effect, rare confident-wrong documents), run as its
+own CI step (`-m slow`), with a power check so it cannot pass vacuously. Per-document render cleanup
+on the Shadow-Audit path (`Ingestor(discard_renders_after_ocr=True)`) and `IngestResult.release()`
+for the convenience wrapper — a 10k-document scan batch no longer grows /tmp by 12–37 GB.
+`ledger.drift` + `ledger drift` (D-33): PSI/KS score-distribution drift against the
 reference published beside each certificate, pre-registered thresholds, exit 3 when the
 certificate must not apply; accepts both single results and batch envelopes. Test count 614.
 

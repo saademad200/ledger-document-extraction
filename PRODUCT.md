@@ -51,7 +51,7 @@ score-distribution collapse — designed against from the first commit.
 - `reports/` — accuracy reports with normalisation-spec and split-manifest hashes
 - `docs/RESEARCH.md` — landscape and the reproducible capability probes
 - `docs/ACCURACY_SPEC.md` — measurement spec, frozen *before* the first measurement
-- GitHub Actions: lint, strict types, 400+ tests, and a measuring-instrument-integrity job
+- GitHub Actions: lint, strict types, 600+ tests, and a measuring-instrument-integrity job
 
 ### Skills
 Python · Document AI / IDP · Vision LLMs · Conformal prediction · Pydantic · OCR ·
