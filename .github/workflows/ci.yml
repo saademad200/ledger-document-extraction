@@ -10,21 +10,28 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Least privilege for the token every job receives. No job here writes to the repository.
+permissions:
+  contents: read
+
+# Third-party actions are pinned to full commit SHAs, not tags: a tag can be moved to point at
+# different code after review; a SHA cannot. The comment carries the human-readable version.
+
 jobs:
   quality:
     name: lint · types · tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
 
       - name: Install poppler (page rendering)
         run: sudo apt-get update && sudo apt-get install -y poppler-utils
 
-      - uses: astral-sh/setup-uv@v3
+      - uses: astral-sh/setup-uv@caf0cab7a618c569241d31dcd442f54681755d39 # v3.2.4
 
       - name: Install
         run: |
@@ -44,11 +51,11 @@ jobs:
     name: measuring-instrument integrity
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
-      - uses: astral-sh/setup-uv@v3
+      - uses: astral-sh/setup-uv@caf0cab7a618c569241d31dcd442f54681755d39 # v3.2.4
       - name: Install
         run: |
           uv venv .venv
@@ -104,8 +111,8 @@ jobs:
     name: wheel installs outside the repo
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
 
@@ -163,11 +170,11 @@ jobs:
     # against the COMMITTED baseline report: a merge that lowers a published number, or that
     # ships without re-running the benchmark after touching the engine, fails here.
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
-      - uses: astral-sh/setup-uv@v3
+      - uses: astral-sh/setup-uv@caf0cab7a618c569241d31dcd442f54681755d39 # v3.2.4
       - name: Install
         run: |
           uv venv .venv
@@ -175,3 +182,74 @@ jobs:
 
       - name: Compare against the committed baseline
         run: .venv/bin/python scripts/check_regression.py --baseline reports/BASELINE.json
+
+  # ------------------------------------------------------------------------------------
+  # Supply chain. Three separate jobs so a finding names its own gate.
+  # ------------------------------------------------------------------------------------
+
+  dependency-audit:
+    name: known vulnerabilities in the locked dependency set
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      # Audits the exact hash-pinned set the image installs (requirements.lock), not
+      # whatever `pip` would resolve today. pip-audit exits 1 on ANY advisory; the report is
+      # kept and the severity gate below decides, so a LOW with no fix cannot silently mute
+      # the job that would have caught a CRITICAL.
+      - name: pip-audit against requirements.lock
+        run: |
+          pip install --quiet "pip-audit==2.10.1"
+          pip-audit -r requirements.lock --require-hashes --progress-spinner off \
+            --format json -o pip-audit.json; rc=$?
+          if [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ]; then exit "$rc"; fi
+          pip-audit -r requirements.lock --require-hashes --progress-spinner off --desc on \
+            || true
+
+      - name: Severity gate (HIGH and above, or unknown severity, fails)
+        run: python scripts/audit_gate.py pip-audit.json --fail-on HIGH
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: pip-audit-report
+          path: pip-audit.json
+          retention-days: 30
+
+  secret-scan:
+    name: secrets in the full history
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0  # every commit, not just the tip: a rotated key is still a leak
+
+      # gitleaks-action needs no licence for a personal account (GITLEAKS_LICENSE is only
+      # required for organisations). PR comments are off: a leak fails the job, which is
+      # visible enough, and a comment would quote the finding into the PR timeline.
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: "false"
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "true"
+          GITLEAKS_ENABLE_SUMMARY: "true"
+
+  sbom:
+    name: software bill of materials
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # syft reads uv.lock and pyproject.toml, so the SBOM lists the pinned transitive set
+      # the image installs. Uploaded as a workflow artifact on every run; attach it to a
+      # release when one is cut.
+      - uses: anchore/sbom-action@3ad7283483fc7af8ff2b4ea19663c2d5ca935e26 # v0.24.2
+        with:
+          path: .
+          format: spdx-json
+          artifact-name: ledger-sbom.spdx.json
+          upload-artifact: true
+          upload-release-assets: false
