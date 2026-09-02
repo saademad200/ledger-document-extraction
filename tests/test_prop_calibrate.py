@@ -195,8 +195,11 @@ class TestTier3:
         if t is None:
             return
         cov = coverage_at_threshold(outcomes, t)
-        n_eff = max(1, int(cov.n_accepted / deff))
-        k_eff = round(cov.n_errors_accepted / deff)
+        # The correction is measured on the accepted subset itself; the caller's split-wide
+        # `deff` is diagnostic only (see tier3_ltt_threshold).
+        deff_acc = max(design_effect([o for o in outcomes if o.confidence >= t]), 1.0)
+        n_eff = max(1, int(cov.n_accepted / deff_acc))
+        k_eff = math.ceil(cov.n_errors_accepted / deff_acc)  # ceil: errors never round away
         assert binomial_cdf(k_eff, n_eff, alpha) <= delta / 2.0 + 1e-12
 
 

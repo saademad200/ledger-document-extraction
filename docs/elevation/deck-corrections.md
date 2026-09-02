@@ -6,45 +6,51 @@ on this deck is the one thing that discredits the entire premise in front of a t
 diligence partner. These edits keep the story strong and make it bulletproof.
 
 ## Slide 1 — Hero
-- KEEP "0.0% False Inventions on Degraded Docs" and "95.3% True Straight-Through Processing"
+- KEEP "0.0% False Inventions on Degraded Docs"; CHANGE "95.3% True Straight-Through Processing" to
+  **93.8%** (re-measured 2026-09-03 after the provenance fixes of D-36; `reports/BASELINE.json`)
   (both backed: hard-photos).
 - No change needed, but ensure "degraded docs" is the labelled scope (it is).
 
 ## Slide 3 — "Guaranteed zero silent errors" → **CORRECT (C1, highest priority)**
 - Current: "90% Reduction in Review Labor / Guaranteed zero silent errors."
 - Problem: the guarantee is a **bounded** error rate, not zero. Observed selective risk is
-  0.011 (photos) and 0.025 (CORD) at α=0.05; the test sets contain 1–2 straight-through
+  0.013 (photos) and 0.027 (CORD) at α=0.05; the test sets contain 1–2 straight-through
   documents that were wrong. "Zero" is false and is exactly the kind of overclaim the product
   exists to kill.
 - Replace with: **"Certified error rate — at most α of every auto-accepted field is wrong,
   proven on your held-out data (not asserted by the model)."** Optionally: "You set α. At
-  α=1% on degraded photos we accepted 69% of fields with zero observed errors."
+  α=1% on degraded photos we accepted 71% of fields with an observed error rate of 0.6%, inside the budget."
 - This is still a category-defining, honest claim.
 
-## Slides 3 & 5 — "PAC bounds / P(Risk>α)≤δ" → NOW TRUE for photos (D-31), state it precisely
-- Previously this was an overclaim: no Tier-3 certificate had ever issued. **That changed.** A
-  Learn-then-Test Tier-3 certificate issued on the degraded-photos corpus: **76.6% of fields
-  auto-accepted with a finite-sample guarantee P(risk>5%) ≤ 5%, observed held-out risk 0.006**
-  (`reports/tier3/hard-photos-test-85d66195`).
-- **Say:** "Two certificate tiers. Tier-1 (expectation bound) maximises coverage — 99.8% on photos,
-  99.6% on CORD. Tier-3 (finite-sample PAC, P(risk>α)≤δ) is the stronger promise — 76.6% coverage on
-  photos. The client picks the trade." Attribute Tier-3 to **photos**; CORD is Tier-1 today.
-- **Do not say** PAC/δ holds on CORD (it does not — refused at δ/2 with deff 2.5), and do not quote the
-  α=0.01 figure under CORD (see Slide 6).
+## Slides 3 & 5 — "PAC bounds / P(Risk>α)≤δ" → **NOT claimable as a shipped result (D-34)**
+- The Tier-3 (PAC) procedure exists, was independently audited, had four defects fixed, and the
+  certificate issued under the defective version was **withdrawn**. Under the corrected procedure
+  photos issued Tier-3 once (p=0.044) and declined on the next run (p=0.070); CORD declines. So no
+  slide may present a PAC/δ number as something Ledger has delivered.
+- **Say:** "Two certificate tiers. Tier-3 — a finite-sample PAC bound, P(risk>α)≤δ — is attempted
+  first and issues when your calibration set supports it. Otherwise a labelled Tier-1 expectation
+  bound, E[risk]≤α, with the reason Tier-3 declined written on the certificate. Never a silent
+  downgrade." Then quote **Tier-1 numbers only**: photos 99.8% coverage, 93.8% STP, observed risk
+  0.013; CORD 99.4% coverage, 97.7% STP, observed risk 0.027 — all at α=0.05.
+- **Do not say** "finite-sample PAC bounds" in the past tense or as a headline capability without
+  the "when your data supports it" clause, and do not quote any Tier-3 coverage figure. The honest
+  and still-differentiating claim is that the engine *refuses* to issue the stronger guarantee when
+  the data cannot support it, and says why.
 
 ## Slide 6 — the α=0.01 numbers → **CORRECT (C2, highest priority)**
-- Current layout puts "0.0000 Observed Error at alpha=0.01" and "69.0% of fields" directly
+- Current layout puts "0.0000 Observed Error at alpha=0.01" and "69.0% of fields" (both now stale — see below) directly
   under the "CORD-v2 Public Corpus" block, reading as a CORD result.
 - Verified reality:
-  - **Degraded photos @ α=0.01:** coverage **68.97%**, observed error **0.0000** ✓ (this is
-    the source of the 69% / 0.0000 figures).
+  - **Degraded photos @ α=0.01:** coverage **71.2%**, observed risk **0.0063** (inside the 1% budget) ✓ — re-measured
+    2026-09-03 (`reports/alpha_sweep/`); the earlier run read 69% / 0.0000, and the provenance fixes of
+    D-36 moved two scores across the line. Quote the current figure.
   - **CORD @ α=0.01:** observed risk **0.0195 > 0.01 — does NOT hold** (K3 release-blocker).
-    CORD certifies at **α=0.05** (observed 0.025, coverage 99.6%, STP 97.7%).
+    CORD certifies at **α=0.05** (observed 0.027, coverage 99.4%, STP 97.7%).
 - Replace slide 6 structure with two clearly-labelled columns:
   - **CORD-v2 (public, third-party): α=0.05** — scalar 97.3% vs 67.0% baseline; coverage
-    99.6%; STP 97.7%; observed risk 0.025.
+    99.4%; STP 97.7%; observed risk 0.027.
   - **Degraded real-world photos: α=0.01** — 98.7% exact; 0.0% false invention; **at the
-    strictest 1% risk budget, 69% of fields auto-accepted with 0.0000 observed error**; 95.3%
+    strictest 1% risk budget, 71% of fields auto-accepted, observed risk 0.0063 inside the 1% budget**; 93.8%
     STP at α=0.05.
 - The dial-α story ("tighten the risk budget and Ledger simply accepts fewer, never wrong") is
   MORE compelling when honest and correctly attributed.

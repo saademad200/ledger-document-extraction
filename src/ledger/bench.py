@@ -228,6 +228,9 @@ class SplitRun:
     n_documents: int
     signals: list[Signals]
     labels: list[bool]
+    # (doc_id, field_name) for each entry of `signals`, so a re-scoring step can pair a signal
+    # with its outcome by KEY rather than by list position.
+    signal_keys: list[tuple[str, str]] = dataclass_field(default_factory=list)
     evidence_mix: dict[str, int] = dataclass_field(default_factory=dict)
     row_stats: dict[str, int] = dataclass_field(default_factory=dict)
     # Row-granularity outcomes, kept OUT of `outcomes` because they describe the same
@@ -343,6 +346,7 @@ class BenchRunner:
         outcomes: list[FieldOutcome] = []
         signals: list[Signals] = []
         labels: list[bool] = []
+        signal_keys: list[tuple[str, str]] = []
         row_stats: dict[str, int] = {}
         row_outcomes: list[FieldOutcome] = []
         cost = 0.0
@@ -405,6 +409,7 @@ class BenchRunner:
                     continue
                 signals.append(f.signals)
                 labels.append(o.correct)
+                signal_keys.append((result.doc_id, f.name))
 
         return SplitRun(
             outcomes=outcomes,
@@ -414,6 +419,7 @@ class BenchRunner:
             n_documents=len(documents),
             signals=signals,
             labels=labels,
+            signal_keys=signal_keys,
             evidence_mix=evidence_mix,
             row_stats=row_stats,
             row_outcomes=row_outcomes,
@@ -462,16 +468,14 @@ class BenchRunner:
         # bound invalid, because the test itself never touches fit-split labels.
         from dataclasses import replace as _replace
 
-        fit_scalar = [o for o in fit_run.outcomes if o.field_class == "scalar"]
-        if fit_scalar and len(fit_scalar) == len(fit_run.signals):
-            fit_rescored = [
-                _replace(o, confidence=model.score(sig))
-                for o, sig in zip(fit_scalar, fit_run.signals, strict=True)
-            ]
-        else:
-            # Misaligned or empty: no LTT selection possible; certification falls back to
-            # the Holm route / Tier-1 honestly rather than selecting on the wrong scale.
-            fit_rescored = []
+        # Pair each signal with its outcome by (doc_id, field_name) KEY, never by list position:
+        # positional zip silently mis-scores every field after any skipped one.
+        sig_by_key = dict(zip(fit_run.signal_keys, fit_run.signals, strict=True))
+        fit_rescored = [
+            _replace(o, confidence=model.score(sig_by_key[(o.doc_id, o.field_name)]))
+            for o in fit_run.outcomes
+            if o.field_class == "scalar" and (o.doc_id, o.field_name) in sig_by_key
+        ]
 
         if self.progress:
             print(f"calibration: choosing threshold on {len(thresh_docs)} disjoint docs",
@@ -533,6 +537,10 @@ class BenchRunner:
             if cert is not None:
                 cert.evidence_mix = dict(thresh_run.evidence_mix)
                 cert.scope = scope
+                if scope == "scalar_fields":
+                    # Row confidences are a fixed formula; scalar confidences come from the
+                    # fitted model, so only the scalar certificate is bound to its weights.
+                    cert.confidence_model_hash = model.weights_hash()
                 if n_attempted > 1:
                     cert.flags.append(
                         f"delta split {n_attempted} ways (Bonferroni) because {n_attempted} "
@@ -574,8 +582,19 @@ class BenchRunner:
                 + "\n  ".join(problems)
             )
 
-        (model, certificate, failures, _,
+        (model, certificate, failures, thresh_run,
          line_certificate, line_failures) = self.fit_and_certify()
+        # The drift reference: scalar fused scores of the calibration threshold split. This is
+        # the population the scalar certificate describes, so it is what a live batch must be
+        # compared to (ledger.drift). Sorted so the artifact is deterministic.
+        calibration_scores = sorted(
+            o.confidence for o in thresh_run.outcomes if o.field_class == "scalar"
+        )
+        calibration_outcomes = [
+            {"doc_id": o.doc_id, "field": o.field_name, "confidence": round(o.confidence, 6),
+             "correct": bool(o.correct)}
+            for o in thresh_run.outcomes if o.field_class == "scalar"
+        ]
 
         documents = self.corpus.split(split)  # type: ignore[arg-type]
         if self.progress:
@@ -696,6 +715,9 @@ class BenchRunner:
             n_documents=run.n_documents,
             certificate=certificate,
             line_item_certificate=line_certificate,
+            calibration_scores=calibration_scores,
+            calibration_outcomes=calibration_outcomes,
+            confidence_model=model,
             gate_failures=failures,
             cost_usd=run.cost_usd,
             tokens=run.tokens,

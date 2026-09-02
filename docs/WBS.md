@@ -131,8 +131,8 @@ Measured under normalisation spec `75fa10e0ebd5e84c`. CORD: 87-document test spl
 | | Criterion | CORD | hard-photos |
 |---|---|---|---|
 | K1 | exact match < 70% | clear (95.7%) | clear (98.7%) |
-| K2 | certified coverage < 0.30 | clear (99.6%) | clear (99.8%) |
-| K3 | observed risk > α | clear (0.0250 ≤ 0.05) | clear (0.0112 ≤ 0.05) |
+| K2 | certified coverage < 0.30 | clear (99.4%) | clear (99.8%) |
+| K3 | observed risk > α | clear (0.0270 ≤ 0.05) | clear (0.0134 ≤ 0.05) |
 | K4 | invention > 5% *(pooled)* | clear (3.4%) | clear (0.0%) |
 | **K8** | invention > 5% in **any** class | **TRIPPED — line items 5.5%** (11 of 199) | clear (0.0%) |
 | K6 | validated-but-wrong > 10% | clear (2.1%) | clear (0.8%) |

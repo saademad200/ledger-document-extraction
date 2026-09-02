@@ -121,6 +121,10 @@ class CalibrationCertificate:
     evidence_mix: dict[str, int] = field(default_factory=dict)
     created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     flags: list[str] = field(default_factory=list)
+    # `ConfidenceModel.weights_hash()` of the model whose scores this threshold was chosen
+    # against. None only on legacy certificates, which the engine refuses: a threshold with
+    # no named scoring function is a number with no meaning attached.
+    confidence_model_hash: str | None = None
 
     @property
     def certificate_id(self) -> str:
@@ -287,8 +291,11 @@ def tier3_threshold(
             continue
         errors = sum(not o.correct for o in accepted)
 
-        n_eff = max(1, int(n_acc / max(deff, 1.0)))
-        k_eff = round(errors / max(deff, 1.0))
+        # Clustering is measured on the candidate's own accepted subset (see
+        # tier3_ltt_threshold for why a split-wide estimate is diluted).
+        deff_c = max(design_effect(accepted), 1.0)
+        n_eff = max(1, int(n_acc / deff_c))
+        k_eff = math.ceil(errors / deff_c)
         p_value = binomial_cdf(k_eff, n_eff, alpha)
         tested.append((t, p_value, n_acc, errors))
 
@@ -392,14 +399,19 @@ def tier3_ltt_threshold(
     # selects for MARGIN below alpha -- the point at which one test is most likely to reject
     # -- which is exactly what a selection step is for. Both rules are equally valid; only
     # the power differs.
+    # The design effect used INSIDE selection is estimated from the fit split only. Passing
+    # the thresh-split deff in here would make lambda* a function of thresh labels through a
+    # nuisance estimate -- a leak the global-label-flip test cannot see, because design_effect
+    # is invariant under flipping every label (found by the independent LTT design audit).
+    deff_fit = design_effect(fit_outcomes)
     best: tuple[float, float, int, int] | None = None  # (p, threshold, n_acc, errors)
     for t in sorted({o.confidence for o in fit_outcomes}, reverse=True):
         acc = [o for o in fit_outcomes if o.confidence >= t]
         if len(acc) < MIN_ACCEPTED_FIELDS:
             continue
         err = sum(not o.correct for o in acc)
-        n_e = max(1, int(len(acc) / max(deff, 1.0)))
-        k_e = round(err / max(deff, 1.0))
+        n_e = max(1, int(len(acc) / max(deff_fit, 1.0)))
+        k_e = math.ceil(err / max(deff_fit, 1.0))
         p_fit = binomial_cdf(k_e, n_e, alpha)
         # Prefer the smaller p; on ties prefer the MORE permissive (lower) threshold, which
         # is the one that buys more coverage for the same evidence.
@@ -415,17 +427,32 @@ def tier3_ltt_threshold(
     diag["fit_n_accepted"] = fit_n
     diag["fit_errors"] = fit_err
     diag["fit_p_value"] = round(best[0], 6)
+    diag["fit_deff"] = round(deff_fit, 4)
+    diag["rule_id"] = "ltt_pmin_v1"
 
     # --- 2. one test on the disjoint thresh split ------------------------------------------
     accepted = [o for o in thresh_outcomes if o.confidence >= lam]
     n_acc = len(accepted)
     errors = sum(not o.correct for o in accepted)
-    n_eff = max(1, int(n_acc / max(deff, 1.0)))
-    k_eff = round(errors / max(deff, 1.0))
+    # Deflate the accepted count DOWN (floor) and the error count UP (ceil): the consistent
+    # conservative transformation. round() on the errors is anti-conservative -- it turned
+    # 2 errors at deff 1.64 into 1 and certified a bound the data did not support.
+    # The hypothesis is about the ACCEPTED subset, so the clustering that deflates it must be
+    # measured there too. A split-wide design effect is diluted whenever error correlation
+    # depends on confidence -- the confidently-misread photo whose every high-confidence
+    # field is wrong, sitting in a split whose low-confidence fields carry ordinary noise.
+    # The independent validity audit measured that dilution at a 17% false-certification
+    # rate (delta=5%) in a rare-bad-document regime; estimating on the accepted fields at
+    # lambda* (still a thresh-only statistic) held it at 1-2%. `deff` (split-wide) is kept
+    # as a diagnostic only.
+    deff_accepted = max(design_effect(accepted), 1.0) if accepted else 1.0
+    n_eff = max(1, int(n_acc / deff_accepted))
+    k_eff = math.ceil(errors / deff_accepted)
     p_value = binomial_cdf(k_eff, n_eff, alpha)
     diag.update({
         "thresh_n_accepted": n_acc, "thresh_errors": errors,
         "n_effective": n_eff, "errors_effective": k_eff,
+        "deff_accepted": round(deff_accepted, 4), "deff_split": round(max(deff, 1.0), 4),
         "p_value": round(p_value, 6), "required_p_value": delta,
     })
     if n_acc < MIN_ACCEPTED_FIELDS:
@@ -468,7 +495,7 @@ def certification_diagnostic(
         m += 1
         errors = sum(not o.correct for o in accepted)
         n_eff = max(1, int(len(accepted) / max(deff, 1.0)))
-        k_eff = round(errors / max(deff, 1.0))
+        k_eff = math.ceil(errors / max(deff, 1.0))
         p_value = binomial_cdf(k_eff, n_eff, alpha)
         if best is None or p_value < best["p_value"]:
             best = {
@@ -591,8 +618,14 @@ def calibrate(
     t3_ltt: float | None = None
     ltt_diag: dict[str, Any] = {}
     if fit_outcomes:
+        # ONE procedure per split. Running Holm after a failed LTT on the same thresh split
+        # would be two level-delta tests of the same data -- the union is only valid at
+        # 2*delta. So with a fit split, Learn-then-Test is the Tier-3 procedure, full stop;
+        # the Holm route exists only for callers with no fit split to select on.
         t3_ltt, ltt_diag = tier3_ltt_threshold(fit_outcomes, outcomes, alpha, delta, deff=deff)
-    t3 = t3_ltt if t3_ltt is not None else tier3_threshold(outcomes, alpha, delta, deff=deff)
+        t3 = t3_ltt
+    else:
+        t3 = tier3_threshold(outcomes, alpha, delta, deff=deff)
 
     chosen = t3 if prefer_tier == "tier3_rigorous" else t1
     chosen_tier: Tier = prefer_tier
@@ -600,9 +633,27 @@ def calibrate(
     # Tier 1 is available as an EXPLICIT choice, never as a silent substitution. The caller
     # has to ask for it, and the certificate then carries `tier1_practical` so every
     # downstream report states the weaker guarantee rather than implying the stronger one.
+    tier3_declined_note: str | None = None
     if chosen is None and prefer_tier == "tier3_rigorous" and allow_tier1_fallback \
             and t1 is not None:
         chosen, chosen_tier = t1, "tier1_practical"
+        # The fallback must not erase WHY the stronger tier declined: a Tier-1 certificate
+        # whose report cannot say what Tier-3 would have needed invites quietly lowering the
+        # bar next time instead of adding calibration data.
+        if ltt_diag:
+            tier3_declined_note = (
+                "Tier 3 (Learn-then-Test) was attempted first and declined on this split: "
+                f"{ltt_diag.get('reason', 'no reason recorded')}"
+                + (
+                    f" [lambda*={ltt_diag.get('selected_threshold')}, thresh accepted="
+                    f"{ltt_diag.get('thresh_n_accepted')}, errors="
+                    f"{ltt_diag.get('thresh_errors')}, deff(accepted)="
+                    f"{ltt_diag.get('deff_accepted')}, n_eff={ltt_diag.get('n_effective')}, "
+                    f"p={ltt_diag.get('p_value')} vs delta={delta}]"
+                    if "p_value" in ltt_diag else ""
+                )
+                + ". Tier 1 issued because the caller allowed it (--allow-tier1)."
+            )
 
     if chosen is None and prefer_tier == "tier3_rigorous":
         # Do NOT silently fall back to the weaker tier: a Tier 1 number presented where a
@@ -652,22 +703,37 @@ def calibrate(
 
     cov = coverage_at_threshold(outcomes, chosen)
     flags: list[str] = []
+    via_ltt = chosen_tier == "tier3_rigorous" and t3_ltt is not None and chosen == t3_ltt
+    # The certificate reports the design effect the bound was actually computed with: the
+    # accepted-subset estimate at lambda* when LTT decided, the split-wide one otherwise.
+    deff_used = float(ltt_diag.get("deff_accepted", deff)) if via_ltt else deff
+    n_eff_used = (
+        float(ltt_diag["n_effective"]) if via_ltt and "n_effective" in ltt_diag
+        else round(len(outcomes) / deff, 2)
+    )
     if chosen_tier == "tier3_rigorous":
-        if t3_ltt is not None and chosen == t3_ltt:
+        if via_ltt:
             flags.append(
                 "Tier 3 via Learn-then-Test: threshold pre-selected on the disjoint fit split "
                 f"({ltt_diag.get('fit_n_accepted')} fit fields accepted, "
                 f"{ltt_diag.get('fit_errors')} errors) and tested ONCE on this split at "
                 f"delta={delta} (m=1): {ltt_diag.get('thresh_n_accepted')} accepted, "
-                f"{ltt_diag.get('thresh_errors')} errors, n_eff={ltt_diag.get('n_effective')}, "
-                f"p={ltt_diag.get('p_value')} <= {delta}. A finite-sample PAC bound: "
-                f"P(risk > alpha) <= delta."
+                f"{ltt_diag.get('thresh_errors')} errors, deff(accepted)="
+                f"{ltt_diag.get('deff_accepted')} (split-wide {ltt_diag.get('deff_split')}), "
+                f"n_eff={ltt_diag.get('n_effective')}, "
+                f"p={ltt_diag.get('p_value')} <= {delta}. A finite-sample PAC bound, "
+                f"P(risk > alpha) <= delta, exact under field-exchangeability; under "
+                f"within-document clustering the deflated binomial is a plug-in "
+                f"approximation whose size was audited at <= 2% (delta=5%) with the "
+                f"accepted-subset design effect used here."
             )
         else:
             flags.append(
                 "Tier 3 via Holm FWER over all candidate thresholds at delta/2 -- a finite-"
                 "sample PAC bound: P(risk > alpha) <= delta."
             )
+    if tier3_declined_note:
+        flags.append(tier3_declined_note)
     if deff > DEFF_FLAG_THRESHOLD:
         flags.append(
             f"design effect {deff:.2f} exceeds {DEFF_FLAG_THRESHOLD}: errors are strongly "
@@ -692,8 +758,8 @@ def calibrate(
         n_calibration_documents=n_documents,
         n_calibration_fields=len(outcomes),
         n_accepted=cov.n_accepted,
-        design_effect=round(deff, 4),
-        n_effective=round(len(outcomes) / deff, 2),
+        design_effect=round(deff_used, 4),
+        n_effective=n_eff_used,
         distinct_score_values=len({o.confidence for o in outcomes}),
         tier1_threshold=t1,
         tier1_coverage=coverage_at_threshold(outcomes, t1).coverage if t1 is not None else None,

@@ -1,0 +1,23 @@
+{
+  "weights": [
+    0.3966767595154489,
+    -0.029471935982810296,
+    0.34718505189648124,
+    0.07776709504582681,
+    0.22618336371339198,
+    0.23656805981532678,
+    0.1888142308600459
+  ],
+  "bias": 1.9687459022582985,
+  "fitted": true,
+  "n_train": 234,
+  "feature_names": [
+    "anchor_quality",
+    "anchor_uniqueness",
+    "agreement",
+    "validation",
+    "spatial_coherence",
+    "page_quality",
+    "field_prior"
+  ]
+}

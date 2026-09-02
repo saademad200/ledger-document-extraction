@@ -32,7 +32,7 @@ existential — a technical diligence partner who reads the reports will find ea
 | # | The gap | Verified evidence | Severity |
 |---|---|---|---|
 | **G1** | Deck sells "finite-sample **PAC bounds** / P(Risk>α) ≤ δ" — that is the **Tier-3** guarantee. **No Tier-3 certificate has ever issued.** Every shipped cert is `tier1_practical`, an *expectation* bound `E[risk] ≤ α` with no δ. | `tier3_threshold` is `null` and `tier`=`tier1_practical` in **every** committed report (verified across all `reports/*.json`). | **Critical** |
-| **G2** | Deck's "0.0000 observed error at α=0.01, 69% accepted" is placed under CORD but is a **photos** result; **CORD at α=0.01 trips K3** (a pre-registered P0 release blocker): observed selective risk **1.95% > 1%**. | `reports/alpha01/` (run this session): photos coverage 0.6897 / risk 0.0000; CORD risk 0.0195, `K3.tripped=true`. | **Critical** |
+| **G2** | Deck's "0.0000 observed error at α=0.01, 69% accepted" is placed under CORD but is a **photos** result (and is now stale: 71.2% / 0.0063 after D-36); **CORD at α=0.01 trips K3** (a pre-registered P0 release blocker): observed selective risk **1.95% > 1%**. | `reports/alpha01/` (run this session): photos coverage 0.6897 / risk 0.0000; CORD risk 0.0195, `K3.tripped=true`. | **Critical** |
 | **G3** | Deck slide 3: "Guaranteed **zero** silent errors." The guarantee is *bounded* risk, not zero; observed selective risk is 0.011 (photos) / 0.025 (CORD) at α=0.05, with 1–2 silent straight-through failures in the test sets. | `document_stp.n_silent_failures` = 1 (CORD), 2 (photos). | **High** |
 | **G4** | The design-effect cluster correction (`deff`≈2.5) is **displayed on every certificate but never applied** to the Tier-1 threshold that ships (only the never-issued Tier-3 uses `n_eff`). This is the mechanism behind G2. | `tier1_threshold()` takes no `deff` and uses full n (`calibrate.py:214`); its own docstring says "which is exactly why Tier 3 exists." | **Critical** |
 
@@ -123,10 +123,22 @@ Progress markers: ✅ shipped this session · ◐ partially shipped · ☐ open.
 P0  MUST FIX BEFORE ANY CLIENT DOCUMENT OR FURTHER SEND  (days–2 wks)
     P0.1 ☐ Correct the deck: G1–G4 (Tier-1/α=0.05/scalar/marginal; α=0.01→photos; "bounded" not "zero")
          (owner action on the .pptx — exact corrections in docs/elevation/deck-corrections.md)
-    P0.2 ✅ THE REAL PAC BOUND SHIPS (D-31). Learn-then-Test Tier-3 issued the project's first genuine
-         P(risk>α)≤δ certificate on the photos corpus: coverage 76.6%, observed test risk 0.0058,
-         p=0.039≤δ=0.05, m=1. Validity pinned by 10 tests incl. a 400-run Monte-Carlo. CORD stays
-         Tier-1 (refuses honestly at δ/2 with deff 2.5 — a data limit). No α≤0.01 claim on CORD (K3).
+    P0.2 ◐ THE BOUND IS NOW VALID; IT IS NOT YET STABLE (D-31 → D-34). Learn-then-Test Tier-3 was
+         built, then an independent validity audit found four defects (round-down on errors, diluted
+         design effect, deff leaking into selection, Holm after LTT). All fixed; the photos Tier-3
+         certificate was WITHDRAWN. Corrected procedure: Tier-3 issued once on photos (p=0.044) and
+         declined on the next run (p=0.070) — reachable, not stable at 30 calibration docs. Shipped:
+         photos Tier-1 τ=0.9592 (cov 99.8%, STP 93.8%, risk 0.0134); CORD Tier-1 τ=0.9183 (cov 99.4%,
+         STP 97.7%, risk 0.0270), each carrying WHY Tier-3 declined. No PAC claim on either corpus.
+         Remaining: Monte-Carlo regimes in CI (audit F6); more calibration data is the remedy.
+    P0.7 ✅ CERTIFICATE IDENTITY (D-35): model hash on every certificate, model published beside it,
+         engine refuses schema/spec/model mismatch, publish withdraws stale artifacts.
+    P0.8 ✅ PROVENANCE BOUNDARIES (D-36): whole-token exact matches, label check on printed text,
+         adjacent-token n-grams, row guards, `{}` = failed extraction, one glyph ≠ text layer.
+    P0.9 ✅ API HARDENING + SUPPLY CHAIN (SecOps): security headers, generic 500s with correlation
+         ids, per-key concurrency + rate limit (429 before any upload read), value-free audit log,
+         pip-audit severity gate, full-history secret scan, SBOM, SHA-pinned actions and base image.
+         SECURITY.md. Remaining: audit-store/purge/retention on the API path; ingest mkdtemp leak.
     P0.3 ✅ API auth (X-API-Key / Bearer, fail-closed, open-mode announced on /health)
     P0.4 ✅ Killed the plaintext-PII cache leak (service runs cache-disabled; opt-in only); comment fixed
     P0.5 ✅ Production fails closed on personal-sub-with-keys AND paid-backend-without-keys
@@ -153,9 +165,20 @@ NOW  0–6 WEEKS  — sell one audit, sign one pilot
 
 NEXT  6 WEEKS–6 MONTHS — make it recur and expand
     X1  One ERP connector (QuickBooks or NetSuite) + read-only pull for ground truth
-    X2  Score-distribution drift monitor (PSI/KS) replacing the categorical evidence gate
+    X2  ◐ Score-distribution drift monitor SHIPPED (ledger.drift: PSI/KS vs the calibration
+        reference published beside each certificate, `ledger drift` CLI, exit 3 = do not apply).
+        Remaining: wire the verdict into the HTTP service to auto-route shifted batches to review
     X3  Attempt line-item certification on a real customer AP corpus (publish result either way)
     X4  SOC2 Type I — only when a deal demands it
+    X5  ◐ Performance, audited (docs/elevation/performance.md): native PDFs meet the 48 h / 10k-doc
+        promise sequentially with a 4–350× margin; single-page scans meet it (5–8 h); MULTI-PAGE
+        scanned PDFs do not sequentially (≈37 h at 3 pages, 62 h at 5). Measured remedy: a process pool
+        with OCR pinned to 1–2 intra-op threads per worker (5 workers × 2 threads = 4× throughput on
+        10 physical cores; the default all-threads-per-image layout is no faster than one thread).
+        Order of work: delete rendered PNGs per document (12–37 GB /tmp growth on a 10k scan run — the
+        one operational hazard found) → the pool → a per-page evidence cache in anchor_value (anchoring
+        cost is linear in page tokens and steep for values that miss the exact tier). Until the pool
+        ships, state the 48 h promise PER PAGE for scans.
     X5  SQLite → Postgres; usage metering (read-only, pre-billing)
 
 LATER  6–12 MONTHS — only on proven signal
@@ -216,11 +239,13 @@ Full slide-by-slide in `docs/elevation/deck-corrections.md`. The four that must 
 
 - **Slide 3 "Guaranteed zero silent errors" →** "Certified error rate — at most α of every
   auto-accepted field is wrong, proven on your held-out data." (True, and still category-defining.)
-- **Slide 5/6 "PAC bounds / P(Risk>α)≤δ" →** now **honestly claimable for the photos corpus** (D-31):
-  a genuine Tier-3 PAC certificate issued via Learn-then-Test — 76.6% of fields auto-accepted with
-  P(risk>5%)≤5%, observed risk 0.006. Attribute it to photos; state CORD as Tier-1 (expectation bound,
-  99.6% coverage). Present the two tiers as the client's choice: coverage vs. strength of guarantee.
-- **Slide 6 α=0.01 block →** attribute "0.0000 error / 69% accepted" explicitly to **degraded
+- **Slide 5/6 "PAC bounds / P(Risk>α)≤δ" →** **not claimable as a shipped result** (D-34). The
+  procedure exists and is audited-valid; on our corpora it issued once and did not survive a scoring
+  change. Say: "Two certificate tiers. Tier-3 (finite-sample PAC, P(risk>α)≤δ) is attempted first and
+  issues when your calibration set supports it; otherwise a labelled Tier-1 expectation bound — never a
+  silent downgrade." Quote Tier-1 numbers only: photos 99.8% coverage / 93.8% STP; CORD 99.4% / 97.7%.
+- **Slide 6 α=0.01 block →** attribute the α=0.01 result explicitly to **degraded photos** and use the
+  re-measured figure (71.2% accepted, observed risk 0.0063 ≤ 0.01; `reports/alpha_sweep/`) — not the stale "0.0000 / 69%" — to **degraded
   photos**; present **CORD at α=0.05** (STP 97.7%, coverage 99.6%, risk 0.025). Never imply CORD holds
   at α=0.01 (it does not — K3).
 - **Slide 11 team & "279+ tests" →** founder-led + roles the raise funds (not an existing team);

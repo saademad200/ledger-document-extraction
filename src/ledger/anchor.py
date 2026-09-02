@@ -25,6 +25,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from difflib import SequenceMatcher
+from itertools import pairwise
 from typing import TYPE_CHECKING, Any, Literal
 
 from ledger.normalise import Absent, FieldType, normalise
@@ -49,6 +50,7 @@ MatchKind = Literal[
 FUZZY_THRESHOLD = 0.85
 # Longest token span considered when looking for a multi-word value.
 MAX_NGRAM = 8
+MAX_NGRAM_TEXT_ONLY = 4
 
 _STRENGTH: dict[MatchKind, float] = {
     "exact": 1.0,
@@ -206,12 +208,28 @@ def _context(text: str, start: int, end: int, window: int = 40) -> str:
     return _WS.sub(" ", text[lo:hi]).strip()
 
 
+def _adjacent(prev: Token, tok: Token) -> bool:
+    """Same line and no more than a couple of glyph-heights of horizontal gap.
+
+    Token order is reading order, and reading order alone let a run be assembled from the
+    tail of one line and the head of the next -- or from two table cells a column apart --
+    so that a value which appears NOWHERE on the page was "found" by concatenation. A run
+    is provenance only when a reader would see its tokens as one printed thing.
+    """
+    height = max(prev.bottom - prev.top, tok.bottom - tok.top, 1.0)
+    same_line = abs(tok.top - prev.top) <= 0.6 * height
+    gap = tok.x0 - prev.x1
+    return same_line and -0.5 * height <= gap <= 2.0 * height
+
+
 def _ngrams(tokens: list[Token], max_n: int = MAX_NGRAM) -> list[tuple[list[Token], str]]:
-    """Contiguous token runs and their joined text."""
+    """Token runs (shortest first) and their joined text, over ADJACENT tokens only."""
     out: list[tuple[list[Token], str]] = []
     for n in range(1, max_n + 1):
         for i in range(len(tokens) - n + 1):
             run = tokens[i : i + n]
+            if n > 1 and not all(_adjacent(a, b) for a, b in pairwise(run)):
+                continue
             out.append((run, " ".join(t.text for t in run)))
     return out
 
@@ -275,8 +293,12 @@ def anchor_value(
                 continue
             # Presence established. Now ask the harder question: is it under the RIGHT label?
             if labels or competing_labels:
+                # Check the text AS PRINTED. A normalised hit found `1,140.00` for a model
+                # value of `1140.00`; searching the page for the model's spelling found no
+                # line at all, so the wrong-field read under `Subtotal:` sailed through.
+                printed = str(hit.meta.get("matched_text") or raw)
                 conflict, ambiguous = _detect_label_conflict_by_line(
-                    page.text, raw, labels or [], competing_labels or []
+                    page.text, printed, labels or [], competing_labels or []
                 )
                 if conflict is not None:
                     return replace(hit, label_conflict=conflict)
@@ -474,20 +496,55 @@ def _page_order(pages: list[PageEvidence], preferred: int | None) -> list[PageEv
     return sorted(pages, key=lambda p: (p.page_number != preferred, p.page_number))
 
 
+def _inside_number(hay: str, i: int, needle: str) -> bool:
+    """`needle` at offset `i` continues a digit run through a thousands/decimal separator."""
+    j = i + len(needle)
+    if needle[0].isdigit() and i >= 2 and hay[i - 1] in ",." and hay[i - 2].isdigit():
+        return True
+    return bool(
+        needle[-1].isdigit() and j + 1 < len(hay) and hay[j] in ",." and hay[j + 1].isdigit()
+    )
+
+
+def _bounded_occurrences(hay: str, needle: str) -> list[int]:
+    """Offsets where `needle` occurs as a whole token, not as a fragment of a longer one.
+
+    `123` inside `5123`, or `368.00` inside `1,368.00`, is not the value on the page: it is a
+    different number that happens to contain these digits. The old `needle in hay` accepted
+    both, and an exact-tier hit is the strongest provenance the engine can assert.
+    """
+    if not needle:
+        return []
+    out: list[int] = []
+    i = hay.find(needle)
+    while i != -1:
+        j = i + len(needle)
+        before = hay[i - 1] if i > 0 else " "
+        after = hay[j] if j < len(hay) else " "
+        glued_before = needle[0].isalnum() and before.isalnum()
+        glued_after = needle[-1].isalnum() and after.isalnum()
+        if not glued_before and not glued_after and not _inside_number(hay, i, needle):
+            out.append(i)
+        i = hay.find(needle, i + 1)
+    return out
+
+
 def _try_exact(
     raw: str,
     norm_target: object,
     page: PageEvidence,
     **_: Any,
 ) -> Anchor | None:
-    """Literal substring, case-insensitively, exactly as the model returned it."""
+    """Literal substring, case-insensitively, exactly as the model returned it -- as a whole
+    token, never as a fragment of a longer one."""
     hay = _squash(page.text)
     needle = _squash(raw)
-    if not needle or needle not in hay:
+    starts = _bounded_occurrences(hay, needle)
+    if not starts:
         return None
 
-    occurrences = hay.count(needle)
-    start = hay.find(needle)
+    occurrences = len(starts)
+    start = starts[0]
     tokens = _tokens_covering(page, needle)
     return Anchor(
         match_kind="exact",
@@ -548,6 +605,7 @@ def _try_normalised(
         similarity=1.0,
         occurrences=len({tuple(t.bbox for t in m[0]) for m in matches}),
         context=_context(hay, start, start + len(joined)) if start >= 0 else joined,
+        meta={"matched_text": joined},
     )
 
 
@@ -562,8 +620,10 @@ def _normalised_via_text(
     enum_values: list[str] | None,
 ) -> Anchor | None:
     """Fallback when a page has text but no token boxes (so: no bbox, still real provenance)."""
+    # No geometry here, so adjacency cannot be checked; short runs limit how much of a
+    # value can be assembled from words that merely follow each other in reading order.
     words = page.text.split()
-    for n in range(1, MAX_NGRAM + 1):
+    for n in range(1, MAX_NGRAM_TEXT_ONLY + 1):
         for i in range(len(words) - n + 1):
             joined = " ".join(words[i : i + n])
             candidate = normalise(
@@ -578,6 +638,7 @@ def _normalised_via_text(
                 return Anchor(
                     match_kind="normalised",
                     page_number=page.page_number,
+                    meta={"matched_text": joined},
                     char_start=start if start >= 0 else None,
                     char_end=(start + len(joined)) if start >= 0 else None,
                     similarity=1.0,
@@ -655,7 +716,7 @@ def _tokens_covering(page: PageEvidence, needle: str) -> list[Token]:
     if not page.tokens:
         return []
     for run, joined in _ngrams(page.tokens):
-        if needle in _squash(joined):
+        if _bounded_occurrences(_squash(joined), needle):
             return run
     return []
 

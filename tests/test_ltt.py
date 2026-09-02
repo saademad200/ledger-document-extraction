@@ -10,6 +10,7 @@ wrongly certify must not exceed delta. Power is checked too, but validity comes 
 
 from __future__ import annotations
 
+import math
 import random
 
 import pytest
@@ -119,17 +120,48 @@ class TestPower:
         assert diag["required_p_value"] == 0.05  # not delta/m
 
 
+def _accepted_all(n_docs: int, per_doc: int, errors_by_doc: dict[int, int], prefix: str
+                  ) -> list[FieldOutcome]:
+    """Every field at confidence 0.99 (so lambda* accepts all of them); `errors_by_doc`
+    places wrong fields in named documents, which is how clustering is built in."""
+    out = []
+    for d in range(n_docs):
+        n_wrong = errors_by_doc.get(d, 0)
+        for j in range(per_doc):
+            out.append(FieldOutcome(
+                doc_id=f"{prefix}{d}", field_name=f"f{j}", predicted="x", gold="x",
+                correct=j >= n_wrong, confidence=0.99, gold_present=True,
+                predicted_present=True))
+    return out
+
+
 class TestDeffIsApplied:
-    def test_clustering_makes_certification_harder(self) -> None:
-        """The cluster correction must actually bite: the same data with a larger design effect
-        yields a larger p-value (fewer effective samples)."""
-        rng = random.Random(6)
-        fit = _outcomes(60, 6, p_correct_at=_good_model, rng=rng, prefix="f")
-        thresh = _outcomes(60, 6, p_correct_at=_good_model, rng=rng, prefix="t")
+    def test_clustering_among_accepted_fields_makes_certification_harder(self) -> None:
+        """The cluster correction must bite where the hypothesis lives: the SAME number of
+        errors, concentrated in two documents instead of spread over twelve, must yield
+        fewer effective samples and a larger p-value."""
+        fit = _accepted_all(60, 6, {}, "f")
+        spread = _accepted_all(60, 6, {d: 1 for d in range(12)}, "t")
+        clustered = _accepted_all(60, 6, {0: 6, 1: 6}, "t")
+        _, d_spread = tier3_ltt_threshold(fit, spread, 0.05, 0.05)
+        _, d_clustered = tier3_ltt_threshold(fit, clustered, 0.05, 0.05)
+        assert d_spread["thresh_errors"] == d_clustered["thresh_errors"] == 12
+        assert d_clustered["deff_accepted"] > d_spread["deff_accepted"]
+        assert d_clustered["n_effective"] < d_spread["n_effective"]
+        assert d_clustered["p_value"] > d_spread["p_value"]
+
+    def test_the_split_wide_design_effect_is_diagnostic_only(self) -> None:
+        """The audit's finding: a split-wide deff is diluted whenever error correlation
+        depends on confidence, and false-certified 17% of the time in a rare-bad-document
+        regime. The test step therefore measures clustering on the accepted subset at
+        lambda* and ignores the caller's value except to report it."""
+        fit = _accepted_all(60, 6, {}, "f")
+        thresh = _accepted_all(60, 6, {0: 4, 1: 1}, "t")
         _, d1 = tier3_ltt_threshold(fit, thresh, 0.05, 0.05, deff=1.0)
         _, d3 = tier3_ltt_threshold(fit, thresh, 0.05, 0.05, deff=3.0)
-        assert d3["n_effective"] < d1["n_effective"]
-        assert d3["p_value"] >= d1["p_value"]
+        assert d1["p_value"] == d3["p_value"]
+        assert d1["n_effective"] == d3["n_effective"]
+        assert d1["deff_split"] == 1.0 and d3["deff_split"] == 3.0
 
 
 class TestBinomialTail:
@@ -173,3 +205,60 @@ class TestCalibrateIntegration:
         thresh = _outcomes(80, 6, p_correct_at=_bad_model, rng=rng, prefix="t")
         cert, _ = self._certify(fit, thresh)
         assert cert is None or cert.tier != "tier3_rigorous"
+
+
+class TestReviewFindings:
+    """Design-review findings on the first LTT implementation, each pinned here."""
+
+    @staticmethod
+    def _flat(n: int, n_wrong: int, prefix: str) -> list[FieldOutcome]:
+        """One high-confidence field per document (natural deff = 1), `n_wrong` wrong."""
+        return [
+            FieldOutcome(doc_id=f"{prefix}{i}", field_name="f", predicted="x", gold="x",
+                         correct=i >= n_wrong, confidence=0.99, gold_present=True,
+                         predicted_present=True)
+            for i in range(n)
+        ]
+
+    def test_f1_errors_are_deflated_with_ceil_never_round(self) -> None:
+        """Five errors clustered as 4+1 across two documents give an accepted-subset design
+        effect near 3.4, i.e. about 1.5 effective errors. round() made that 1 and certified;
+        ceil() makes it 2 and refuses. Rounding an error away is the anti-conservative
+        direction, the one direction a PAC bound may never err in."""
+        fit = _accepted_all(60, 6, {}, "f")
+        thresh = _accepted_all(60, 6, {0: 4, 1: 1}, "t")
+        lam, diag = tier3_ltt_threshold(fit, thresh, 0.05, 0.05)
+        k, d, n_eff = diag["thresh_errors"], diag["deff_accepted"], diag["n_effective"]
+        assert k == 5 and d > 1.0
+        assert diag["errors_effective"] == math.ceil(k / d)
+        assert diag["errors_effective"] * d >= k  # no error is ever rounded away
+        assert math.ceil(k / d) > round(k / d), (k, d)  # this case really flips
+        assert lam is None, diag
+        assert binomial_cdf(round(k / d), n_eff, 0.05) <= 0.05 < binomial_cdf(
+            math.ceil(k / d), n_eff, 0.05)
+
+    def test_f3_selection_deflates_by_the_fit_splits_own_design_effect(self) -> None:
+        rng = random.Random(31)
+        fit = _outcomes(60, 6, p_correct_at=_good_model, rng=rng, prefix="f")
+        thresh = _outcomes(60, 6, p_correct_at=_good_model, rng=rng, prefix="t")
+        _, diag = tier3_ltt_threshold(fit, thresh, 0.05, 0.05)
+        assert diag.get("rule_id") == "ltt_pmin_v1"
+        assert float(diag["fit_deff"]) >= 1.0
+
+    def test_f2_with_a_fit_split_there_is_one_procedure_and_no_holm_fallback(self) -> None:
+        """When a fit split exists, LTT is THE Tier-3 procedure. Falling back to the Holm
+        search over the test split after LTT refused would be a second look at the same
+        data -- the refusal must surface LTT's reason, not a fresh attempt."""
+        rng = random.Random(32)
+        fit = _outcomes(80, 6, p_correct_at=_bad_model, rng=rng, prefix="f")
+        thresh = _outcomes(80, 6, p_correct_at=_bad_model, rng=rng, prefix="t")
+        cert, fails = calibrate(
+            thresh, fit_outcomes=fit, schema_id="s", schema_version="v", corpus_name="c",
+            normalisation_spec_hash="h", split_manifest_hash="m", model="m", backend="b",
+            alpha=0.05, delta=0.05, prefer_tier="tier3_rigorous", allow_tier1_fallback=False,
+        )
+        assert cert is None
+        text = " ".join(f.detail for f in fails).lower()
+        # The refusal is LTT's own reason. The multiplicity diagnostic may be quoted for
+        # context, but no second procedure was allowed to try the same split.
+        assert "learn-then-test" in text and "declined" in text, text

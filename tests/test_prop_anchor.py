@@ -39,8 +39,16 @@ kinds: list[MatchKind] = [
 ]
 
 
+# A page must hold USABLE text to be searchable (ingest.usable_text): one stray glyph is not
+# a text layer. Non-blank pages get a header line spelled from a third alphabet that shares
+# no character with PAGE_ALPHA or FOREIGN, so it can neither hide nor fake a match.
+PREAMBLE = "ΑΒΓΔ ΕΖΗΘ ΙΚΛΜ ΝΞΟΠ"
+
+
 def _page(text: str, page_number: int = 1, *, tokens: bool = True,
           layer: str = "native") -> PageEvidence:
+    if text.strip():
+        text = PREAMBLE + "\n" + text
     toks: list[Token] = []
     if tokens:
         y = 30.0

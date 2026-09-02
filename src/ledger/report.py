@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from ledger.calibrate import CalibrationCertificate, GateFailure
+from ledger.confidence import ConfidenceModel
 
 __all__ = ["BenchReport", "render_markdown"]
 
@@ -43,6 +44,19 @@ class BenchReport:
     # separate populations; one pooled threshold is wrong for both. Either may be None while
     # the other is issued, and that asymmetry is reported rather than smoothed over.
     line_item_certificate: CalibrationCertificate | None = None
+    # The fused scores of the calibration THRESHOLD split -- the exact population the scalar
+    # certificate was earned on. Published beside the certificate as the drift reference
+    # (`ledger.drift`), so a live batch can be checked against what the threshold actually
+    # describes rather than against nothing.
+    calibration_scores: list[float] = field(default_factory=list)
+    # Per-field outcomes of the threshold split (doc_id, field, confidence, correct): the
+    # evidence the certificate was tested on, persisted so the p-value, the design effect and
+    # the threshold can be recomputed from the committed artifact alone. The validity audit
+    # could not recompute the first Tier-3 certificate because these were not kept.
+    calibration_outcomes: list[dict[str, Any]] = field(default_factory=list)
+    # The fitted scoring model the scalar certificate is bound to. Published beside the
+    # certificate as `<schema_id>.model.json`; never serialised into the report itself.
+    confidence_model: ConfidenceModel | None = None
     gate_failures: list[GateFailure] = field(default_factory=list)
     cost_usd: float = 0.0
     tokens: int = 0
@@ -81,6 +95,11 @@ class BenchReport:
             "certified": self.certified,
             "certificate": self.certificate.as_dict() if self.certificate else None,
             "certificate_id": self.certificate.certificate_id if self.certificate else None,
+            "n_calibration_outcomes": len(self.calibration_outcomes),
+            "calibration_outcomes": self.calibration_outcomes,
+            "confidence_model_hash": (
+                self.confidence_model.weights_hash() if self.confidence_model else None
+            ),
             "line_item_certificate": (
                 self.line_item_certificate.as_dict()
                 if self.line_item_certificate else None
@@ -90,6 +109,7 @@ class BenchReport:
                 if self.line_item_certificate else None
             ),
             "gate_failures": [{"gate": g.gate, "detail": g.detail} for g in self.gate_failures],
+            "n_calibration_scores": len(self.calibration_scores),
             "metrics": self.metrics,
             "cost_usd": round(self.cost_usd, 6),
             "cost_per_1000_docs": round(self.cost_per_1000_docs, 4),
@@ -230,8 +250,21 @@ def render_markdown(report: BenchReport) -> str:
         lines.append(f"| Observed selective risk | {_num(m.get('selective_risk'))} | — |")
         lines.append(f"| Accept threshold | {_num(cert.threshold)} | score |")
         lines.append(
+            f"| Score calibration error (ECE) | {_num(m.get('expected_calibration_error'))} "
+            f"| — |"
+        )
+        lines.append(
             f"| Silent failures (accepted but wrong docs) | "
             f"{int(doc_stp.get('n_silent_failures', 0))} | documents |"
+        )
+        lines.append("")
+        lines.append(
+            "> **The confidence score is a ranking, not a probability.** Conformal thresholding "
+            "needs only that a higher score means a more likely-correct field, and the bound "
+            "above holds on that basis. The expected calibration error (ECE) row says how far "
+            "the score is from a probability -- and it is far enough that a `0.97` must never "
+            "be read as \"97% likely correct\". Do not surface the raw score to end users as a "
+            "probability."
         )
         lines.append("")
         lines.append(

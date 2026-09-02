@@ -6,6 +6,41 @@ numbers are comparable at all.
 
 ## [Unreleased]
 
+### 2026-09-03 — the bound audited, the certificate bound to its model, provenance boundaries
+
+**Fixed (statistical validity, D-34).** An independent validity audit of the Learn-then-Test
+Tier-3 procedure found four defects: the deflated error count was `round()`ed (anti-
+conservative; now `ceil`), the design effect was estimated on the whole threshold split but
+applied to the accepted subset (now measured on the accepted fields at λ*; audited false
+certification ≤ 1.9% vs 17% before), the thresh-split design effect leaked into selection
+(selection now deflates by the fit split's own), and a Holm search ran after an LTT refusal on
+the same split (removed: one procedure per split). **The photos Tier-3 certificate and its
+reports were withdrawn**; the corrected procedure issued Tier-3 on one run (p=0.044) and
+declined on the next (p=0.070), so no Tier-3 claim ships. Certificates state the
+exchangeability caveat; a Tier-1 fallback records why Tier-3 declined; per-field calibration
+outcomes are persisted with every report so a certificate can be recomputed.
+
+**Fixed (deployment, D-35).** Certificates carry `confidence_model_hash`; `--publish-certs`
+writes `<id>.model.json` and `<id>.scores.json` beside `<id>.json` and withdraws whatever the
+run did not re-issue; the engine refuses a certificate whose schema version, spec hash or model
+hash does not match what it runs with (served `UNCALIBRATED`, reason on every result);
+`SchemaRegistry` drops a certificate with no model beside it; `extract --certificate` finds the
+sibling model by default. The drift check that read PSI 3.5 on the calibration corpus itself
+was this defect, not drift.
+
+**Fixed (provenance, D-36).** Exact-tier matches are whole tokens (no `123` inside `5123`, no
+`368.00` inside `1,368.00`), the label-conflict check runs on the text as printed so a
+normalised hit under a competing label is caught, token n-grams are built over adjacent tokens
+only, table rows obey the out-of-calibration and failed-extraction guards, a salvaged `{}` is a
+failed extraction, and a one-glyph text layer is not a text layer. Numbers moved as instrument
+corrections should: photos STP 95.3% → 93.8%, risk 0.0112 → 0.0134; CORD coverage 99.6% →
+99.4%, risk 0.0250 → 0.0270; exact match and invention unchanged. Regression baseline moved to
+the corrected run (`reports/BASELINE.json`).
+
+**Added.** `ledger.drift` + `ledger drift` (D-33): PSI/KS score-distribution drift against the
+reference published beside each certificate, pre-registered thresholds, exit 3 when the
+certificate must not apply; accepts both single results and batch envelopes. Test count 614.
+
 ### Added
 - **Harness first.** Frozen normalisation spec (`spec_hash d2d21ff092dcc195`), leakage-proof
   corpus splits derived from document content hashes, and a metrics module whose expected

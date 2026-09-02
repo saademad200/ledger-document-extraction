@@ -154,9 +154,9 @@ JPEG-compressed at 70–110 dpi. Calibrated on 30 disjoint documents. `claude-so
 | Field exact match | 49.1% | **98.7%** |
 | **False-invention rate** *(fields the document does not contain)* | 35.9% | **0.0%** |
 | Field coverage @ risk ≤ 0.05 | — *(impossible)* | **99.8%** |
-| Document straight-through | — *(impossible)* | **95.3%** |
-| **Observed selective risk on held-out data** | — | **0.0112** |
-| Silent failures (accepted but wrong documents) | — | **0** |
+| Document straight-through | — *(impossible)* | **93.8%** |
+| **Observed selective risk on held-out data** | — | **0.0134** |
+| Silent failures (documents auto-accepted with a wrong field) | — | **3 of 64** |
 | Cost / 1,000 documents | $0.00 | $22.05 |
 
 Corpus `cord` — **CORD-v2, a public third-party corpus we did not build** (Naver Clova AI,
@@ -168,9 +168,9 @@ truth and the field conventions are all somebody else's.
 |---|---|---|
 | Field exact match *(scalar — the set both sides attempt)* | 67.0% | **97.3%** |
 | False-invention rate *(scalar)* | 1.9% | **1.4%** |
-| Field coverage @ risk ≤ 0.05 | — *(impossible)* | **99.6%** |
+| Field coverage @ risk ≤ 0.05 | — *(impossible)* | **99.4%** |
 | Document straight-through | — *(impossible)* | **97.7%** |
-| **Observed selective risk on held-out data** | — | **0.0250** |
+| **Observed selective risk on held-out data** | — | **0.0270** |
 | Cost / 1,000 documents | $0.00 | $49.31 |
 | Line items — **cells** | ❌ not attempted | 94.9% |
 | Line items — **rows entirely correct** | ❌ not attempted | 84.2% |
@@ -211,32 +211,44 @@ Tighten α and the mechanism has to work:
 
 | α (risk budget) | Field coverage | Document STP | Observed risk | Threshold |
 |---|---|---|---|---|
-| 0.10 | 99.8% | 95.3% | 0.0112 | 0.9580 |
-| 0.05 | 99.8% | 95.3% | 0.0112 | 0.9580 |
-| 0.02 | 99.8% | 95.3% | 0.0112 | 0.9580 |
-| **0.01** | **69.0%** | **48.4%** | **0.0000** | 0.9748 |
+| 0.10 | 99.8% | 93.8% | 0.0134 | 0.9592 |
+| 0.05 | 99.8% | 93.8% | 0.0134 | 0.9592 |
+| 0.02 | 99.8% | 93.8% | 0.0134 | 0.9592 |
+| **0.01** | **71.2%** | **34.4%** | **0.0063** | 0.9734 |
 
-At α=0.01 the engine accepts 69% of fields and gets **every single one of them right** —
-zero errors among 150 accepted fields — while the 31% it declines contains all of them. That
-is the confidence score doing real work, and it is a far better demonstration than the
-comfortable number above it.
+At α=0.01 the engine accepts 71% of fields and holds the observed held-out risk to 0.0063 —
+inside the 1% budget — by declining the 29% where the errors live; documents straight through
+drop to a third, because one declined required field is enough to hold a document. That is the
+confidence score doing real work, and it is a far better demonstration than the comfortable
+number above it. (Re-measured 2026-09-03, `reports/alpha_sweep/`; the earlier run of this table
+reported zero errors at α=0.01 — the provenance fixes of D-36 moved two scores across the line,
+and the number is reported as it now is.)
 
 #### What is certified, and what is not
 
 The headline run above carries a **Tier 1 (`tier1_practical`)** certificate: it bounds
 *expected* selective risk, and buys the most coverage.
 
-**A genuine Tier 3 — a finite-sample PAC bound, P(risk > α) ≤ δ — now also ships on this
-corpus**, via Learn-then-Test (D-31): one threshold is pre-selected on the disjoint fit split and
-tested *once* on the threshold split at the full δ, so no multiplicity penalty applies. On
-degraded photos at α=0.05, δ=0.05 it accepts **76.6% of fields with observed held-out risk
-0.006**, and posts **48.4% of documents straight through** (every required field accepted)
-versus 95.3% under Tier 1 (`reports/tier3/`). The ~23 points of field coverage — and the
-much larger drop in whole-document straight-through — is the *measured* price of turning
-"expected" into "guaranteed with probability ≥ 95%". The client chooses which side of that
-trade they want, with both numbers in front of them.
+**Tier 3 — a finite-sample PAC bound, P(risk > α) ≤ δ — is attempted first on every run**, via
+Learn-then-Test (D-31, D-34): one threshold is pre-selected on the disjoint fit split and tested
+*once* on the threshold split at the full δ, so no multiplicity penalty applies. The procedure was
+put through an independent validity audit, which found four defects in the first implementation
+(an error count rounded *down*; a design effect measured on the whole split but applied to the
+accepted subset; that design effect leaking into selection; a second test on the same split).
+All four are fixed, and the Tier-3 certificate that had been issued under them was **withdrawn**
+(D-34) — an artifact that would not issue under the corrected code is not evidence.
 
-For a long time Tier 3 was **not reachable** here, and the reason is worth keeping on record
+What the corrected procedure says on these corpora is the honest result: on degraded photos it
+issued Tier-3 on one run (p=0.044 against δ=0.05) and **declined on the next** (p=0.070) after
+a provenance fix moved a handful of scores. At 30 calibration documents Tier-3 is *reachable
+but not stable*, exactly as the design estimate (a coin flip at ~150 accepted fields) said. So
+no Tier-3 number is quoted here. The certificate that ships is Tier 1, and it carries on its face
+why Tier 3 declined:
+
+> *Tier 3 (Learn-then-Test) was attempted first and declined on this split: p=0.06995 > delta=0.05
+> … Tier 1 issued because the caller allowed it (--allow-tier1).*
+
+For a long time Tier 3 was **not reachable** at all, and the reason is worth keeping on record
 because it was not a data problem: the certifier tested every distinct confidence value as a
 candidate under Holm, so the best p-value had to beat δ/2 divided by ~100 candidates. The
 engine said so rather than quietly presenting the weaker number under the stronger promise:
@@ -244,9 +256,10 @@ engine said so rather than quietly presenting the weaker number under the strong
 > *… Tier 3 is out of reach here on multiplicity, not just sample size — the fix is a
 > pre-registered single-threshold Learn-then-Test …*
 
-A refusal that does not say what would fix it is not actionable — it just invites quietly
-lowering α. This one named the fix, and the fix is what now ships. CORD still refuses Tier 3
-(its δ is split across two certificates and its design effect is 2.5) and stays honestly Tier 1.
+That fix ships. What remains is calibration data: a document-level guarantee at α=δ=0.05 needs
+of the order of 60–100 calibration documents on a corpus like this one, and that requirement
+belongs in a statement of work, not in a headline. CORD declines Tier 3 at p=0.19 (its δ is split
+across two certificates and its accepted-subset design effect is 4.5) and stays honestly Tier 1.
 
 Tier 1 is available only when explicitly requested (`--allow-tier1`) and is labelled
 `tier1_practical` in every artifact it touches. There is no silent downgrade.
@@ -312,9 +325,9 @@ documents, and it **certifies**. The route there is more informative than the nu
 | &nbsp;&nbsp;↳ line items | 33.7% | 5.5% |
 | **Validated-but-wrong** (K6) | 17.8% 🔴 | **0.0%** 🟢 |
 | Certified | ❌ *(17 cal docs)* | ✅ **tier1_practical** |
-| Field coverage @ risk ≤ 0.05 | — | **99.6%** |
+| Field coverage @ risk ≤ 0.05 | — | **99.4%** |
 | Document straight-through | — | **97.7%** |
-| Observed selective risk | — | **0.0250** |
+| Observed selective risk | — | **0.0270** |
 | Cost / 1,000 documents | $44.09 | $49.31 |
 
 **The two columns are not the same population, and the comparison is weaker than it looks.**

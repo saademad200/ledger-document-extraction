@@ -37,10 +37,10 @@ The baseline is RapidOCR (PaddleOCR models) plus a label-keyed rule set — deli
 
 | Metric | Value |
 |---|---|
-| Field coverage @ risk ≤ 0.05 | 99.6% |
+| Field coverage @ risk ≤ 0.05 | 99.4% |
 | Document straight-through | 97.7% |
-| Observed selective risk | 0.0250 |
-| Silent failures (accepted but wrong docs) | 1 |
+| Observed selective risk | 0.0270 |
+| Silent failures (accepted but wrong docs) | 2 |
 
 > The baseline has no equivalent row. It cannot auto-accept a subset at a bounded error rate at any coverage, because it has no basis on which to choose the subset.
 
@@ -61,7 +61,7 @@ The baseline is RapidOCR (PaddleOCR models) plus a label-keyed rule set — deli
 
 ## Provenance
 
-- Ledger report: `cord-test-3f69c44a.json` · model `claude-sonnet-5` · backend `claude_cli`
+- Ledger report: `cord-test-94f80d51.json` · model `claude-sonnet-5` · backend `claude_cli`
 - Baseline report: `ocr_baseline_cord.json` · `rapidocr + rules`
 - Normalisation spec: `75fa10e0ebd5e84c`
 - Split manifest: `a3e00f16920a80fe`

@@ -78,6 +78,22 @@ class PageTooLarge(DocumentRejected):
     """A page or image would rasterise to more pixels than ingestion will hold in memory."""
 
 
+# A text layer is worth searching only when it holds at least this many letters/digits
+# spread over at least two tokens. One glyph, a bare page number or a watermark fragment is
+# not a text layer, and a page that fails this is rendered and OCR'd like a scan. The bar is
+# deliberately low: a sparse page is still readable text, and the failure being guarded is
+# the single artefact glyph that turned every value on a scan into an invention charge.
+MIN_USABLE_TEXT_CHARS = 8
+MIN_USABLE_TEXT_TOKENS = 2
+
+
+def usable_text(text: str) -> bool:
+    return (
+        sum(ch.isalnum() for ch in text) >= MIN_USABLE_TEXT_CHARS
+        and len(text.split()) >= MIN_USABLE_TEXT_TOKENS
+    )
+
+
 @dataclass(frozen=True)
 class Token:
     """One word with its position on the page, in PDF points, origin top-left."""
@@ -108,8 +124,14 @@ class PageEvidence:
 
     @property
     def has_text(self) -> bool:
-        """Whether the anchor's strongest check is available for this page."""
-        return bool(self.text.strip())
+        """Whether the anchor's strongest check is available for this page.
+
+        "Available" means USABLE: a page whose text layer is one stray glyph (a page number,
+        a watermark fragment, a form-field artefact) has no text to search, and treating it
+        as searchable turned every value on that page into an "appears nowhere" verdict --
+        an invention charge with nothing behind it.
+        """
+        return usable_text(self.text)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -325,7 +347,7 @@ class Ingestor:
                             tokens=tokens,
                             width=float(page.width),
                             height=float(page.height),
-                            text_layer="native" if text.strip() else "none",
+                            text_layer="native" if usable_text(text) else "none",
                         )
                     )
         except Exception as exc:  # a malformed PDF must degrade, not crash the batch

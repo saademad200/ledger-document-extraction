@@ -1,18 +1,21 @@
 # Accuracy report — hard-photos (test)
 
-`hard-photos-test-85d66195` · 2026-09-02T09:20:11.217748+00:00
+`hard-photos-test-18f0ea2c` · 2026-09-02T19:14:44.412194+00:00
 
 ## Headline
 
-**Certified at α=0.05, δ=0.05 (tier3_rigorous).** With probability ≥ 95%, at most 5% of the auto-accepted fields are wrong — a finite-sample PAC bound.
+**Certified at α=0.02 (tier1_practical).** Of the fields auto-accepted, at most 2% are *expected* to be wrong — an expectation bound, not a PAC δ-guarantee (no Tier-3 certificate issued; see docs/DECISIONS.md D-29).
 
 | Metric | Value | Unit |
 |---|---|---|
-| **Field coverage @ risk** | 76.6% | fields |
-| **Document straight-through** | 48.4% | documents |
-| Observed selective risk | 0.0058 | — |
-| Accept threshold | 0.9723 | score |
-| Silent failures (accepted but wrong docs) | 0 | documents |
+| **Field coverage @ risk** | 99.8% | fields |
+| **Document straight-through** | 93.8% | documents |
+| Observed selective risk | 0.0134 | — |
+| Accept threshold | 0.9592 | score |
+| Score calibration error (ECE) | 0.0107 | — |
+| Silent failures (accepted but wrong docs) | 3 | documents |
+
+> **The confidence score is a ranking, not a probability.** Conformal thresholding needs only that a higher score means a more likely-correct field, and the bound above holds on that basis. The expected calibration error (ECE) row says how far the score is from a probability -- and it is far enough that a `0.97` must never be read as "97% likely correct". Do not surface the raw score to end users as a probability.
 
 > Field coverage and document straight-through are **different numbers**. A document goes straight through only when *every* required field is accepted **and correct**; reading field coverage as a straight-through rate overstates what a client will actually see.
 
@@ -45,17 +48,15 @@
 
 | Property | Value |
 |---|---|
-| Tier | tier3_rigorous |
-| Tier 1 (practical, expected risk) | τ=0.9576, coverage 100.0% |
-| Tier 3 (rigorous, PAC) | τ=0.9723, coverage 77.6% |
+| Tier | tier1_practical |
+| Tier 1 (practical, expected risk) | τ=0.9592, coverage 100.0% |
+| Tier 3 (rigorous, PAC) | τ=n/a, coverage n/a |
 | Measured design effect | 1.64 |
 | Effective sample size | 128 of 210 fields |
-| Distinct score values | 162 |
+| Distinct score values | 165 |
 | Calibration documents | 30 |
 
 > The gap between Tier 1 and Tier 3 coverage is the price of a real guarantee. Both are published; quoting only Tier 1 would overstate what is certified.
-
-- ⚠️ Tier 3 via Learn-then-Test: threshold pre-selected on the disjoint fit split (165 fit fields accepted, 0 errors) and tested ONCE on this split at delta=0.05 (m=1): 163 accepted, 2 errors, n_eff=99, p=0.038705 <= 0.05. A finite-sample PAC bound: P(risk > alpha) <= delta.
 
 ## Cost and throughput
 
@@ -64,7 +65,7 @@
 | Cost / 1,000 documents | $22.05 |
 | Total cost this run | $1.4114 |
 | Tokens (all four usage fields) | 474,710 |
-| Wall time | 6.0s |
+| Wall time | 2.0s |
 | Cache hits | 0 |
 
 ## Pre-registered kill criteria
@@ -72,8 +73,8 @@
 | # | Criterion | Observed | Status |
 |---|---|---|---|
 | K1 | field exact match on clean native-text documents < 70% | 0.9866 | 🟢 clear |
-| K2 | certified coverage at alpha=0.05 < 0.30 | 0.7656 | 🟢 clear |
-| K3 | observed selective risk on test exceeds alpha | 0.0058 | 🟢 clear |
+| K2 | certified coverage at alpha=0.05 < 0.30 | 0.9978 | 🟢 clear |
+| K3 | observed selective risk on test exceeds alpha | 0.0134 | 🟢 clear |
 | K4 | false-invention rate on absent fields > 5% | 0.0000 | 🟢 clear |
 | K5 | fails to beat free OCR + rules on the hard-case corpus | external — see scripts/head_to_head.py | ⚪ not evaluated |
 | K6 | validated-but-wrong rate > 10% | 0.0079 | 🟢 clear |
@@ -88,7 +89,7 @@
 | Schema | `invoice.v1` @ `7671133a1d64974a` |
 | Model | `claude-sonnet-5` |
 | Backend | `claude_cli` |
-| Normalisation spec hash | `4250bb3146941889` |
+| Normalisation spec hash | `75fa10e0ebd5e84c` |
 | Split manifest hash | `ac7945e836a5a719` |
 | Threshold source | external_calibration |
 | Sampling control | `none` |

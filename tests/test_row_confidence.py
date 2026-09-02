@@ -194,13 +194,8 @@ class TestTheTableCertificateIsEnforced:
     """A certificate that is produced but never consulted is half a feature."""
 
     @staticmethod
-    def _run(invoice_pdf, table_certificate):  # type: ignore[no-untyped-def]
-        from tests.conftest import FakeBackend
-        from tests.test_engine import make_certificate
-
-        from ledger.engine import LedgerEngine
-
-        schema = DocumentSchema.model_validate({
+    def _schema() -> DocumentSchema:
+        return DocumentSchema.model_validate({
             "id": "t.v1", "name": "T",
             "fields": [{"name": "total_amount", "type": "money", "description": "t",
                         "required": True, "aliases": ["TOTAL DUE"]}],
@@ -209,6 +204,23 @@ class TestTheTableCertificateIsEnforced:
                 {"name": "amount", "type": "money", "description": "a"},
             ]}],
         })
+
+    @classmethod
+    def _table_certificate(cls, threshold: float = 0.3):  # type: ignore[no-untyped-def]
+        from tests.test_engine import make_certificate
+
+        cert = make_certificate(threshold, schema=cls._schema())
+        cert.scope = "line_item_rows"
+        return cert
+
+    @staticmethod
+    def _run(invoice_pdf, table_certificate):  # type: ignore[no-untyped-def]
+        from tests.conftest import FakeBackend
+        from tests.test_engine import make_certificate
+
+        from ledger.engine import LedgerEngine
+
+        schema = TestTheTableCertificateIsEnforced._schema()
         payload = {
             "total_amount": "1,368.00",
             "rows": [{"name": "Subtotal", "amount": "999999.00"},
@@ -216,7 +228,7 @@ class TestTheTableCertificateIsEnforced:
         }
         engine = LedgerEngine(
             schema, FakeBackend([payload]),
-            certificate=make_certificate(0.3),
+            certificate=make_certificate(0.3, schema=schema),
             table_certificate=table_certificate,
         )
         return engine.process(invoice_pdf)
@@ -242,9 +254,7 @@ class TestTheTableCertificateIsEnforced:
         """The amounts in this fixture are on no page, so the rows score 0.0. Issuing a
         table certificate must not launder them into acceptance -- the certificate supplies a
         threshold, not a verdict."""
-        from tests.test_engine import make_certificate
-
-        result = self._run(invoice_pdf, make_certificate(0.3))
+        result = self._run(invoice_pdf, self._table_certificate())
         assert result.tables["rows"]["row_confidence"] == [0.0, 0.0]
         assert all(d == "review" for d in result.tables["rows"]["row_decision"])
         assert result.required_tables == ["rows"], "a required table with review rows blocks"
@@ -254,9 +264,7 @@ class TestTheTableCertificateIsEnforced:
         self, invoice_pdf,  # type: ignore[no-untyped-def]
     ) -> None:
         """Every accept/reject decision must be reconstructible later."""
-        from tests.test_engine import make_certificate
-
-        cert = make_certificate(0.3)
+        cert = self._table_certificate()
         result = self._run(invoice_pdf, cert)
         assert result.tables["rows"]["certificate_id"] == cert.certificate_id
 
@@ -275,7 +283,7 @@ class TestTheApiNeverLeaksAnUncertifiedRowIntoAccepted:
 
         from fastapi.testclient import TestClient
         from tests.conftest import FakeBackend
-        from tests.test_engine import make_certificate
+        from tests.test_engine import make_certificate, publish_test_certificate
 
         from ledger.api import SchemaRegistry, build_app
 
@@ -294,9 +302,12 @@ class TestTheApiNeverLeaksAnUncertifiedRowIntoAccepted:
 
         cert_dir = tmp_path / "certs"
         cert_dir.mkdir()
-        make_certificate(0.3).save(cert_dir / "t.v1.json")
+        schema = DocumentSchema.model_validate(schema_doc)
+        publish_test_certificate(cert_dir, 0.3, schema=schema)
         if with_table_certificate:
-            make_certificate(0.3).save(cert_dir / "t.v1.line_items.json")
+            tcert = make_certificate(0.3, schema=schema)
+            tcert.scope = "line_item_rows"
+            tcert.save(cert_dir / "t.v1.line_items.json")
 
         registry = SchemaRegistry(config_dir, cert_dir)
         assert registry.table_certificates.get("t.v1") is not None or (

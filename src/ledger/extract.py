@@ -281,6 +281,17 @@ def extract(
             failed=True, error=str(exc),
         )
 
+    if result.structured is not None and not result.structured:
+        # `{}` is not "every field absent": the model produced nothing recognisable. Treating
+        # it as a document with no values would let every required field read as a confident
+        # null and every absence check corroborate it.
+        return Extraction(
+            strategy=strategy, values={}, model=model, backend=result.backend,
+            cost_usd=result.cost_usd, tokens=result.usage.total,
+            duration_ms=result.duration_ms, cached=result.cached, failed=True,
+            error="backend returned an empty object; treated as a failed extraction",
+            raw_text=result.text,
+        )
     if result.structured is None:
         return Extraction(
             strategy=strategy, values={}, model=model, backend=result.backend,

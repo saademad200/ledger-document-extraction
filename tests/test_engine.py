@@ -11,24 +11,48 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tests.conftest import TRUTH, FakeBackend
+from tests.conftest import TRUTH, FakeBackend, build_invoice_schema
 
 from ledger.calibrate import CalibrationCertificate
-from ledger.confidence import AgreementPattern
+from ledger.confidence import AgreementPattern, ConfidenceModel
 from ledger.engine import Decision, LedgerEngine, field_outcomes_from
+from ledger.normalise import spec_hash
 from ledger.schema import DocumentSchema
 
 
-def make_certificate(threshold: float = 0.5) -> CalibrationCertificate:
+def make_certificate(
+    threshold: float = 0.5,
+    *,
+    schema: DocumentSchema | None = None,
+    model: ConfidenceModel | None = None,
+) -> CalibrationCertificate:
+    """A certificate the engine will ADMIT: it names the real schema version, the running
+    normalisation spec and the scoring model (the default prior model unless given). Tests
+    that want a refused certificate mutate one of those three afterwards."""
+    schema = schema or build_invoice_schema()
+    model = model or ConfidenceModel()
     return CalibrationCertificate(
-        schema_id="invoice.v1", schema_version="deadbeef", corpus_name="test",
+        schema_id=schema.id, schema_version=schema.version_hash(), corpus_name="test",
         alpha=0.05, delta=0.05, tier="tier3_rigorous", threshold=threshold,
         coverage=0.8, achieved_risk=0.02, n_calibration_documents=50,
         n_calibration_fields=350, n_accepted=280, design_effect=1.9, n_effective=184.2,
         distinct_score_values=300, tier1_threshold=0.4, tier1_coverage=0.9,
         tier3_threshold=threshold, tier3_coverage=0.8, model="claude-sonnet-5",
-        backend="fake", normalisation_spec_hash="abc", split_manifest_hash="def",
+        backend="fake", normalisation_spec_hash=spec_hash(), split_manifest_hash="def",
+        confidence_model_hash=model.weights_hash(),
     )
+
+
+def publish_test_certificate(
+    cert_dir: Path, threshold: float = 0.5, *, schema: DocumentSchema | None = None
+) -> CalibrationCertificate:
+    """Write a certificate the way `ledger bench --publish-certs` does: with the model it
+    is bound to beside it. A certificate alone is one the service refuses."""
+    model = ConfidenceModel()
+    cert = make_certificate(threshold, schema=schema, model=model)
+    cert.save(cert_dir / f"{cert.schema_id}.json")
+    model.save(cert_dir / f"{cert.schema_id}.model.json")
+    return cert
 
 
 class TestUncalibratedRefusal:
@@ -410,3 +434,83 @@ class TestDriftDeCertification:
                               certificate=make_certificate(0.3))
         result = engine.process(invoice_pdf)
         assert any(f.decision is Decision.AUTO_ACCEPT for f in result.fields)
+
+
+class TestCertificateIdentity:
+    """A certificate is admitted only when it describes THIS engine: same schema, same
+    normalisation spec, and (for scalars) the very model whose scores its threshold was
+    chosen against. Every other certificate is a number with no guarantee attached."""
+
+    def _run(self, invoice_schema, invoice_pdf, perfect_extraction, cert, **kw):  # type: ignore[no-untyped-def]
+        engine = LedgerEngine(invoice_schema, FakeBackend([perfect_extraction]),
+                              certificate=cert, use_mapper=False, **kw)
+        return engine, engine.process(invoice_pdf)
+
+    def test_matching_certificate_is_admitted(
+        self, invoice_schema: DocumentSchema, invoice_pdf: Path, perfect_extraction: dict
+    ) -> None:
+        engine, result = self._run(invoice_schema, invoice_pdf, perfect_extraction,
+                                   make_certificate(0.01))
+        assert engine.calibrated and result.calibrated
+        assert not engine.certificate_warnings
+
+    def test_wrong_model_hash_is_refused_and_nothing_auto_accepts(
+        self, invoice_schema: DocumentSchema, invoice_pdf: Path, perfect_extraction: dict
+    ) -> None:
+        """The failure that produced PSI 3.5 on the calibration corpus itself: a certificate
+        applied to scores from different weights."""
+        from ledger.confidence import ConfidenceModel
+        other = ConfidenceModel()
+        other.weights = [w * 0.5 for w in other.weights]
+        cert = make_certificate(0.01)  # bound to the default prior model
+        engine, result = self._run(invoice_schema, invoice_pdf, perfect_extraction, cert,
+                                   confidence_model=other)
+        assert not engine.calibrated
+        assert all(f.decision is Decision.REVIEW for f in result.fields)
+        assert any("CERTIFICATE REFUSED" in w and "confidence model" in w
+                   for w in result.warnings)
+        assert any("UNCALIBRATED" in w for w in result.warnings)
+
+    def test_legacy_certificate_without_a_model_hash_is_refused(
+        self, invoice_schema: DocumentSchema, invoice_pdf: Path, perfect_extraction: dict
+    ) -> None:
+        cert = make_certificate(0.01)
+        cert.confidence_model_hash = None
+        engine, result = self._run(invoice_schema, invoice_pdf, perfect_extraction, cert)
+        assert not engine.calibrated
+        assert all(f.decision is Decision.REVIEW for f in result.fields)
+        assert any("predates model pinning" in w for w in result.warnings)
+
+    def test_certificate_for_another_schema_version_is_refused(
+        self, invoice_schema: DocumentSchema, invoice_pdf: Path, perfect_extraction: dict
+    ) -> None:
+        cert = make_certificate(0.01)
+        cert.schema_version = "deadbeef"
+        engine, result = self._run(invoice_schema, invoice_pdf, perfect_extraction, cert)
+        assert not engine.calibrated
+        assert any("schema version" in w for w in result.warnings)
+
+    def test_certificate_under_another_normalisation_spec_is_refused(
+        self, invoice_schema: DocumentSchema, invoice_pdf: Path, perfect_extraction: dict
+    ) -> None:
+        """The frozen-spec discipline, enforced at the point of use: a threshold calibrated
+        under a different scorer is not comparable and must not be applied."""
+        cert = make_certificate(0.01)
+        cert.normalisation_spec_hash = "0000000000000000"
+        engine, result = self._run(invoice_schema, invoice_pdf, perfect_extraction, cert)
+        assert not engine.calibrated
+        assert any("normalisation spec" in w for w in result.warnings)
+
+    def test_table_certificate_is_bound_to_schema_and_spec_but_not_model(
+        self, invoice_schema: DocumentSchema
+    ) -> None:
+        """Row confidences are a fixed formula, so the line-item certificate carries no
+        model hash and must not be refused for lacking one -- but a wrong schema still is."""
+        tcert = make_certificate(0.5)
+        tcert.scope = "line_item_rows"
+        tcert.confidence_model_hash = None
+        engine = LedgerEngine(invoice_schema, FakeBackend([{}]), table_certificate=tcert)
+        assert engine.table_certificate is not None
+        tcert.schema_version = "deadbeef"
+        engine = LedgerEngine(invoice_schema, FakeBackend([{}]), table_certificate=tcert)
+        assert engine.table_certificate is None

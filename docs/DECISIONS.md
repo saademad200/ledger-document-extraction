@@ -659,7 +659,16 @@ false-certification check against δ.
 photos, α=0.05, δ=0.05: λ*=0.9723, fit split 165 accepted / 0 errors → thresh split 163
 accepted / 2 errors, n_eff=99, **p=0.039 ≤ 0.05**. On the *held-out test split* it then delivers
 **coverage 76.6% with observed selective risk 0.0058** (`reports/tier3/hard-photos-test-85d66195`).
-The deck's flagship "finite-sample PAC bound" is now a fact on this corpus.
+
+> **Withdrawn 2026-09-03 (D-34).** That p=0.039 existed only because the deflated error count
+> was `round(2/1.64)=1`; with the error count rounded *up*, as a conservative bound must, the
+> same data gives p=0.12 and refuses. An independent validity audit found three further defects
+> in this implementation. All are fixed; the report and certificate above were deleted, and the
+> procedure description that follows is retained as history. What is still true: the
+> construction is sound, and the corrected procedure has issued a Tier-3 certificate on this
+> corpus — once, at p=0.044 — and declined on the next run after a provenance fix perturbed
+> the scores (p=0.070). At 30 calibration documents Tier-3 is *reachable but not stable*;
+> the shipped photos certificate is Tier-1.
 
 **Two honest observations about the selection rule.** The obvious first rule — "the most
 permissive fit threshold whose fit risk ≤ α" — failed every synthetic good-regime test: it lands
@@ -699,3 +708,134 @@ Fixed in `_base_clean` and the boolean branch (spec `4250bb3146941889` → `75fa
 every published number re-run. Real strings ending in a period are untouched. The
 property-based suite that found it (~90 tests, D-31's Monte-Carlo among them) now runs in CI,
 and the two strict-xfail markers that tracked this defect became ordinary passing tests.
+
+## D-33 · A certificate is a claim about one population — so the population is published with it
+
+The categorical evidence-mix gate (D-09) catches a scanner appearing in a native-PDF pipeline.
+It does not catch a new vendor, a new language, or a slow decline in scan quality — shifts that
+move the fused-score distribution while every page still says `ocr`. The Model-QA audit called
+this the single biggest threat to the bound holding on a client's future documents, and it was
+right: the threshold would keep being applied while the scores beneath it moved, and the
+published risk bound would silently stop describing what was being auto-accepted.
+
+`ledger.drift` measures the shift directly. The **reference** is the fused-score distribution of
+the calibration *threshold* split — precisely the population the scalar certificate was earned
+on — and it is written beside the certificate (`<schema_id>.scores.json`) in the same publish
+step, carrying the certificate's id, so the two can never be paired wrongly. A live batch is
+compared to it with PSI on a fixed 20-bin grid (and two-sample KS as a bin-free second view).
+The PSI thresholds are the conventional ones and are **pre-registered in code** (warn ≥ 0.10,
+shifted ≥ 0.20): a batch may never be judged against a line drawn after looking at it.
+
+Three deliberate choices. *Batch, not document:* drift is a property of a distribution, so the
+verdict is per batch and the honest response to "shifted" is to route the batch to review and
+re-calibrate on labelled samples of it — never to nudge the threshold. *Inconclusive is not a
+pass:* below 30 scores on either side the monitor refuses to judge, and `certificate_applies`
+is false. *Heuristic, stated as such:* PSI/KS are distribution-free heuristics, and the verdict
+says so in its own words; the guarantee lives in the certificate, the monitor only says whether
+the certificate is still talking about the documents in front of it.
+
+`ledger drift --reference certs/<id>.scores.json --results <batch>` exits 3 when the
+certificate must not be applied, so a pipeline cannot ignore it. Wiring the same verdict into
+the HTTP service is the engagement deliverable that follows.
+
+## D-34 · The PAC bound was audited by an adversary and found wanting in four places — fixed, and the certificate withdrawn
+
+D-31 shipped a Learn-then-Test Tier-3 certificate on the strength of ten tests and a 400-run
+Monte-Carlo. An independent Model-QA validity audit (`docs/elevation/ltt-validity-audit.md`)
+was then set loose on the *implementation* with the product's own threat model — a photo read
+confidently and wrongly throughout — and its verdict was **not valid as shipped**:
+
+| | Defect | Effect | Fix |
+|---|---|---|---|
+| F1 | `k_eff = round(errors/deff)` rounded the deflated error count **down** (banker's rounding sends 0.5 to 0). | The D-31 certificate existed only because 2/1.64 → 1; ceil gives p=0.12. | `math.ceil` on every error count; floor stays on the trial count — the one consistent conservative pairing. |
+| F2 | The design effect was estimated on the **whole** threshold split but applied to the **accepted** subset. | Diluted whenever error correlation depends on confidence; false certification **17%** at δ=5% in a rare-bad-document regime (11.6% even where every certificate is wrong). | `deff` is measured on the accepted fields at λ* — still a thresh-only statistic, no leak. Audited at ≤ 1.9% in every regime. The zero-error fallback (mean cluster size) is what makes the rare regime refuse. |
+| F3 | The thresh-split `deff` was passed into *selection*, so λ* depended on thresh labels through a nuisance estimate. | Flipping one thresh document's labels moved λ* in 48–76% of trials; the repo's global-flip leak test could not see it. | Selection deflates by the **fit** split's own design effect. |
+| F4 | After an LTT refusal, `calibrate()` ran the Holm search on the same split and certified on either. | Union of two level-δ tests: only valid at 2δ; Holm rescued 0.2–1.2% of trials. | With a fit split, LTT is the only Tier-3 procedure. The multiplicity diagnostic is quoted in a refusal for context, never re-tried. |
+
+Three further findings are addressed as stated: the selection rule is frozen as `ltt_pmin_v1`
+(recorded in every diagnostic) and no alternative rule will be run against a real threshold
+split without pre-registration here first (F5); the per-field calibration outcomes now travel
+with every report so a certificate can be recomputed from the committed artifact alone (F7);
+and the certificate says what its bound is exact *under* — field-exchangeability — and that
+under within-document clustering the deflated binomial is a plug-in approximation whose size
+was audited, not proven (F8). F6, the Monte-Carlo regimes in CI, is the remaining item.
+
+**What the corrected procedure then said.** With F1–F4 applied the photos corpus still
+certified Tier-3, at λ*=0.9576 (the near-everything threshold: 209 of 210 fields accepted,
+3 errors, accepted-subset deff 1.64, n_eff 127, **p=0.044**). That number is thin, and the
+next benchmark showed how thin: the provenance fixes of D-36 changed a handful of confidence
+scores, the fitted model moved, λ* moved to 0.9683, and the single test came back **p=0.070 >
+0.05**. The engine fell back — labelled, as it must — to Tier-1 (τ=0.9592, coverage 99.8%,
+observed test risk 0.0134, STP 93.8%), and the refusal is now written on that certificate:
+*"Tier 3 was attempted first and declined … p=0.06995 vs delta=0.05"*. CORD declines at
+p=0.19 (143 accepted, 0 errors, zero-error deff 4.47 → n_eff 32, against δ/2=0.025) and stays
+Tier-1 (τ=0.9183, coverage 99.4%, observed test risk 0.0270).
+
+**The decision.** No Tier-3 claim ships on either corpus. The claim that ships is the true one:
+two certificate tiers exist, Tier-3 is attempted first and is issued only when the client's
+calibration data supports it, and the fallback is labelled and carries the reason. The design
+document's own estimate — P(certify) is a coin flip at ~150 accepted fields — was correct, and
+the remedy is calibration data (of the order of 60–100 documents for a corpus like photos),
+not a procedure change. That is the honest price of a document-level guarantee, and it goes
+in the SOW as a requirement rather than in the deck as a result. The earlier certificate and
+its reports (`reports/tier3/`) were deleted rather than annotated: an artifact that would not
+issue under the corrected code should not be findable as evidence.
+
+## D-35 · A certificate names the model it was calibrated against, and the engine refuses any other
+
+The live drift check on the calibration corpus itself returned **shifted (PSI 3.5)**. Nothing
+had drifted: the batch had been scored with the prior weights because the fitted model was
+never published beside the certificate, so the service was applying a threshold chosen on one
+score distribution to scores from another. Every coverage and risk figure on that certificate
+described nothing about what was being auto-accepted — the exact failure the certificate
+exists to rule out, produced by the deployment rather than the statistics.
+
+The certificate now carries `confidence_model_hash` (a hash of the fitted weights, bias and
+feature names), `ledger bench --publish-certs` writes `<schema_id>.model.json` beside
+`<schema_id>.json` and `<schema_id>.scores.json`, `ledger extract --certificate` picks the
+sibling up by default, and `SchemaRegistry` drops a certificate whose model file is missing.
+The engine is the last line: it **admits** a certificate only when its schema version, its
+normalisation spec hash and — for scalars — its model hash all equal what the engine will
+actually run with; otherwise it serves `UNCALIBRATED`, records `CERTIFICATE REFUSED: …` with
+the reason on every result, and auto-accepts nothing. A legacy certificate with no model hash
+is refused too: a threshold with no named scoring function is a number with no meaning
+attached. Row certificates are bound to schema and spec but not to the model, because row
+confidence is a fixed formula.
+
+Publishing also **withdraws** what a run did not re-issue: a line-item certificate left on disk
+after the run that would have replaced it refused was the stale-threshold failure in a
+different coat. The withdrawal is printed, and a scalar certificate cannot be published without
+its model at all.
+
+## D-36 · Provenance is a whole printed thing — boundary rules for the anchor, and three guards
+
+The pre-launch code review found four ways a value could earn an *exact* or *normalised* anchor
+without being printed on the page as such, each of them a confident-wrong path:
+
+- **Fragments.** `123` matched inside `5123`; `368.00` matched inside `1,368.00`. The exact tier
+  now matches whole tokens only, treating a thousands or decimal separator between digits as
+  part of the number, and counts occurrences by the same rule (uniqueness feeds the score).
+- **The label check never saw the normalised hit.** The subtotal returned as the total without
+  its thousands separator: the normalised tier found `1,140.00`, the label check searched the
+  page for `1140.00`, found no line, and passed it. The check now runs on the text as printed.
+- **Runs assembled across lines and columns.** Token n-grams followed reading order, so a value
+  that appears nowhere could be built from the tail of one line and the head of the next, or
+  from two table cells a column apart. Runs are now built over *adjacent* tokens only (same
+  line, at most two glyph-heights apart); the text-only fallback, which has no geometry, is
+  capped at four words.
+- **Table rows skipped the scalar guards.** A row could auto-accept on a document outside the
+  calibration population or after a failed extraction. Rows now live under the same rules.
+
+Two smaller guards from the same review: a salvaged `{}` from the backend is a *failed*
+extraction, not a document with no values (every required field had been reading as a
+corroborated null); and a page whose text layer is one stray glyph is not a text layer — it is
+rendered and OCR'd like a scan, and a value that anchors nowhere on it is *unverifiable*, not
+invented (the Shadow Audit's invention verdict was charging scans for our own artefact).
+
+These are corrections to the instrument, and they moved the numbers in the direction such
+corrections should: photos straight-through 95.3% → 93.8% (a few fragment matches now go to
+review), observed risk 0.0112 → 0.0134; CORD coverage 99.6% → 99.4%, risk 0.0250 → 0.0270.
+Field exact match and false invention are unchanged. The regression baseline was moved to the
+corrected run with this record as the reason; the gate's 0.03 tolerance would have passed the
+change, but a baseline that predates a known instrument fix is not a baseline.
+

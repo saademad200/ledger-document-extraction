@@ -64,7 +64,7 @@ against one schema.
 | `DOCUMENT` | The file to extract. |
 | `--schema PATH` | Required. A schema file, for example `configs/invoice.json`. |
 | `--certificate PATH` | A calibration certificate for this schema, for example `certs/invoice.v1.json`. **Without one the schema is `UNCALIBRATED` and nothing is auto-accepted**; the output says so on every result. |
-| `--model-file PATH` | A fitted confidence model (`<schema_id>.model.json` from a benchmark run). |
+| `--model-file PATH` | A fitted confidence model (`<schema_id>.model.json` from a benchmark run). Defaults to the `.model.json` beside `--certificate` when one exists. A certificate is admitted only when its model hash equals this model's; otherwise the run is `UNCALIBRATED` and says why. |
 | `--json` | Print the full `DocumentResult` as JSON instead of the human table. |
 | `--out PATH` | Also save the result as JSON. |
 | `--redact-pii` | Hide the values of fields flagged `"pii": true` in the schema (and table columns flagged the same way, as `<table>.<column>`) in the JSON output and the saved file. Values become `[REDACTED]`; the export records `"redacted": true`. |
@@ -150,7 +150,7 @@ by field.
 | `--allow-tier1` | off | Tier 3 is attempted first (Learn-then-Test, D-31); if it is unreachable, a Tier 1 certificate is issued instead, **labelled `tier1_practical` in every artifact it touches** — a weaker guarantee, explicitly chosen, never silently substituted. Because Tier 3 now succeeds on the photos corpus, this flag yields the Tier-3 certificate there; pass `--tier tier1_practical` when you want the max-coverage Tier-1 bound on purpose. CORD still falls back to Tier 1 honestly. |
 | `--concurrency N` | `4` | Parallel documents. |
 | `--out DIR` | `reports` | Where the run's report is written. |
-| `--publish-certs DIR` | unset | Write the certificates this run issued into `DIR` under the names the HTTP service expects: `<schema_id>.json` and `<schema_id>.line_items.json`. **Nothing is written for a run that did not certify**, and nothing already on disk is touched: a stale certificate is worse than none, because the service would keep applying it. |
+| `--publish-certs DIR` | unset | Write what this run certified into `DIR` under the names the HTTP service expects: `<schema_id>.json` (carrying `confidence_model_hash`), `<schema_id>.model.json` (the fitted scoring model the certificate is bound to — the engine refuses a certificate without it), `<schema_id>.scores.json` (the drift reference) and `<schema_id>.line_items.json`. **Anything this run did not re-issue is withdrawn from `DIR`** and the withdrawal is printed: a stale certificate is worse than none, because the service would keep applying it. |
 
 ### What a run produces
 
@@ -331,3 +331,32 @@ python scripts/shadow_audit.py --corpus client/manifest.json --schema configs/in
 ```
 
 The Docker form of the prospect run is in `docs/VPC_RUNBOOK.md` §6.
+
+## `ledger drift` — does the certificate still apply to this batch?
+
+A calibration certificate describes one population: the documents whose fused scores chose
+the threshold. `ledger bench --publish-certs DIR` therefore writes that population's score
+distribution beside the certificate as `<schema_id>.scores.json`, carrying the certificate's
+id so the two cannot be paired wrongly. `ledger drift` compares a live batch to it.
+
+```bash
+ledger drift --reference certs/invoice.v1.scores.json --results out/batch/   # dir of extract --out files
+ledger drift --reference certs/invoice.v1.scores.json --results result.json --json
+```
+
+| Flag | Meaning |
+|---|---|
+| `--reference` | the `<schema_id>.scores.json` published beside the certificate |
+| `--results` | one `DocumentResult` JSON (from `extract --out`) or a directory of them |
+| `--json` | machine-readable verdict |
+
+It reports **PSI** on a fixed 20-bin grid and two-sample **KS D**, with **pre-registered**
+thresholds (PSI < 0.10 stable · 0.10–0.20 moderate shift, still applies but re-check a labelled
+sample · ≥ 0.20 shifted, **do not apply the certificate**; route the batch to review and
+re-calibrate). Fewer than 30 scores on either side is **inconclusive**, which is *not* a pass.
+
+Exit codes: `0` the certificate applies · `3` it must not be applied (shifted or inconclusive),
+so a pipeline cannot ignore the verdict. PSI/KS are distribution-free heuristics with
+conventional thresholds, stated as such — the guarantee lives in the certificate; the monitor
+only says whether the certificate is still talking about the documents in front of it (D-33).
+

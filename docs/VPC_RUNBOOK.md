@@ -130,31 +130,47 @@ docker run --rm -v "$PWD/client_docs:/data" -v "$PWD/certs:/certs" \
 # then restart the service with LEDGER_CERT_DIR=/certs; it now auto-accepts above the threshold
 ```
 
-**Set expectations precisely** (this is a feature, not an apology). Two guarantee tiers ship,
-and the client chooses:
-- **Tier-1 (`--tier tier1_practical`)** — an expectation bound `E[risk] ≤ α`. Maximum coverage
-  (photos: 99.8% of fields auto-accepted, observed risk 0.011 at α=0.05).
-- **Tier-3 (the default: `--allow-tier1` means "Tier-3 when the data supports it, otherwise an
-  honestly-labelled Tier-1"; `--tier tier3_rigorous` alone refuses instead of falling back)** — a
-  genuine finite-sample PAC bound
-  `P(risk > α) ≤ δ`, earned by Learn-then-Test (D-31): one threshold pre-selected on the fit
-  split, tested once on the disjoint threshold split. Lower coverage, stronger promise (photos:
-  76.6% of fields auto-accepted, observed risk 0.006, but only 48.4% of documents fully
-  straight-through vs 95.3% under Tier-1 — quote both numbers). It issues only when the data supports it; a corpus
-  that cannot reach it (CORD today, at δ split across two certificates) refuses honestly and
-  stays Tier-1 — it is never silently downgraded.
+**Set expectations precisely** (this is a feature, not an apology). Two guarantee tiers exist,
+Tier-3 is attempted first, and the client sees which one they got and why:
+- **Tier-1 (`--tier tier1_practical`, or the fallback under `--allow-tier1`)** — an expectation
+  bound `E[risk] ≤ α`. Maximum coverage (photos: 99.8% of fields auto-accepted, observed held-out
+  risk 0.013, 93.8% of documents straight through; CORD: 99.4%, 0.027, 97.7%).
+- **Tier-3 (`--tier tier3_rigorous`; the default target under `--allow-tier1`)** — a genuine
+  finite-sample PAC bound `P(risk > α) ≤ δ`, earned by Learn-then-Test (D-31, audited and
+  corrected in D-34): one threshold pre-selected on the fit split, tested once on the disjoint
+  threshold split. It issues **only when the client's calibration data supports it**. On our own
+  corpora it does not ship today: photos issued once and declined on the next run (p=0.070 vs
+  δ=0.05) — reachable, not stable at 30 calibration documents; CORD declines at p=0.19. When it
+  declines, the Tier-1 certificate that issues instead records the reason on its face. It is
+  never silently downgraded, and `--tier tier3_rigorous` alone refuses rather than falling back.
+- **The remedy is data, and it goes in the SOW:** a document-level guarantee at α=δ=0.05 needs of
+  the order of 60–100 labelled calibration documents on a corpus like photos. Quote Tier-1
+  numbers until the client's own calibration set has earned Tier-3.
+
 Both are scalar-field, marginal over the calibration distribution. Line items are delivered as
 reviewed output and are **not** certified (D-27). On the client's first batch, before
 calibration, everything routes to review — the certified claim delivers nothing until their
 data is labelled, and saying so is the product working as designed.
 
+**What `--publish-certs` writes, and what the service will refuse (D-35).** Three files per
+schema: `<id>.json` (the certificate, carrying `confidence_model_hash`), `<id>.model.json` (the
+fitted scoring model it is bound to) and `<id>.scores.json` (the drift reference), plus
+`<id>.line_items.json` when line items certify. Anything a run did not re-issue is withdrawn.
+The service drops a certificate with no model beside it, and the engine refuses one whose
+schema version, normalisation spec or model hash differ from what it is running — served
+`UNCALIBRATED`, reason on every result. Never copy a certificate between deployments without
+its model file.
+
 ## 8. Operating notes
 
 - A schema/model/normalisation-spec change invalidates certificates rather than silently
   reusing an old threshold — re-run §7 after any such change.
-- Drift: today the engine refuses to auto-accept a document whose page-evidence type was not in
-  the calibration set (a categorical gate). True score-distribution drift monitoring (PSI/KS) is
-  roadmap.
+- Drift: two layers. The engine refuses a document whose page-evidence type was not in the
+  calibration set (a categorical gate), and `ledger drift --reference /certs/<id>.scores.json
+  --results <batch dir>` compares a batch's score distribution to the calibration reference
+  (PSI/KS, pre-registered thresholds) and exits 3 when the certificate must not be applied —
+  run it on every batch before posting, and route a shifted batch to review (D-33). Wiring that
+  verdict into the service itself is the engagement deliverable.
 - Support and upgrades: version the image; migrate certificates on any schema change.
 
 ---

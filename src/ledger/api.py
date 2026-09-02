@@ -102,6 +102,16 @@ class SchemaRegistry:
             if model_path.exists():
                 with contextlib.suppress(Exception):
                     self.models[schema.id] = ConfidenceModel.load(model_path)
+            if schema.id in self.certificates and schema.id not in self.models:
+                # The engine would refuse it anyway (hash check); dropping it here makes
+                # /schemas advertise the truth -- UNCALIBRATED -- instead of a certificate
+                # the service cannot honour.
+                logging.getLogger(__name__).warning(
+                    "certificate for %s has no %s beside it; the schema is served "
+                    "UNCALIBRATED. Re-run the benchmark with --publish-certs.",
+                    schema.id, model_path.name,
+                )
+                del self.certificates[schema.id]
 
     def describe(self) -> list[dict[str, Any]]:
         out = []

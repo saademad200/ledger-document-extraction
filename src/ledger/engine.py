@@ -10,6 +10,7 @@ the product.
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from dataclasses import replace as _replace_anchor
@@ -199,14 +200,23 @@ class LedgerEngine:
     ) -> None:
         self.schema = schema
         self.backend = backend
-        self.certificate = certificate
+        self.model = confidence_model or ConfidenceModel()
+        # A certificate is admitted only when it describes what this engine will actually
+        # do: the same schema, the same normalisation spec and -- for scalars -- the very
+        # scoring model whose scores its threshold was chosen against. Anything else is a
+        # number with no guarantee attached, and is refused with the reason recorded on
+        # every result (`certificate_warnings`) rather than quietly applied.
+        self.certificate_warnings: list[str] = []
+        self.certificate = self._admit_certificate(certificate, requires_model=True)
         # A SEPARATE certificate for line-item cells, calibrated against a separate
         # population. Scalar and table error rates differ by roughly an order of magnitude,
         # so a single pooled threshold is wrong for both. Absent one, table rows can never
         # auto-accept -- which is the pre-existing behaviour, now stated as a rule rather
-        # than hard-coded as an assumption.
-        self.table_certificate = table_certificate
-        self.model = confidence_model or ConfidenceModel()
+        # than hard-coded as an assumption. Row confidences are a fixed formula, not the
+        # fitted model, so this one is bound to schema and spec but not to the model hash.
+        self.table_certificate = self._admit_certificate(
+            table_certificate, requires_model=False
+        )
         self.hunter_model = hunter_model
         self.mapper_model = mapper_model
         self.few_shot = list(few_shot) if few_shot else None
@@ -215,6 +225,46 @@ class LedgerEngine:
         self.field_priors = field_priors or {}
         self.dpi = dpi
         self.ocr = ocr
+
+    def _admit_certificate(
+        self, cert: CalibrationCertificate | None, *, requires_model: bool
+    ) -> CalibrationCertificate | None:
+        if cert is None:
+            return None
+        problems: list[str] = []
+        if cert.schema_version != self.schema.version_hash():
+            problems.append(
+                f"schema version {cert.schema_version} is not this schema's "
+                f"{self.schema.version_hash()}"
+            )
+        if cert.normalisation_spec_hash != spec_hash():
+            problems.append(
+                f"normalisation spec {cert.normalisation_spec_hash} is not the running "
+                f"spec {spec_hash()}"
+            )
+        if requires_model:
+            if cert.confidence_model_hash is None:
+                problems.append(
+                    "the certificate does not name the confidence model it was calibrated "
+                    "against (it predates model pinning); re-run the benchmark with "
+                    "--publish-certs"
+                )
+            elif cert.confidence_model_hash != self.model.weights_hash():
+                problems.append(
+                    f"the confidence model in use ({self.model.weights_hash()}) is not the "
+                    f"one the certificate was calibrated against "
+                    f"({cert.confidence_model_hash}); its threshold means nothing for these "
+                    f"scores"
+                )
+        if not problems:
+            return cert
+        msg = (
+            f"CERTIFICATE REFUSED: {cert.certificate_id} ({cert.scope}) does not describe "
+            f"this engine, so nothing in its scope is auto-accepted: " + "; ".join(problems)
+        )
+        logging.getLogger(__name__).warning(msg)
+        self.certificate_warnings.append(msg)
+        return None
 
     # --- public -------------------------------------------------------------------------
 
@@ -430,9 +480,13 @@ class LedgerEngine:
                 )
                 for e in evidence
             ]
-            # No certificate, no auto-accept -- the same rule scalars live under.
+            # No certificate, no auto-accept -- and the same guards scalars live under: a
+            # document outside the calibration population or a failed extraction
+            # auto-accepts nothing, whatever the row scores say. Rows used to skip both.
+            rows_admissible = covered and not hunter.failed
             table_threshold = (
-                self.table_certificate.threshold if self.table_certificate else None
+                self.table_certificate.threshold
+                if self.table_certificate and rows_admissible else None
             )
             row_decisions = [
                 "auto_accept" if table_threshold is not None and c >= table_threshold
@@ -467,7 +521,7 @@ class LedgerEngine:
                 ),
             }
 
-        warnings = list(ingested.warnings)
+        warnings = list(ingested.warnings) + list(self.certificate_warnings)
         blocking_tables: list[str] = []
         for tspec in self.schema.tables:
             if not tspec.required:

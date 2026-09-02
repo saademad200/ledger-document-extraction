@@ -85,8 +85,9 @@ class FakeBackend:
         )
 
 
-@pytest.fixture
-def invoice_schema() -> DocumentSchema:
+def build_invoice_schema() -> DocumentSchema:
+    """The shared test schema, as a plain function: test helpers that need its version hash
+    (a certificate is bound to it) can call this outside a fixture."""
     return DocumentSchema.model_validate(
         {
             "id": "invoice.v1",
@@ -119,6 +120,11 @@ def invoice_schema() -> DocumentSchema:
             ],
         }
     )
+
+
+@pytest.fixture
+def invoice_schema() -> DocumentSchema:
+    return build_invoice_schema()
 
 
 @pytest.fixture

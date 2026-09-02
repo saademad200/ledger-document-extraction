@@ -270,6 +270,25 @@ class ConfidenceModel:
 
     # --- io -----------------------------------------------------------------------------
 
+    def weights_hash(self) -> str:
+        """Identity of the scoring function, pinned on every certificate calibrated against it.
+
+        A threshold is a statement about ONE score distribution: the one this model's weights
+        produce. Apply it to scores from different weights and the coverage and risk figures
+        on the certificate describe nothing. The engine therefore refuses a certificate whose
+        `confidence_model_hash` does not equal the hash of the model it is actually scoring
+        with -- the failure that produced PSI 3.5 on the very corpus a certificate was
+        calibrated on, because the fitted model had never been published beside it.
+        """
+        import hashlib
+
+        payload = json.dumps(
+            {"weights": self.weights, "bias": self.bias, "fitted": self.fitted,
+             "feature_names": list(self.feature_names)},
+            sort_keys=True,
+        )
+        return hashlib.sha256(payload.encode()).hexdigest()[:16]
+
     def as_dict(self) -> dict[str, Any]:
         return {
             "weights": self.weights,

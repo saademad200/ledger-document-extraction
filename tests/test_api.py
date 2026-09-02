@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 from tests.conftest import TRUTH, FakeBackend
-from tests.test_engine import make_certificate
+from tests.test_engine import make_certificate, publish_test_certificate
 
 from ledger.schema import DocumentSchema
 
@@ -74,7 +74,7 @@ class TestRegistry:
 
         certs = tmp_path / "certs"
         certs.mkdir()
-        make_certificate(0.5).save(certs / "invoice.v1.json")
+        publish_test_certificate(certs, 0.5)
         registry = SchemaRegistry(config_dir, certs)
         assert registry.describe()[0]["certified"] is True
 
@@ -165,7 +165,7 @@ class TestResponseShape:
                             lambda *a, **k: FakeBackend([dict(TRUTH)]))
         certs = tmp_path / "certs"
         certs.mkdir()
-        make_certificate(0.3).save(certs / "invoice.v1.json")
+        publish_test_certificate(certs, 0.3)
 
         body = self._extract(config_dir, certs, invoice_pdf)
         assert isinstance(body["accepted"], dict)
@@ -387,3 +387,31 @@ class TestAuthHardening:
         monkeypatch.setattr(api_module, "get_backend",
                             lambda *a, **k: FakeBackend([dict(TRUTH)]))
         assert api_module.create_app() is not None
+
+
+class TestCertificateNeedsItsModel:
+    def test_a_certificate_without_its_model_is_served_uncalibrated(
+        self, config_dir: Path, tmp_path: Path
+    ) -> None:
+        """A threshold is a statement about one model's scores. Without <id>.model.json
+        beside it the service cannot honour the certificate, so it must not advertise it."""
+        certs = tmp_path / "certs"
+        certs.mkdir()
+        from ledger.api import SchemaRegistry
+
+        make_certificate(0.5).save(certs / "invoice.v1.json")  # no model.json
+        registry = SchemaRegistry(config_dir, certs)
+        assert "invoice.v1" not in registry.certificates
+        assert registry.describe()[0]["certified"] is False
+
+    def test_a_certificate_with_its_model_is_served(
+        self, config_dir: Path, tmp_path: Path
+    ) -> None:
+        certs = tmp_path / "certs"
+        certs.mkdir()
+        from ledger.api import SchemaRegistry
+
+        publish_test_certificate(certs, 0.5)
+        registry = SchemaRegistry(config_dir, certs)
+        assert "invoice.v1" in registry.certificates
+        assert "invoice.v1" in registry.models

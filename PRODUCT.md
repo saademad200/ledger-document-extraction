@@ -114,7 +114,11 @@ your machine. Objective, checkable, agreed before work starts.
 
 - Everything in Tier 1
 - **Calibration certificate**: certified error bound α on auto-accepted fields, at your chosen
-  risk level, with coverage and document straight-through rate both reported
+  risk level, with coverage and document straight-through rate both reported. Two tiers: a
+  finite-sample PAC bound (P(risk>α)≤δ) is attempted first and issues when your calibration set
+  supports it; otherwise a labelled expectation bound with the reason recorded. The certificate is
+  bound by hash to the scoring model, schema and normalisation spec it was earned under, and the
+  engine refuses it under any other
 - Two-pass extraction (Hunter + Mapper) with cross-check
 - Deterministic provenance: page and position per field
 - Human-review queue with corrections captured and fed back as few-shot examples
@@ -139,10 +143,13 @@ level and we agree it before delivery — I do not weaken the guarantee to hit a
 - **Up to 3 document types**
 - FastAPI service with async batch processing
 - CI/CD with an accuracy-regression gate: a merge that lowers a published number fails the build
-- Monitoring: automatic de-certification when your incoming documents stop resembling the
-  calibration set. *Shipped today:* a categorical evidence-mix gate (a document whose page
-  evidence type was not in the calibration set is refused). *Built in the engagement:*
-  score-distribution drift detection (PSI/KS on the fused score).
+- Monitoring: de-certification when your incoming documents stop resembling the calibration
+  set. *Shipped today:* (1) a categorical evidence-mix gate — a document whose page-evidence
+  type was not in the calibration set is refused; (2) a **score-distribution drift monitor**
+  (`ledger drift`, PSI/KS on the fused score against the calibration reference that is
+  published beside every certificate) with pre-registered thresholds, exiting non-zero when
+  the certificate must not be applied to a batch. *Built in the engagement:* wiring that
+  verdict into the running service so a shifted batch is auto-routed to review.
 - PII handling: retention and purge (shipped — append-only audit trail and a proof-returning
   delete path) and **field-level redaction on exports** (shipped — the `pii` flag hides a
   field's value in CLI/JSON/CSV output via `--redact-pii`). A **redacted API-response mode**

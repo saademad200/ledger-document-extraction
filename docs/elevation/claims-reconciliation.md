@@ -9,8 +9,8 @@ Verified against committed reports (spec `4250bb3146941889`) + a fresh α=0.01 v
 |---|---|
 | CORD scalar exact 97.3% vs 67.0% baseline | cord-test-69811c4c: 0.9732; head-to-head |
 | CORD document straight-through 97.7% | doc_stp 0.9770 |
-| Photos 98.7% exact, 0.0% false invention, 95.3% STP | hard-photos-307d077b |
-| Photos α=0.01: 0.0000 observed error, ~69% coverage | **α=0.01 run: photos coverage 0.6897, risk 0.0000** ✓ |
+| Photos 98.7% exact, 0.0% false invention, 93.8% STP (was 95.3% before the D-36 provenance fixes) | hard-photos-5ea0d50f |
+| Photos α=0.01: 0.0000 observed error, ~69% coverage | **Stale.** Re-measured 2026-09-03: coverage 0.712, observed risk 0.0063 (≤ 0.01, not zero) — `reports/alpha_sweep/` |
 | Legacy OCR 49.1% photos; raw vision-LLM 49.0% CORD | ocr_baseline_hard; arXiv 2608.14639 |
 | Zero paid OCR / COGS advantage | RapidOCR anchoring; measured cost/1k CORD $49.31, photos $22.05 |
 | Hardened by audit (14+ failure modes) | D-01..D-28 in DECISIONS.md |
@@ -19,8 +19,8 @@ Verified against committed reports (spec `4250bb3146941889`) + a fresh α=0.01 v
 ## MUST CORRECT before the deck goes in front of anyone else
 | # | Deck says | Reality | Fix |
 |---|---|---|---|
-| C1 | "Guaranteed zero silent errors" (slide 3) | The guarantee is **bounded** risk ≤ α, NOT zero. Observed selective risk 0.011 (photos) / 0.025 (CORD) at α=0.05; test sets show 1 (CORD) and 2 (photos) silent document failures. | Reword to "Certified error rate: at most α of auto-accepted fields wrong, proven on held-out data." Still a category-defining claim, and it is TRUE. |
-| C2 | "0.0000 Observed Error at α=0.01, 69.0% of fields" placed under the **CORD** heading (slide 6) | That result is the **PHOTOS** corpus (coverage 0.6897, risk 0.0000). **CORD at α=0.01 FAILS**: observed risk 0.0195 > 0.01, K3 release-blocker tripped. CORD certifies at α=0.05 (observed 0.025). | Attribute α=0.01/69%/0.0000 explicitly to degraded-photos; present CORD at α=0.05. Never imply CORD holds at α=0.01. |
+| C1 | "Guaranteed zero silent errors" (slide 3) | The guarantee is **bounded** risk ≤ α, NOT zero. Observed selective risk 0.013 (photos) / 0.027 (CORD) at α=0.05; test sets show 2 (CORD) and 3 (photos) silent document failures (re-measured 2026-09-03). | Reword to "Certified error rate: at most α of auto-accepted fields wrong, proven on held-out data." Still a category-defining claim, and it is TRUE. |
+| C2 | "0.0000 Observed Error at α=0.01, 69.0% of fields" placed under the **CORD** heading (slide 6) | That result is the **PHOTOS** corpus, and it is now stale: re-measured 2026-09-03 at coverage 0.712, observed risk 0.0063 (inside the 1% budget, not zero). **CORD at α=0.01 FAILS**: observed risk 0.0195 > 0.01, K3 release-blocker tripped. CORD certifies at α=0.05 (observed 0.025). | Attribute the α=0.01 result (71%, risk 0.0063) explicitly to degraded-photos; present CORD at α=0.05. Never imply CORD holds at α=0.01. |
 | C3 | Team: 3 technical leads (ML Safety / Security / Infrastructure) | Solo founder (Saad). | Frame as founder + planned hires / advisory, or the roles the raise funds. Do not imply an existing team. |
 | C4 | "279+ regression tests" | Now **420** passing. | Update (harmless, understated). |
 | C5 | ERP connectors, SOC2, HIPAA, cloud API $0.03–0.05/page, VPC $30–120k ARR | **None built.** These are roadmap, not product. | Keep as 12-mo milestones/roadmap, clearly future-tense; the raise funds them. |
