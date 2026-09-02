@@ -70,7 +70,7 @@ passes through machinery that can contradict it using evidence the model did not
 | OCR | `ledger.ocr` | RapidOCR as the local anchoring substrate for pages with no text layer. |
 | Tables | `ledger.tables` | Line-item row matching (key-based, never positional) and per-row scoring. |
 | Output | `ledger.output` | JSON / CSV / Parquet export, `accepted_only` by default, field-level PII redaction. |
-| API | `ledger.api` | The optional FastAPI service: auth, upload limits, the separated `accepted` / `needs_review` shape, the two fail-closed startup guards. See `docs/API_REFERENCE.md`. |
+| API | `ledger.api` | The optional FastAPI service: auth, per-key admission control (concurrency cap + token bucket, `429`), upload limits, security headers and correlation ids, a generic-500 exception handler, the value-free audit log, the separated `accepted` / `needs_review` shape, the two fail-closed startup guards. See `docs/API_REFERENCE.md`. |
 | Shadow Audit | `ledger.shadow_audit` | Judges an incumbent's posted values against the page with no labels and no model calls (D-30). |
 
 ---

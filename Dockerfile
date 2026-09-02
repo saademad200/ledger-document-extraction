@@ -1,6 +1,10 @@
-# Pinned by digest-free tag plus an explicit version so a rebuild is reproducible enough to
-# debug, without pretending to byte-identical determinism we do not have.
-FROM python:3.12-slim-bookworm
+# Pinned by DIGEST, not tag: a tag is a moving pointer that a registry-side change (or a
+# compromised upstream push) silently redirects; a digest is the content itself. The digest is
+# the multi-arch index for python:3.12-slim-bookworm as of 2026-09-02 (3.12.14). Refresh it
+# deliberately, and record the new one here:
+#   docker buildx imagetools inspect python:3.12-slim-bookworm   # "Digest:" line
+#   (or: crane digest python:3.12-slim-bookworm)
+FROM python:3.12-slim-bookworm@sha256:782412e85d0f0984994c290652577d4018aff08145c85b262bb63dc0c7522254
 
 # poppler-utils provides pdftoppm, the free page renderer. No paid OCR anywhere in the image.
 RUN apt-get update \

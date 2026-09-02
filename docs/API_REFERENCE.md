@@ -1,9 +1,9 @@
 # HTTP API reference
 
 The HTTP service exposes exactly what the engine already guarantees and nothing more. Three
-endpoints, one response shape, and two startup guards that refuse the configurations that
-must never reach production. Everything on this page is derived from `src/ledger/api.py` as
-shipped; where the code names a known gap, so does this page.
+endpoints, one response shape, per-key admission control, and two startup guards that refuse
+the configurations that must never reach production. Everything on this page is derived from
+`src/ledger/api.py` as shipped; where the code names a known gap, so does this page.
 
 **Base URL** in the examples: `http://localhost:8000`. The service is FastAPI, so it also
 serves its own OpenAPI document at `/openapi.json` and an interactive explorer at `/docs`
@@ -43,6 +43,8 @@ docker run -d -p 8000:8000 -e LEDGER_API_KEYS=... -e LEDGER_BACKEND=anthropic_sd
 | `LEDGER_CERT_DIR` | unset | Directory of calibration certificates. **Unset means no certificate is loaded and every schema serves `UNCALIBRATED`** (everything routes to review). |
 | `LEDGER_PERSIST_TRANSCRIPTS` | off | `1`, `true` or `yes` turns on the transcript cache for the service. Off by default because the cache writes extracted field values and model reasoning, that is, client PII, to disk in plaintext. Turning it on is an explicit acceptance of the retention and encryption obligation. |
 | `LEDGER_ALLOW_OPEN` | off | `1`, `true` or `yes` permits a paid backend to run with no API keys. Never set it in production. |
+| `LEDGER_MAX_CONCURRENCY` | `4` | Maximum `/extract` requests in flight **per key**. `0` disables the cap. A non-integer or negative value refuses to start. |
+| `LEDGER_RATE_PER_MINUTE` | `30` | `/extract` requests admitted **per key per minute**, as a token bucket (burst up to the full minute's allowance, refilled continuously). `0` disables the limit. Same fail-fast parsing. |
 | `LEDGER_HUNTER_MODEL` | `claude-sonnet-5` | Model for the field-guided (Hunter) reading. |
 | `LEDGER_MAPPER_MODEL` | `claude-haiku-4-5` | Model for the document-guided (Mapper) reading. |
 
@@ -92,11 +94,77 @@ whitespace on the presented key is stripped. A missing or wrong key returns **40
 `{"detail": "missing or invalid API key"}`. `/health` is always public so an operator or
 load balancer can confirm the posture without a key.
 
-**Known gap, named in the code:** there is no per-key rate limit or concurrency cap beyond the
-ASGI threadpool. Each `/extract` is a synchronous, billable model call (the code notes roughly
-25 s per document), so a keyed-but-abusive tenant can still exhaust the pool and run up cost.
-Acceptable while key-holders are trusted pilot partners; add a quota gate before an untrusted
-prospect gets a key.
+A rejected key is recorded in the audit log (see below) as an `auth_rejected` event with the
+correlation id and path; the presented value is not logged.
+
+## Admission control (429)
+
+Each `/extract` is a synchronous, billable model call (roughly 25 s per document), so every
+key is admitted through two per-key limits before anything else happens:
+
+| Limit | Variable | Default | Refusal |
+|---|---|---|---|
+| in-flight requests | `LEDGER_MAX_CONCURRENCY` | 4 | `429`, `Retry-After: 1`, `detail: "too many requests: per-key concurrency limit reached"` |
+| requests per minute (token bucket) | `LEDGER_RATE_PER_MINUTE` | 30 | `429`, `Retry-After: <seconds until one token>`, `detail: "too many requests: per-key rate limit reached"` |
+
+The refusal is taken **before** the schema lookup, before the upload is read and before any
+model call, so an over-limit caller costs nothing. Keys are tracked by a non-reversible id
+(`sha256(key)[:8]`); in open (dev) mode every caller shares the single `open` bucket. The
+gate is in-process: the product is one container per tenant, so there is one process to
+coordinate. `/health` reports `"rate_limiting": "on"` unless both variables are `0`.
+`/schemas` and `/health` are not rate-limited.
+
+## Response headers
+
+Every response, whatever its status, carries:
+
+```
+Strict-Transport-Security: max-age=31536000; includeSubDomains
+X-Content-Type-Options: nosniff
+X-Frame-Options: DENY
+Referrer-Policy: no-referrer
+Cache-Control: no-store
+Content-Security-Policy: default-src 'none'; frame-ancestors 'none'
+X-Correlation-Id: <uuid4>
+```
+
+The `X-Correlation-Id` is generated server-side per request (an incoming value is not
+reflected) and is the key under which anything about the request is logged. Quote it in a
+support request. HSTS is only honoured over HTTPS, so terminate TLS in front of the container.
+The interactive explorer (`/docs`, `/redoc`) is exempt from the CSP alone, because it is a
+real page that loads Swagger UI from a CDN; it keeps every other header.
+
+## Audit log
+
+The `ledger.audit` logger writes one JSON line per `/extract` call, and one per `401` or
+`429` refusal. Under `uvicorn` with no further logging configuration it goes to stdout; if
+root logging is configured in the process it propagates there instead and is not duplicated.
+
+```json
+{"event": "extract", "ts": "2026-09-02T18:43:17.786+00:00",
+ "correlation_id": "f11d246a-313e-453e-a25a-7f1457d1bf12", "key_id": "2bb80d53",
+ "schema_id": "invoice.v1", "doc_hash": "1a855d44…", "bytes": 1468, "status": 200,
+ "certified": true, "straight_through": false, "accepted": 4, "needs_review": 3,
+ "accepted_rows": 0, "uncertified_rows": 0, "certificate_id": "adaad8c3eb073df2",
+ "duration_ms": 24810.3}
+```
+
+| Field | Meaning |
+|---|---|
+| `event` | `extract`, or `auth_rejected` for a `401` |
+| `correlation_id` | the `X-Correlation-Id` the caller received |
+| `key_id` | `sha256(api_key)[:8]`; `open` in dev mode; absent on `auth_rejected` |
+| `schema_id` | the requested schema, **only if it is a loaded schema**; `null` otherwise, because an unknown id is caller-chosen text |
+| `doc_hash` | SHA-256 of the uploaded bytes, the same value as `audit.doc_hash` in the response; `null` if the request was refused before the upload was read |
+| `bytes` | upload size |
+| `status` | the HTTP status returned |
+| `refused` | `rate` or `concurrency`, on a `429` |
+| `certified`, `straight_through`, `accepted`, `needs_review`, `accepted_rows`, `uncertified_rows`, `certificate_id` | the outcome, as counts and flags, on a `200` |
+| `duration_ms`, `ts` | wall time and UTC timestamp |
+
+The line is value-free by construction: it never contains a document byte, an extracted
+value, a field name with its value, or the caller's filename. A test asserts that none of the
+scripted extraction values appear in it.
 
 ---
 
@@ -116,7 +184,8 @@ curl -s localhost:8000/health
   "backend": "anthropic_sdk",
   "schemas": 2,
   "auth": "enabled",
-  "transcript_persistence": "off"
+  "transcript_persistence": "off",
+  "rate_limiting": "on"
 }
 ```
 
@@ -127,8 +196,10 @@ curl -s localhost:8000/health
 | `schemas` | number of schemas loaded |
 | `auth` | `"enabled"` when keys are configured, otherwise `"disabled"` |
 | `transcript_persistence` | `"on"` only when `LEDGER_PERSIST_TRANSCRIPTS` is set |
+| `rate_limiting` | `"on"` unless both `LEDGER_MAX_CONCURRENCY` and `LEDGER_RATE_PER_MINUTE` are `0` |
 
-Before exposing a service, expect `auth: "enabled"` and `transcript_persistence: "off"`.
+Before exposing a service, expect `auth: "enabled"`, `transcript_persistence: "off"` and
+`rate_limiting: "on"`.
 
 ### `GET /schemas`
 
@@ -218,7 +289,7 @@ top level is how you find out nothing was vouched for.
       "field": "purchase_order_number",
       "value": null,
       "confidence": 0.935,
-      "reasons": ["score 0.935 below certified threshold 0.9576"],
+      "reasons": ["score 0.935 below certified threshold 0.9592"],
       "page": 1,
       "evidence": "null_corroborated"
     }
@@ -243,7 +314,7 @@ top level is how you find out nothing was vouched for.
     "schema_id": "invoice.v1",
     "schema_version": "7671133a1d64974a",
     "certificate_id": "adaad8c3eb073df2",
-    "threshold": 0.9576,
+    "threshold": 0.9592,
     "model": "claude-sonnet-5",
     "normalisation_spec_hash": "75fa10e0ebd5e84c",
     "sampling_control": "none"
@@ -296,12 +367,14 @@ All errors are FastAPI's `{"detail": "..."}` shape.
 | `401` | keys are configured and none matched | `missing or invalid API key` |
 | `404` | `schema_id` is not a loaded schema | `unknown schema '<id>'` |
 | `413` | the upload exceeds 32 MiB | `file exceeds 33554432 bytes` |
-| `413` | the PDF has more than 200 pages | the ingestion message naming the page limit |
+| `413` | ingestion refused the document: more than 200 pages, or a page/image over 50 megapixels | the refusal's `detail`: names the limit that was hit, never a path or filename |
 | `415` | the filename suffix is not an accepted type | `unsupported file type '<suffix>'; expected one of [...]` |
 | `422` | `file` or `schema_id` is missing from the multipart body | FastAPI's validation error |
+| `429` | the key is over its concurrency cap or rate limit | `too many requests: per-key ... limit reached`, with `Retry-After` |
+| `500` | anything unhandled | `internal error`, plus a `correlation_id` field equal to the `X-Correlation-Id` header. Nothing else: the detail is in the server log under that id. |
 
-Checks run in this order for `/extract`: authentication, then schema lookup, then suffix,
-then size, then emptiness, then ingestion.
+Checks run in this order for `/extract`: authentication, then admission control, then schema
+lookup, then suffix, then size, then emptiness, then ingestion.
 
 ---
 
@@ -324,5 +397,7 @@ then size, then emptiness, then ingestion.
 - It does not return a merged record with a confidence column. See D-16.
 - It does not certify anything without a certificate on disk. There is no configuration path
   to a guarantee that was not earned by calibration on labelled data.
-- It does not rate-limit or meter per key (known gap above).
+- It does not meter cost per key. It limits concurrency and request rate per key (above);
+  it does not account for spend or enforce a monthly quota.
+- It does not reflect a caller-supplied correlation id; the id is always server-generated.
 - It does not claim determinism: `sampling_control` is `"none"` on every response.

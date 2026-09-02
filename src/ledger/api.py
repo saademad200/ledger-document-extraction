@@ -19,8 +19,16 @@ FastAPI is an optional dependency; the engine, CLI, benchmark and tests all run 
 from __future__ import annotations
 
 import contextlib
+import hashlib
+import json
 import logging
+import math
 import tempfile
+import threading
+import time
+import uuid
+from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -28,7 +36,7 @@ from ledger.backends import TranscriptCache, get_backend
 from ledger.calibrate import CalibrationCertificate
 from ledger.confidence import ConfidenceModel
 from ledger.engine import Decision, LedgerEngine
-from ledger.ingest import TooManyPages
+from ledger.ingest import DocumentRejected
 from ledger.schema import DocumentSchema, load_schema
 
 # Imported at MODULE level, not inside build_app. This file uses
@@ -36,9 +44,19 @@ from ledger.schema import DocumentSchema, load_schema
 # resolves against the module globals -- a function-local import leaves `UploadFile` as an
 # unresolvable ForwardRef and every route fails at request time, not at import time.
 try:
-    from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
+    from fastapi import (
+        Depends,
+        FastAPI,
+        File,
+        Form,
+        Header,
+        HTTPException,
+        Request,
+        UploadFile,
+    )
     from fastapi.concurrency import run_in_threadpool
     from fastapi.responses import JSONResponse
+    from starlette.datastructures import MutableHeaders
 
     FASTAPI_AVAILABLE = True
 except ImportError:  # pragma: no cover - depends on the environment
@@ -46,13 +64,156 @@ except ImportError:  # pragma: no cover - depends on the environment
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from fastapi import FastAPI
+    from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-__all__ = ["build_app", "create_app"]
+__all__ = ["HardeningMiddleware", "KeyGate", "build_app", "create_app", "key_id"]
 
 MAX_UPLOAD_BYTES = 32 * 1024 * 1024  # matches the vision request limit
 UPLOAD_CHUNK_BYTES = 1 << 20
 ALLOWED_SUFFIXES = frozenset({".pdf", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".tif",
                               ".tiff", ".bmp"})
+
+# Per-key admission control. Each /extract is a ~25s synchronous, billable model call, so an
+# abusive key-holder could otherwise exhaust the threadpool and run up cost. In-process on
+# purpose: the product ships single-tenant into a client's VPC, so there is exactly one
+# process to coordinate and a Redis would be a second thing to secure for no gain. `0`
+# disables the respective limit.
+DEFAULT_MAX_CONCURRENCY = 4
+DEFAULT_RATE_PER_MINUTE = 30
+
+CORRELATION_HEADER = "X-Correlation-Id"
+# Every response, including errors. A JSON API has nothing for a browser to render, so the
+# CSP forbids everything; HSTS is only honoured over TLS, which is the VPC deployment.
+SECURITY_HEADERS: dict[str, str] = {
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "no-store",
+    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+}
+# FastAPI's interactive explorer is a real HTML page that loads Swagger/ReDoc from a CDN;
+# the JSON-API CSP would blank it. It keeps every other header.
+CSP_EXEMPT_PATHS = frozenset({"/docs", "/docs/oauth2-redirect", "/redoc"})
+
+
+def key_id(api_key: str) -> str:
+    """A stable, non-reversible identifier for an API key, for logs and the rate gate.
+
+    Eight hex characters of the key's SHA-256: enough to tell keys apart in an audit trail,
+    useless for recovering the key. The raw key is never stored or logged anywhere.
+    """
+    return hashlib.sha256(api_key.encode("utf-8")).hexdigest()[:8]
+
+
+class KeyGate:
+    """Per-key in-flight cap plus token-bucket rate limit, lock-guarded.
+
+    `acquire` admits or refuses in one atomic step; a refusal is `(reason, retry_after_s)`
+    and changes nothing. Every admission must be paired with a `release`. `clock` is
+    injectable so the refill can be tested without sleeping.
+    """
+
+    def __init__(
+        self,
+        *,
+        max_concurrency: int = DEFAULT_MAX_CONCURRENCY,
+        rate_per_minute: int = DEFAULT_RATE_PER_MINUTE,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        if max_concurrency < 0 or rate_per_minute < 0:
+            raise ValueError("limits must be >= 0 (0 disables the limit)")
+        self.max_concurrency = max_concurrency
+        self.rate_per_minute = rate_per_minute
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._in_flight: dict[str, int] = {}
+        self._tokens: dict[str, float] = {}
+        self._refilled_at: dict[str, float] = {}
+
+    @property
+    def enabled(self) -> bool:
+        return self.max_concurrency > 0 or self.rate_per_minute > 0
+
+    def acquire(self, key: str) -> tuple[str, int] | None:
+        with self._lock:
+            if self.max_concurrency and self._in_flight.get(key, 0) >= self.max_concurrency:
+                return ("concurrency", 1)
+            if self.rate_per_minute:
+                now = self._clock()
+                per_second = self.rate_per_minute / 60.0
+                tokens = self._tokens.get(key, float(self.rate_per_minute))
+                elapsed = now - self._refilled_at.get(key, now)
+                tokens = min(float(self.rate_per_minute), tokens + elapsed * per_second)
+                self._refilled_at[key] = now
+                if tokens < 1.0:
+                    self._tokens[key] = tokens
+                    return ("rate", max(1, math.ceil((1.0 - tokens) / per_second)))
+                self._tokens[key] = tokens - 1.0
+            self._in_flight[key] = self._in_flight.get(key, 0) + 1
+            return None
+
+    def release(self, key: str) -> None:
+        with self._lock:
+            remaining = self._in_flight.get(key, 0) - 1
+            if remaining > 0:
+                self._in_flight[key] = remaining
+            else:
+                self._in_flight.pop(key, None)
+
+    def in_flight(self, key: str) -> int:
+        with self._lock:
+            return self._in_flight.get(key, 0)
+
+
+class HardeningMiddleware:
+    """Security headers, a correlation id, and a generic 500 on every response.
+
+    Pure ASGI rather than `BaseHTTPMiddleware`: an exception raised by the engine inside the
+    threadpool must be caught HERE, below Starlette's server-error layer, so the response
+    written in its place still carries the headers and the correlation id. The detail --
+    subprocess stderr, file names, internal paths -- is logged server-side under that id
+    and never reaches the caller.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        correlation_id = str(uuid.uuid4())
+        scope.setdefault("state", {})["correlation_id"] = correlation_id
+        path = str(scope.get("path", ""))
+        response_started = False
+
+        async def send_wrapped(message: Message) -> None:
+            nonlocal response_started
+            if message["type"] == "http.response.start":
+                response_started = True
+                headers = MutableHeaders(scope=message)
+                for name, value in SECURITY_HEADERS.items():
+                    if name == "Content-Security-Policy" and path in CSP_EXEMPT_PATHS:
+                        continue
+                    headers[name] = value
+                headers[CORRELATION_HEADER] = correlation_id
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_wrapped)
+        except Exception:
+            logging.getLogger("ledger.api").exception(
+                "unhandled error correlation_id=%s path=%s", correlation_id, path
+            )
+            if response_started:
+                raise  # headers are gone; nothing safe can be appended to a half-sent body
+            response = JSONResponse(
+                {"detail": "internal error", "correlation_id": correlation_id},
+                status_code=500,
+            )
+            await response(scope, receive, send_wrapped)
 
 
 class SchemaRegistry:
@@ -152,6 +313,8 @@ def build_app(
     mapper_model: str = "claude-haiku-4-5",
     api_keys: set[str] | None = None,
     persist_transcripts: bool = False,
+    max_concurrency: int = DEFAULT_MAX_CONCURRENCY,
+    rate_per_minute: int = DEFAULT_RATE_PER_MINUTE,
 ) -> FastAPI:
     if not FASTAPI_AVAILABLE:
         raise ImportError(
@@ -164,6 +327,16 @@ def build_app(
         summary="Document extraction with certified selective acceptance",
         version="0.1.0",
     )
+    app.add_middleware(HardeningMiddleware)
+    gate = KeyGate(max_concurrency=max_concurrency, rate_per_minute=rate_per_minute)
+    audit_log = logging.getLogger("ledger.audit")
+
+    def audit(entry: dict[str, Any], started: float) -> None:
+        # One JSON line per /extract, value-free by construction: identifiers, hashes,
+        # counts and timings only. Never a document byte, never an extracted value.
+        entry["duration_ms"] = round((time.monotonic() - started) * 1000, 1)
+        entry["ts"] = datetime.now(UTC).isoformat(timespec="milliseconds")
+        audit_log.info(json.dumps(entry, sort_keys=True))
 
     # The transcript cache is a BENCHMARK reproducibility tool. On the live service it is a
     # standing liability: it writes every extraction's field values and model reasoning --
@@ -186,11 +359,15 @@ def build_app(
         )
 
     def require_key(
+        request: Request,
         x_api_key: str | None = Header(default=None),
         authorization: str | None = Header(default=None),
-    ) -> None:
+    ) -> str:
+        """Authenticate, and return the caller's non-reversible key id ("open" without auth).
+
+        The id, not the key, is what the rate gate and the audit log see."""
         if not auth_enabled:
-            return  # dev/open mode -- logged at startup; see /health "auth": "disabled"
+            return "open"  # dev/open mode -- logged at startup; see /health "auth": "disabled"
         presented = x_api_key.strip() if x_api_key else None
         if presented is None and authorization:
             # Scheme is case-insensitive per RFC 7235 ("Bearer"/"bearer"/...).
@@ -203,7 +380,14 @@ def build_app(
         if not presented or not any(
             hmac.compare_digest(presented, k) for k in keys
         ):
+            audit({
+                "event": "auth_rejected",
+                "correlation_id": getattr(request.state, "correlation_id", None),
+                "path": request.url.path,
+                "status": 401,
+            }, time.monotonic())
             raise HTTPException(401, "missing or invalid API key")
+        return key_id(presented)
 
     @app.get("/health")
     def health() -> dict[str, Any]:
@@ -213,22 +397,55 @@ def build_app(
             "schemas": len(registry.schemas),
             "auth": "enabled" if auth_enabled else "disabled",
             "transcript_persistence": "on" if persist_transcripts else "off",
+            "rate_limiting": "on" if gate.enabled else "off",
         }
 
-    # KNOWN GAP (named on purpose): there is no per-key rate limit or concurrency cap beyond
-    # the ASGI threadpool. Each /extract is a ~25s synchronous, billable model call, so a
-    # keyed-but-abusive tenant can still exhaust the pool and run up cost. Acceptable while the
-    # only key-holders are trusted pilot partners; add a per-key concurrency/quota gate before
-    # an untrusted prospect gets a key (see docs/ELEVATION_PLAN.md §1 backend, and D-nn).
     @app.get("/schemas")
-    def schemas(_: None = Depends(require_key)) -> list[dict[str, Any]]:
+    def schemas(_: str = Depends(require_key)) -> list[dict[str, Any]]:
         return registry.describe()
 
     @app.post("/extract")
     async def extract(
+        request: Request,
         file: UploadFile = File(...),
         schema_id: str = Form(...),
-        _: None = Depends(require_key),
+        caller: str = Depends(require_key),
+    ) -> JSONResponse:
+        started = time.monotonic()
+        entry: dict[str, Any] = {
+            "event": "extract",
+            "correlation_id": getattr(request.state, "correlation_id", None),
+            "key_id": caller,
+            # Only a KNOWN schema id is logged: an unknown one is caller-chosen text.
+            "schema_id": schema_id if schema_id in registry.schemas else None,
+            "doc_hash": None,
+            "status": 500,
+        }
+        refused = gate.acquire(caller)
+        if refused is not None:
+            reason, retry_after = refused
+            entry["status"], entry["refused"] = 429, reason
+            audit(entry, started)
+            raise HTTPException(
+                429,
+                "too many requests: per-key concurrency limit reached"
+                if reason == "concurrency"
+                else "too many requests: per-key rate limit reached",
+                headers={"Retry-After": str(retry_after)},
+            )
+        try:
+            response = await _extract(file, schema_id, entry)
+            entry["status"] = response.status_code
+            return response
+        except HTTPException as exc:
+            entry["status"] = exc.status_code
+            raise
+        finally:
+            gate.release(caller)
+            audit(entry, started)
+
+    async def _extract(
+        file: UploadFile, schema_id: str, entry: dict[str, Any]
     ) -> JSONResponse:
         schema = registry.schemas.get(schema_id)
         if schema is None:
@@ -255,6 +472,10 @@ def build_app(
         payload = b"".join(chunks)
         if not payload:
             raise HTTPException(400, "empty upload")
+        # Same hash the engine records in `audit.doc_hash`; computed here so a document that
+        # is refused during ingestion is still identifiable in the audit log.
+        entry["doc_hash"] = hashlib.sha256(payload).hexdigest()
+        entry["bytes"] = len(payload)
 
         engine = LedgerEngine(
             schema, backend,
@@ -282,8 +503,10 @@ def build_app(
                 result = await run_in_threadpool(
                     engine.process, tmp.name, doc_id=file.filename or "upload"
                 )
-            except TooManyPages as exc:
-                raise HTTPException(413, str(exc)) from exc
+            except DocumentRejected as exc:
+                # `.detail` names the limit that was hit and never a path; the exception
+                # message itself may name the file and stays server-side.
+                raise HTTPException(413, exc.detail) from exc
 
         accepted = {
             f.name: f.value for f in result.fields if f.decision is Decision.AUTO_ACCEPT
@@ -362,6 +585,15 @@ def build_app(
                     "rows_located_on_page": payload.get("anchored_rows"),
                 }
 
+        entry.update({
+            "certified": result.calibrated,
+            "straight_through": result.straight_through,
+            "accepted": len(accepted),
+            "needs_review": len(needs_review),
+            "accepted_rows": sum(len(t["rows"]) for t in accepted_tables.values()),
+            "uncertified_rows": sum(len(t["rows"]) for t in uncertified_tables.values()),
+            "certificate_id": result.certificate_id,
+        })
         return JSONResponse({
             # Top level, so a caller cannot miss it.
             "certified": result.calibrated,
@@ -427,6 +659,33 @@ def create_app() -> FastAPI:
             "are set -- an unauthenticated, billable extraction endpoint. Configure "
             "LEDGER_API_KEYS, or set LEDGER_ALLOW_OPEN=1 to deliberately run it open."
         )
+
+    # Admission limits. Fail-fast on a malformed value rather than fall back to a default the
+    # operator did not choose; `0` is the explicit way to switch a limit off.
+    def env_int(name: str, default: int) -> int:
+        raw = os.environ.get(name, "").strip()
+        if not raw:
+            return default
+        try:
+            value = int(raw)
+        except ValueError:
+            raise RuntimeError(f"refusing to start: {name}={raw!r} is not an integer") from None
+        if value < 0:
+            raise RuntimeError(f"refusing to start: {name} must be >= 0 (0 disables it)")
+        return value
+
+    # The audit trail must reach stdout even when nobody configured Python logging: uvicorn
+    # sets up its own loggers only, and an INFO line on an unconfigured logger is dropped.
+    # An operator who has configured the root logger keeps their sink and gets no duplicate.
+    audit_log = logging.getLogger("ledger.audit")
+    audit_log.setLevel(logging.INFO)
+    if not audit_log.handlers and not logging.getLogger().handlers:
+        import sys
+
+        handler = logging.StreamHandler(sys.stdout)
+        handler.setFormatter(logging.Formatter("%(message)s"))
+        audit_log.addHandler(handler)
+
     return build_app(
         SchemaRegistry(
             os.environ.get("LEDGER_CONFIG_DIR", "configs"),
@@ -437,4 +696,6 @@ def create_app() -> FastAPI:
         mapper_model=os.environ.get("LEDGER_MAPPER_MODEL", "claude-haiku-4-5"),
         api_keys=api_keys,
         persist_transcripts=persist,
+        max_concurrency=env_int("LEDGER_MAX_CONCURRENCY", DEFAULT_MAX_CONCURRENCY),
+        rate_per_minute=env_int("LEDGER_RATE_PER_MINUTE", DEFAULT_RATE_PER_MINUTE),
     )
