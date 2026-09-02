@@ -7,14 +7,33 @@ deselected by default.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
+from hypothesis import HealthCheck, settings
 
 from ledger.backends import BackendResult, ContentBlock, Usage
 from ledger.schema import DocumentSchema
+
+# --- hypothesis profiles -------------------------------------------------------------------
+# `ci` is the default and is fully deterministic: `derandomize=True` derives the example
+# sequence from the test itself, so a property test either fails on every run or on none --
+# a property test that flakes is a property test nobody trusts. No example database either,
+# so a run never depends on what a previous run happened to find. `dev` is for hunting: many
+# more examples, a fresh seed each run, and the on-disk database so a failure replays.
+settings.register_profile(
+    "ci",
+    max_examples=100,
+    derandomize=True,
+    database=None,
+    deadline=None,  # CI boxes are slow and uneven; a wall-clock deadline is a flake source
+    suppress_health_check=[HealthCheck.too_slow],
+)
+settings.register_profile("dev", max_examples=1000, deadline=None)
+settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "ci"))
 
 INVOICE_LINES = [
     "ACME SUPPLIES LTD",

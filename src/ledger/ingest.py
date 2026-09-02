@@ -14,14 +14,20 @@ import hashlib
 import shutil
 import subprocess
 import tempfile
+import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
+from PIL import Image
+
 __all__ = [
+    "DocumentRejected",
     "Ingestor",
     "PageEvidence",
+    "PageTooLarge",
     "Token",
+    "TooManyPages",
     "ingest",
 ]
 
@@ -36,9 +42,40 @@ IMAGE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp", ".tif", ".
 # prevent it because page count and byte count are unrelated.
 MAX_PAGES = 200
 
+# Hard ceiling on the pixels ONE page may rasterise to, or an uploaded image may decode to.
+# Neither the byte cap nor the page cap bounds this: a valid 2 KB PDF can declare a single
+# 200,000-point-square page, which pdftoppm at 200 DPI would faithfully try to rasterise to
+# ~300 gigapixels; a 70-byte PNG can declare 20,000 x 20,000 and decode to 1.2 GB. Both pass
+# every other gate. 50 megapixels is about three A3 pages at 300 DPI -- well above anything a
+# document scanner produces, well below anything that hurts a worker.
+MAX_RENDER_PIXELS = 50_000_000
 
-class TooManyPages(ValueError):
+# Pillow's own decompression-bomb guard, set explicitly rather than inherited: it warns above
+# this value and raises `DecompressionBombError` above twice it. `_ingest_image` checks the
+# same limit itself so the refusal is a `PageTooLarge` with a clear message, not a warning
+# that scrolls past, and so the check runs BEFORE OCR decodes the file with OpenCV, which has
+# no such guard at all.
+Image.MAX_IMAGE_PIXELS = MAX_RENDER_PIXELS
+
+
+class DocumentRejected(ValueError):
+    """Ingestion refused the document before doing the expensive work.
+
+    `detail` is safe to hand straight to an API caller: it names the limit that was hit and
+    never a path. The exception message itself may name the file, for CLI users.
+    """
+
+    def __init__(self, message: str, *, detail: str | None = None) -> None:
+        super().__init__(message)
+        self.detail = detail if detail is not None else message
+
+
+class TooManyPages(DocumentRejected):
     """The document has more pages than ingestion will process."""
+
+
+class PageTooLarge(DocumentRejected):
+    """A page or image would rasterise to more pixels than ingestion will hold in memory."""
 
 
 @dataclass(frozen=True)
@@ -148,9 +185,11 @@ class Ingestor:
         render_dir: str | Path | None = None,
         ocr: bool = True,
         max_pages: int = MAX_PAGES,
+        max_pixels: int = MAX_RENDER_PIXELS,
     ) -> None:
         self.dpi = dpi
         self.max_pages = max_pages
+        self.max_pixels = max_pixels
         # On by default: without a text layer the anchor cannot run, and the primary
         # hallucination defence is silently unavailable on exactly the hardest documents.
         self.use_ocr = ocr
@@ -323,8 +362,44 @@ class Ingestor:
             raise TooManyPages(
                 f"{path.name} has {n_pages} pages; this build processes at most "
                 f"{self.max_pages}. Split the document, or raise Ingestor(max_pages=...) "
-                f"knowing that rendering and OCR cost scales linearly with pages."
+                f"knowing that rendering and OCR cost scales linearly with pages.",
+                detail=(
+                    f"document has {n_pages} pages; this service processes at most "
+                    f"{self.max_pages}. Split the document."
+                ),
             )
+
+    def _reject_oversized_render(self, path: Path) -> None:
+        """Refuse to rasterise a page that would exceed the pixel budget at this DPI.
+
+        Page count and byte size say nothing about page *area*: a valid few-kilobyte PDF can
+        declare a page 200,000 points square, and pdftoppm would faithfully try to allocate
+        the result. The page boxes are read lazily with pypdf -- the cheap check must not cost
+        the work it prevents -- and the largest page is compared to the cap. pdftoppm renders
+        the MediaBox by default, so that is the box measured.
+        """
+        try:
+            from pypdf import PdfReader
+
+            boxes = [
+                (abs(float(page.mediabox.width)), abs(float(page.mediabox.height)))
+                for page in PdfReader(str(path)).pages
+            ]
+        except Exception:  # unreadable -- pdftoppm reports it as a render warning
+            return
+        scale = self.dpi / 72.0
+        for n, (w_pt, h_pt) in enumerate(boxes, start=1):
+            pixels = int(w_pt * scale) * int(h_pt * scale)
+            if pixels > self.max_pixels:
+                raise PageTooLarge(
+                    f"{path.name} page {n} is {w_pt:.0f} x {h_pt:.0f} pt, which at "
+                    f"{self.dpi} DPI would rasterise to {pixels:,} pixels; this build renders "
+                    f"at most {self.max_pixels:,}. Lower the DPI or split the page.",
+                    detail=(
+                        f"page {n} would render to {pixels:,} pixels at {self.dpi} DPI; this "
+                        f"service renders at most {self.max_pixels:,} per page."
+                    ),
+                )
 
     def _pdf_without_text(
         self, path: Path, doc_hash: str, warnings: list[str]
@@ -344,6 +419,8 @@ class Ingestor:
         self, path: Path, doc_hash: str, warnings: list[str]
     ) -> dict[int, Path]:
         """Rasterise with poppler's pdftoppm (free, already on the box)."""
+        # Before the tool check, so the refusal is the same with or without poppler.
+        self._reject_oversized_render(path)
         if shutil.which("pdftoppm") is None:
             warnings.append(
                 "pdftoppm not found (install poppler-utils); scanned pages cannot be rendered"
@@ -375,15 +452,44 @@ class Ingestor:
 
     # --- image --------------------------------------------------------------------------
 
-    def _ingest_image(self, path: Path, doc_hash: str) -> IngestResult:
-        width = height = 0.0
-        try:
-            from PIL import Image
+    def _image_dimensions(self, path: Path) -> tuple[float, float]:
+        """Read the declared size from the header and refuse a pixel flood before decoding.
 
-            with Image.open(path) as img:
-                width, height = float(img.width), float(img.height)
+        `Image.open` is lazy -- it parses the header, not the pixels -- so this costs nothing
+        and runs BEFORE OCR, which decodes the file with OpenCV and has no bomb guard of its
+        own. An undecodable image still degrades as before: size unknown, OCR reports it.
+        """
+        try:
+            with warnings.catch_warnings():
+                # Between the cap and twice the cap Pillow only warns; the explicit check
+                # below turns that whole band into the same refusal, so the warning is noise.
+                warnings.simplefilter("ignore", Image.DecompressionBombWarning)
+                with Image.open(path) as img:
+                    width, height = img.width, img.height
+        except Image.DecompressionBombError as exc:
+            raise PageTooLarge(
+                f"{path.name} declares more than {2 * self.max_pixels:,} pixels; this build "
+                f"decodes at most {self.max_pixels:,}.",
+                detail=(
+                    f"image declares more than {2 * self.max_pixels:,} pixels; this service "
+                    f"decodes at most {self.max_pixels:,}."
+                ),
+            ) from exc
         except Exception:
-            pass
+            return 0.0, 0.0
+        if width * height > self.max_pixels:
+            raise PageTooLarge(
+                f"{path.name} is {width} x {height} = {width * height:,} pixels; this build "
+                f"decodes at most {self.max_pixels:,}. Downscale the image.",
+                detail=(
+                    f"image is {width} x {height} = {width * height:,} pixels; this service "
+                    f"decodes at most {self.max_pixels:,}. Downscale the image."
+                ),
+            )
+        return float(width), float(height)
+
+    def _ingest_image(self, path: Path, doc_hash: str) -> IngestResult:
+        width, height = self._image_dimensions(path)
 
         page = PageEvidence(
             page_number=1,

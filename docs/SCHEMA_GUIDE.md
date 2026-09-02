@@ -20,9 +20,13 @@ ledger validate-schema configs/my_schema.json   # checks it and prints the JSON 
   "locale": "en",
   "date_order": "DMY",
   "fields": [ ... ],
+  "tables": [ ... ],
   "rules":  [ ... ]
 }
 ```
+
+`tables` is optional; a schema with only scalar fields omits it. Table columns are field
+specs (see "Fields" below) and a table may carry `row_rules` (see "Rules").
 
 `id` and the content together produce a **version hash**. Every extraction records it, so a
 decision can be traced back to the exact schema that produced it. Edit the schema and the
@@ -82,6 +86,13 @@ without a human. Usually 3–6 of them.
 `nullable: true` gives the model an explicit way to say "not present". Take that away and it
 invents, because you have left it no representable alternative. Set `false` only for fields
 that genuinely appear on every single document of this type.
+
+### `pii` marks a field for redacted export
+
+`"pii": true` on a field (or on a table column) hides its value in redacted-export mode:
+`ledger extract --redact-pii` replaces the value with `[REDACTED]` in the JSON output and the
+saved file, and table columns are reported as `<table>.<column>`. The flag changes nothing
+about extraction or scoring; it only governs what leaves the machine in an export.
 
 ### Types
 
@@ -235,8 +246,10 @@ gate refuses to issue a threshold. Calibration data needs to contain mistakes to
 
 ## A worked example
 
-`configs/invoice.json` is a complete, benchmarked schema: seven fields, three required, two
-rules, aliases drawn from four real layouts, and a deliberately optional
-`purchase_order_number` so that invention has something to be measured against.
+`configs/invoice.json` is a complete, benchmarked schema: seven fields, four required
+(`invoice_number`, `invoice_date`, `supplier_name`, `total_amount`), two rules, aliases drawn
+from four real layouts, and a deliberately optional `purchase_order_number` so that invention
+has something to be measured against. `configs/cord_receipt.json` is the worked example with a
+table (`line_items`) and `row_rules`.
 
 Copy it and change the descriptions first.

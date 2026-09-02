@@ -63,7 +63,15 @@ passes through machinery that can contradict it using evidence the model did not
 | Calibrate | `ledger.calibrate` | Document-split conformal / Learn-then-Test. Emits a `CalibrationCertificate`. |
 | Review | `ledger.review` | SQLite store, queue, corrections, audit record, purge. |
 | Report | `ledger.report` | Accuracy, coverage-at-risk, calibration curve, cost. |
-| Bench | `ledger.bench` | Corpus loading with **leakage-proof splits**, metrics, regression gate. |
+| Bench | `ledger.bench` | Runs calibration and measurement over a corpus; evaluates the pre-registered kill criteria mechanically. |
+| Corpus | `ledger.corpus` | Manifest loading with **leakage-proof splits** derived from content hashes; `LeakageError` on any held-out document reaching a prompt. |
+| Normalise | `ledger.normalise` | The frozen normalisation spec (`spec_hash`) that anchoring and scoring both use, so they can never disagree about what "equal" means. |
+| Metrics | `ledger.metrics` | Exact match, invention, coverage, selective risk, straight-through; expected values hand-derived in tests. |
+| OCR | `ledger.ocr` | RapidOCR as the local anchoring substrate for pages with no text layer. |
+| Tables | `ledger.tables` | Line-item row matching (key-based, never positional) and per-row scoring. |
+| Output | `ledger.output` | JSON / CSV / Parquet export, `accepted_only` by default, field-level PII redaction. |
+| API | `ledger.api` | The optional FastAPI service: auth, upload limits, the separated `accepted` / `needs_review` shape, the two fail-closed startup guards. See `docs/API_REFERENCE.md`. |
+| Shadow Audit | `ledger.shadow_audit` | Judges an incumbent's posted values against the page with no labels and no model calls (D-30). |
 
 ---
 
@@ -154,6 +162,12 @@ Output tiers:
 
 Both published. The gap between them **is** the honesty of the claim.
 
+**Status as shipped (2026-09-02):** no Tier-3 certificate has ever issued. Every committed
+certificate is `tier1_practical`, obtained through the explicit `--allow-tier1` fallback, and
+every report shows Tier 3 as `n/a` beside it. The reason is multiplicity across candidate
+thresholds as much as sample size; the fix (a pre-registered single-threshold Learn-then-Test)
+is specified in D-29 and `docs/ELEVATION_PLAN.md` and not yet built.
+
 ---
 
 ## 6. Backends
@@ -203,10 +217,15 @@ Cost/1,000 documents is **measured and published**, never projected.
 
 ---
 
-## 9. Layout: `src/ledger/{ingest,schema,backends,extract,anchor,validate,confidence,calibrate,review,report,bench}` + `cli.py`
+## 9. Layout
 
-Tests mirror the tree. `configs/` holds schema definitions. `corpora/` holds manifests and hashes only —
-never documents.
+`src/ledger/{ingest,schema,backends,backends_sdk,extract,anchor,normalise,validate,confidence,
+calibrate,tables,review,report,metrics,corpus,bench,ocr,output,shadow_audit}` + `engine.py`
+(the orchestrator), `cli.py` and `api.py`.
+
+Tests mirror the tree. `configs/` holds schema definitions; `certs/` holds the committed
+calibration certificates the service loads; `reports/` holds every committed measurement.
+Corpus manifests hold hashes only — never documents, which are not committed.
 
 ---
 

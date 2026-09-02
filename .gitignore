@@ -34,3 +34,5 @@ credentials.json
 
 # Confidential business docs — never track in the code repo
 docs/*.pptx
+.hypothesis/
+.coverage

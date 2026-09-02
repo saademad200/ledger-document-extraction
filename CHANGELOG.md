@@ -161,18 +161,64 @@ charged to the extractor.
 that was the scorer fix rather than the extractor improving. Reporting it as an accuracy
 gain without saying so would be taking credit for repairing our own instrument.
 
+### Added — release-gate, security, GTM wedge, redaction (2026-08-26 → 2026-09-02)
+- **K8 kill criterion** (false-invention rate > 5% in *any* field class). Added after CORD
+  showed scalar 1.4% and line items 5.5% pooling to a passing 3.4%; K4 left exactly as
+  pre-registered. K8 is **tripped on CORD line items** and its disposition is written in
+  `docs/ACCURACY_SPEC.md`: the tripped class has no certificate, so nothing in it can
+  auto-accept.
+- **API-key authentication** on `/schemas` and `/extract` (`X-API-Key` or `Authorization:
+  Bearer`, constant-time compare, fail-closed). `/health` stays public and reports `auth` and
+  `transcript_persistence`. Open mode logs `AUTH DISABLED`.
+- **The service no longer persists transcripts.** The benchmark's transcript cache had been
+  writing every extraction's field values and model reasoning — client PII — to an unencrypted,
+  never-purged directory; a security audit found real receipt contents there. The service now
+  runs cache-disabled unless `LEDGER_PERSIST_TRANSCRIPTS` is set explicitly.
+- **Two fail-closed startup guards** in `create_app`: keys configured on the personal
+  `claude_cli` backend refuses to start; a paid backend with no keys refuses to start unless
+  `LEDGER_ALLOW_OPEN=1`.
+- **Shadow Audit** (`ledger.shadow_audit`, `scripts/shadow_audit.py`): judges an incumbent's
+  posted values against the page with no labels and no model calls — invented, contradicted,
+  validation failure, unverifiable, anchored — with money-at-risk aggregated as the largest
+  exposed value per document. The invention verdict is gated on a native text layer (D-30).
+  Accepts a CSV or JSON incumbent export; per-document JSONL checkpoint and `--resume`; one
+  unreadable file no longer aborts a batch. An independent review of the auth and Shadow Audit
+  code found six issues (F1–F6), all fixed.
+- **Field-level redaction** on the export path: the `pii` flag on a field or column is honoured
+  by `ledger extract --redact-pii` and by the JSON / CSV / Parquet writers (`[REDACTED]`).
+- **α=0.01 verification** on both corpora, committed to `reports/alpha01/`: photos 69.0%
+  coverage at 0.0000 observed risk; CORD 0.0195 observed risk, which **trips K3** at α=0.01.
+  No α≤0.01 claim is made for CORD.
+- **Tier-3 refusal diagnostic made honest** (D-29). It reported a single-threshold bar while
+  the procedure applied a multiplicity-adjusted one, so a refusal contradicted itself; it now
+  reports both. The dead fixed-sequence step is documented as such. No Tier-3 certificate has
+  ever issued; every committed certificate is `tier1_practical`.
+- **A Tier-1 certificate no longer renders as a PAC bound** in the report headline (M1).
+- **Deployable image** installs the `ocr` and `api` extras; `docs/VPC_RUNBOOK.md` documents
+  the single-tenant, client-key deployment and the Shadow Audit → certified pilot motion. The
+  Dockerfile's false "nothing leaves the container" comment was corrected.
+- **Documentation:** `docs/API_REFERENCE.md`, `docs/CLI_REFERENCE.md` and `CONTRIBUTING.md`
+  added; README restructured for launch with every number unchanged.
+
 ### Known limitations (stated, not hidden)
-- **No CORD number yet.** The headline claim waits on it. The synthetic corpus is saturated
-  (100.0% field exact match) and cannot support a product claim.
+- **The synthetic corpus cannot carry a claim.** It is saturated (100.0% field exact match);
+  the product claims rest on CORD-v2 and the degraded-photograph corpus (README, `reports/`).
 - **Not deterministic.** The subscription backend exposes no temperature or seed;
   reproducibility comes from the transcript cache and provenance says `sampling_control: none`.
-- **Line items / tables not yet implemented** (P3). Scalar fields only.
+- **Line items are measured, not certified.** On CORD: 94.9% of cells and 84.2% of rows
+  correct, 5.5% invention on absent cells (K8 tripped); the best row threshold accepts 57 rows
+  with 4 wrong against a required tail of 0.0125, so no line-item certificate issues (D-27).
+  Rows are always delivered as reviewed output.
 - **A value repeated only in unlabelled table rows** is damped but not blocked. One
   occurrence under the field's own label clears it; a value that never appears under any
   identifiable label is scored down rather than overridden, because doing otherwise flagged
   correct extractions.
-- **Certified at Tier 1, not Tier 3.** 30 calibration documents cannot reach a PAC bound at
-  α=0.05, δ=0.05; the engine says so and names the sample size that would.
+- **Certified at Tier 1, not Tier 3.** Every committed certificate is `tier1_practical`, an
+  expectation bound `E[risk] ≤ α`, not a PAC bound. Tier 3 is unreachable at current corpus
+  sizes for a structural reason — multiplicity across candidate thresholds — as well as sample
+  size (D-29); the pre-registered single-threshold Learn-then-Test that would fix it is
+  specified and not yet built.
+- **Not measured:** handwriting, and multiple documents on one page.
 
 ### Spec hashes
 | Date | `spec_hash` | Change |
@@ -181,6 +227,7 @@ gain without saying so would be taking credit for repairing our own instrument.
 | 2026-08-25 | `c4affa3d33e9e26f` | numeric magnitudes beyond 1e30 are unparseable |
 | 2026-08-25 | `65b1937262d1a89e` | alphabetic currency prefixes (`Rp.`, `Rs`, `USD`) stripped when a digit follows; no-minor-unit locales treat any 3-digit tail as grouping |
 | 2026-08-26 | `d61532a5189e22d3` | currency codes stripped only at the ends, never between numbers; hash now interpolates the currency tables and is computed at call time |
+| 2026-08-26 | `4250bb3146941889` | **current.** End-anchored multiplier token (`1 x`, `x1`, `2X`) and at-price marker (`@21,000`) parse; interior-unit protections untouched; every published number re-run |
 
 **On the third change.** Two defects, both found by an independent audit. The token filter
 stripped a currency code *wherever* it appeared, so `1 kr 50` (one krona fifty) parsed to

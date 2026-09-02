@@ -14,7 +14,14 @@ COPY pyproject.toml README.md ./
 COPY src ./src
 # ocr = local anchoring substrate for scans; api = the FastAPI service the VPC product runs.
 # Both are needed in a deployable image: the CLI, the Shadow Audit, and the HTTP service.
-RUN pip install --no-cache-dir -e ".[ocr,api]"
+# Reproducible, hash-pinned install: requirements.lock is exported from uv.lock with
+# --require-hashes semantics (every wheel/sdist digest checked), so a rebuild cannot silently
+# pull a different or tampered transitive version. The project itself is installed second,
+# without deps, on top of the pinned set. Regenerate with:
+#   uv lock && uv export --frozen --extra ocr --extra api --no-emit-project -o requirements.lock
+COPY requirements.lock ./
+RUN pip install --no-cache-dir --require-hashes -r requirements.lock \
+ && pip install --no-cache-dir --no-deps -e .
 
 COPY configs ./configs
 COPY scripts ./scripts

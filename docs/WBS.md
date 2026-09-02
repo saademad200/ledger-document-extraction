@@ -107,14 +107,17 @@ calibratable score.
 
 ## Still open
 
-- **CORD cannot certify** — 17 calibration documents against a measured requirement of ~40.
-  Not an engine problem: HuggingFace will not serve the CORD train split. Needs either that
-  split becoming available or a second receipt corpus.
-- **Re-run the adversarial audit** against tables, the HTTP API and the new currency
-  handling — none of which existed when it last ran. Highest-value remaining work: the last
-  audit confirmed four kills against a fully green suite.
-- **Per-row arithmetic validation** (qty × unit = line total) and **multi-doc-per-page
-  segmentation** — not built.
+- **CORD line items do not certify** (D-27). Scalars do, at Tier 1, since the corpus grew
+  200 → 399 (calibration split 36 → 71) via the resumable parquet shards. The row certificate
+  fails at 4 wrong of 57 accepted against a required tail of 0.0125, and K8 is tripped at 5.5%.
+- **No Tier-3 (PAC) certificate has issued** (D-29). The pre-registered single-threshold
+  Learn-then-Test that would make one reachable is specified in `docs/ELEVATION_PLAN.md` §5
+  and not built.
+- **Adversarial audits:** the second audit ran against tables, the HTTP API and the currency
+  handling (README, D-22), and a third review covered the auth and Shadow Audit code (F1–F6,
+  fixed). Open: a re-audit after per-row certification and after the LTT change lands.
+- **Multi-doc-per-page segmentation** — not built. (Per-row arithmetic validation is built:
+  the `product` row rule and `row_rules`.)
 - **Handwriting** — unmeasured. The hard corpus is degraded printed text, not handwriting.
 - **`main` holds only the initial commit.** Default branch is `develop` deliberately: under
   gitflow `main` means released, and merging it to look finished would be cosmetic. It gets a
