@@ -209,6 +209,30 @@ gain without saying so would be taking credit for repairing our own instrument.
 - **Documentation:** `docs/API_REFERENCE.md`, `docs/CLI_REFERENCE.md` and `CONTRIBUTING.md`
   added; README restructured for launch with every number unchanged.
 
+### Security — API hardening and supply chain (2026-09-02)
+- **Per-key admission control** on `/extract`: an in-flight cap (`LEDGER_MAX_CONCURRENCY`,
+  default 4) and a token-bucket rate limit (`LEDGER_RATE_PER_MINUTE`, default 30). Over
+  either limit is `429` with `Retry-After`, refused before the upload is read. In-process on
+  purpose (single-tenant VPC); keys are tracked by `sha256(key)[:8]`. `/health` reports
+  `rate_limiting`. The "no rate limit — known gap" statements are gone because the gap is.
+- **Security headers on every response** (HSTS, `nosniff`, `X-Frame-Options: DENY`,
+  `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, `default-src 'none'` CSP) and an
+  `X-Correlation-Id`.
+- **Generic errors.** An unhandled exception returns `{"detail": "internal error",
+  "correlation_id"}` and nothing else; subprocess stderr, filenames and internal paths that
+  used to reach callers in 500/413 bodies are now logged server-side under the id only.
+  Ingestion refusals return `DocumentRejected.detail`, which names the limit, never a path.
+- **Value-free audit log** (`ledger.audit`): one JSON line per `/extract` and per `401`/`429`
+  with correlation id, key id, schema id, `doc_hash`, byte count, outcome counts and duration.
+  Never a document byte, an extracted value or a filename; a test asserts it.
+- **CI supply chain:** `pip-audit` against `requirements.lock` with a severity gate
+  (`scripts/audit_gate.py`, HIGH+ or unknown fails), a full-history `gitleaks` scan, and an
+  SBOM (syft, SPDX) artifact. All third-party actions pinned to commit SHAs; token is
+  `contents: read`.
+- **Base image pinned by digest** (`python:3.12-slim-bookworm@sha256:782412e8…`, 3.12.14).
+- **`SECURITY.md`** at the repo root: disclosure process, supported versions, and the
+  data-handling posture as enforced.
+
 ### Known limitations (stated, not hidden)
 - **The synthetic corpus cannot carry a claim.** It is saturated (100.0% field exact match);
   the product claims rest on CORD-v2 and the degraded-photograph corpus (README, `reports/`).

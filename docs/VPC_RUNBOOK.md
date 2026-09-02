@@ -46,6 +46,8 @@ docker run --rm ledger:pilot --help          # CLI entrypoint
 | `LEDGER_CERT_DIR` | calibration certificates | mount once calibrated (§7) |
 | `LEDGER_PERSIST_TRANSCRIPTS` | write extracted values to disk | **unset** (off) unless the client accepts the retention/encryption obligation |
 | `LEDGER_ALLOW_OPEN` | permit a keyless paid backend | **unset** — do not run open in production |
+| `LEDGER_MAX_CONCURRENCY` | in-flight `/extract` requests per key | default `4`; `0` disables |
+| `LEDGER_RATE_PER_MINUTE` | `/extract` requests per key per minute (token bucket) | default `30`; `0` disables |
 
 ## 4. The security posture, and the guards that enforce it
 
@@ -63,12 +65,33 @@ confirm the posture. With no keys the service logs a loud `AUTH DISABLED` warnin
 
 Data at rest: with transcript persistence off (the default), **no client document and no
 extracted value is written to disk beyond the request** — the upload temp file and page
-renders are deleted, and the benchmark transcript cache is disabled on the service. Only page
-hashes ever reach logs.
+renders are deleted, and the benchmark transcript cache is disabled on the service. Only
+hashes, identifiers, counts and timings ever reach logs.
 
-**Known gap, stated plainly:** there is no per-key rate limit or concurrency cap yet. Fine
-while key-holders are trusted pilot partners; add a quota gate before an untrusted prospect
-gets a key.
+Admission control, per key: at most `LEDGER_MAX_CONCURRENCY` (default 4) extractions in
+flight and `LEDGER_RATE_PER_MINUTE` (default 30) admitted per minute from a token bucket.
+Over either limit the service answers `429` with a `Retry-After` header, before the upload is
+read and before any billable model call. The gate is in-process (one container, one tenant)
+and keys are tracked by `sha256(key)[:8]`, never by the key. `/health` reports
+`"rate_limiting": "on"`; set both variables to `0` only if something upstream already limits.
+
+Every response carries `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`,
+`X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, a
+`default-src 'none'` CSP and an `X-Correlation-Id`. An unhandled error returns only
+`{"detail": "internal error", "correlation_id": ...}`; the full detail — subprocess stderr,
+paths, exception text — is logged server-side under that id and nowhere else. Ingestion
+refusals (`413`) name the limit that was hit, never a path.
+
+Audit log: the `ledger.audit` logger writes one JSON line to stdout per `/extract` (and per
+`401`/`429` refusal) with `correlation_id`, `key_id`, `schema_id`, `doc_hash`, `bytes`,
+`status`, decision counts (`accepted`, `needs_review`, `accepted_rows`, `uncertified_rows`,
+`certified`, `straight_through`), `certificate_id`, `duration_ms` and `ts`. It is value-free by
+construction: never a document byte, an extracted value or the caller's filename. Ship it to
+the client's SIEM with the container's stdout; if root logging is configured in the process,
+the line goes to that sink instead and is not duplicated.
+
+The one thing HSTS needs from the deployment: terminate TLS in front of the container (§5).
+The header is only honoured over HTTPS.
 
 ## 5. Run the service
 

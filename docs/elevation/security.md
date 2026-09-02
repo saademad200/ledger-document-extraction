@@ -6,6 +6,25 @@
 
 ---
 
+## Remediation status (2026-09-02)
+
+The audit above is kept as written. This table is what has been done about it since, by
+finding number, with the code that closes each one.
+
+| # | Status | Where |
+|---|--------|-------|
+| 1 | **Closed.** API-key auth, constant-time, fail-closed; keyed traffic refused on the personal backend | `api.py` `require_key`, `create_app` guards |
+| 2 | **Closed.** Service runs with the transcript cache disabled unless `LEDGER_PERSIST_TRANSCRIPTS` is set | `api.py` `build_app` |
+| 3 | **Partly closed.** Field-level redaction exists (`pii` flag, `--redact-pii`, export writers). "Local-only mode" is not possible with this architecture and is no longer claimed (`Dockerfile`, `SECURITY.md`) | `output.py`, `Dockerfile` |
+| 4 | **Closed.** Per-key in-flight cap + token-bucket rate limit, `429` with `Retry-After`, before any upload read or model call | `api.py` `KeyGate` |
+| 5 | **Open, narrowed.** The API now writes a value-free per-request audit line (correlation id, key id, doc hash, outcome). The append-only `ReviewStore` record, purge endpoint and retention/TTL are still not wired into the API path | `api.py` audit log; `review.py` unchanged |
+| 6 | **Closed.** 50 MP render/decode cap from PDF page boxes and image headers, before rasterising or OCR | `ingest.py` `MAX_RENDER_PIXELS` |
+| 7 | **Closed.** Pure-ASGI handler returns `{"detail": "internal error", "correlation_id"}` and logs the detail server-side; `413`s return `DocumentRejected.detail` (never a path) | `api.py` `HardeningMiddleware` |
+| 8 | **Closed.** `uv.lock` + hash-pinned `requirements.lock` with `--require-hashes`; base image by digest; CI `pip-audit` with a severity gate, full-history `gitleaks`, syft SBOM; actions pinned to SHAs | `Dockerfile`, `ci.yml`, `scripts/audit_gate.py` |
+| 9 | **Closed.** Keys + `claude_cli` refuses to start; paid backend without keys refuses to start unless `LEDGER_ALLOW_OPEN=1` | `api.py` `create_app` |
+| 10 | **Closed (headers).** HSTS, `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, `default-src 'none'` CSP on every response. **CORS is still deliberately undefined** (no middleware = browsers block cross-origin); the policy for a future frontend is an explicit origin allowlist, never `*` with credentials | `api.py` `SECURITY_HEADERS` |
+| 11 | **Open.** The `ingest()` convenience wrapper still copies renders into an un-removed `mkdtemp`. Not on the API path (`engine.process` uses the context-managed `Ingestor`) | `ingest.py` `ingest()` |
+
 ## Ranked Findings
 
 | # | Severity | Finding | Location | CWE |
