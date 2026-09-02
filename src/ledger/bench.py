@@ -453,6 +453,26 @@ class BenchRunner:
                 flush=True,
             )
 
+        # Re-score the FIT split with the fitted model. Learn-then-Test (D-29) pre-selects
+        # the Tier-3 threshold on this split and tests it once on the disjoint thresh split, so
+        # both must be on the SAME score. `fit_run` was scored with prior weights (the model did
+        # not exist yet); recomputing with `model.score` puts it on the fitted scale. This is
+        # in-sample for the model, which can only cost power (an over-optimistic fit split
+        # picks a threshold the thresh split then fails to certify) -- it cannot make an issued
+        # bound invalid, because the test itself never touches fit-split labels.
+        from dataclasses import replace as _replace
+
+        fit_scalar = [o for o in fit_run.outcomes if o.field_class == "scalar"]
+        if fit_scalar and len(fit_scalar) == len(fit_run.signals):
+            fit_rescored = [
+                _replace(o, confidence=model.score(sig))
+                for o, sig in zip(fit_scalar, fit_run.signals, strict=True)
+            ]
+        else:
+            # Misaligned or empty: no LTT selection possible; certification falls back to
+            # the Holm route / Tier-1 honestly rather than selecting on the wrong scale.
+            fit_rescored = []
+
         if self.progress:
             print(f"calibration: choosing threshold on {len(thresh_docs)} disjoint docs",
                   flush=True)
@@ -492,10 +512,12 @@ class BenchRunner:
         per_cert_delta = self.delta / n_attempted
 
         def _certify(
-            outcomes: list[FieldOutcome], scope: str
+            outcomes: list[FieldOutcome], scope: str,
+            fit_outcomes: list[FieldOutcome] | None = None,
         ) -> tuple[CalibrationCertificate | None, list[GateFailure]]:
             cert, fails = calibrate(
                 outcomes,
+                fit_outcomes=fit_outcomes,
                 schema_id=self.schema.id,
                 schema_version=self.schema.version_hash(),
                 corpus_name=self.corpus.name,
@@ -526,13 +548,17 @@ class BenchRunner:
             return cert, fails
 
         scalar_thresh = [o for o in thresh_run.outcomes if o.field_class == "scalar"]
-        certificate, failures = _certify(scalar_thresh, "scalar_fields")
+        certificate, failures = _certify(scalar_thresh, "scalar_fields",
+                                         fit_outcomes=fit_rescored)
 
         line_thresh = line_thresh_probe
         line_certificate: CalibrationCertificate | None = None
         line_failures: list[GateFailure] = []
         if line_thresh:
-            line_certificate, line_failures = _certify(line_thresh, "line_item_rows")
+            # Row confidences come from per-row evidence, not the fitted model, so the fit
+            # split's row outcomes are already on the same scale -- no re-scoring needed.
+            line_certificate, line_failures = _certify(
+                line_thresh, "line_item_rows", fit_outcomes=list(fit_run.row_outcomes))
 
         return model, certificate, failures, thresh_run, line_certificate, line_failures
 

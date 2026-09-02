@@ -48,6 +48,7 @@ __all__ = [
     "certification_diagnostic",
     "design_effect",
     "tier1_threshold",
+    "tier3_ltt_threshold",
     "tier3_threshold",
 ]
 
@@ -335,6 +336,109 @@ def tier3_threshold(
     return min(rejected)
 
 
+def tier3_ltt_threshold(
+    fit_outcomes: Sequence[FieldOutcome],
+    thresh_outcomes: Sequence[FieldOutcome],
+    alpha: float,
+    delta: float,
+    *,
+    deff: float = 1.0,
+) -> tuple[float | None, dict[str, Any]]:
+    """Learn-then-Test with ONE pre-registered threshold -- a genuine finite-sample PAC bound.
+
+    Why this exists (D-29): `tier3_threshold` tests EVERY distinct confidence value as a
+    candidate and controls FWER across all of them, so the best candidate's binomial-tail
+    p-value must beat delta/2 divided by ~50-200 candidates. That put Tier 3 out of reach on
+    every corpus we have -- for a multiplicity reason, not a data one -- and every certificate
+    that ever shipped fell back to the Tier-1 expectation bound.
+
+    The standard fix is to spend the selection on data the test never sees:
+
+    1. SELECT one threshold lambda* using the `fit` split ONLY. The rule is pre-registered and
+       label-blind with respect to the test split: among fit thresholds accepting >=
+       MIN_ACCEPTED_FIELDS, the one whose fit-split binomial tail p-value is smallest (i.e.
+       the strongest evidence of risk below alpha, with ties broken toward more coverage).
+    2. TEST that single hypothesis H0: risk(lambda*) > alpha on the DISJOINT `thresh` split,
+       with the exact binomial tail on the design-effect-deflated effective sample. m = 1, so
+       the full delta is spent on one test and no multiplicity penalty applies.
+
+    Validity: lambda* is a deterministic function of the fit split alone, and the two splits
+    are disjoint by document (`corpus.calibration_halves`), so the test on the thresh split is a
+    single pre-specified level-delta test. Under exchangeability of thresh-split fields (with
+    within-document correlation absorbed by `deff` -> `n_eff`), P(certify | risk(lambda*) >
+    alpha) <= delta. Selecting on the fit split can only cost POWER (if the fit split is
+    unrepresentative the test simply fails to reject); it cannot make an issued bound invalid.
+
+    What would make it invalid, and is therefore forbidden here: choosing lambda* using any
+    thresh-split label; refitting the confidence score after seeing the thresh split; or
+    trying several lambda* and reporting the one that passed. The caller must pass fit-split
+    outcomes scored by the SAME model that scored the thresh split (see bench.fit_and_certify).
+
+    Returns (threshold or None, diagnostics). None means "not certifiable at this delta on this
+    data", never "certify with a weaker bound".
+    """
+    diag: dict[str, Any] = {"procedure": "learn_then_test_single_threshold", "m": 1}
+    if not fit_outcomes or not thresh_outcomes or delta <= 0:
+        diag["reason"] = "empty split"
+        return None, diag
+
+    # --- 1. selection on the fit split only -------------------------------------------
+    # Pick the candidate whose fit-split binomial tail is SMALLEST (subject to accepting at
+    # least MIN_ACCEPTED_FIELDS there). This is the "learn" step and it may use fit labels
+    # freely; it must never see a thresh label. Why the p-minimiser rather than "the most
+    # permissive threshold with fit risk <= alpha": that rule lands lambda* on the boundary
+    # where true risk ~ alpha, so the subsequent test has no room to reject and certifies
+    # almost nothing (measured: it failed every synthetic good-regime case). The p-minimiser
+    # selects for MARGIN below alpha -- the point at which one test is most likely to reject
+    # -- which is exactly what a selection step is for. Both rules are equally valid; only
+    # the power differs.
+    best: tuple[float, float, int, int] | None = None  # (p, threshold, n_acc, errors)
+    for t in sorted({o.confidence for o in fit_outcomes}, reverse=True):
+        acc = [o for o in fit_outcomes if o.confidence >= t]
+        if len(acc) < MIN_ACCEPTED_FIELDS:
+            continue
+        err = sum(not o.correct for o in acc)
+        n_e = max(1, int(len(acc) / max(deff, 1.0)))
+        k_e = round(err / max(deff, 1.0))
+        p_fit = binomial_cdf(k_e, n_e, alpha)
+        # Prefer the smaller p; on ties prefer the MORE permissive (lower) threshold, which
+        # is the one that buys more coverage for the same evidence.
+        if best is None or p_fit < best[0] or (p_fit == best[0] and t < best[1]):
+            best = (p_fit, t, len(acc), err)
+    if best is None:
+        diag["reason"] = (
+            f"no fit-split threshold accepts >= {MIN_ACCEPTED_FIELDS} fields"
+        )
+        return None, diag
+    _, lam, fit_n, fit_err = best
+    diag["selected_threshold"] = lam
+    diag["fit_n_accepted"] = fit_n
+    diag["fit_errors"] = fit_err
+    diag["fit_p_value"] = round(best[0], 6)
+
+    # --- 2. one test on the disjoint thresh split ------------------------------------------
+    accepted = [o for o in thresh_outcomes if o.confidence >= lam]
+    n_acc = len(accepted)
+    errors = sum(not o.correct for o in accepted)
+    n_eff = max(1, int(n_acc / max(deff, 1.0)))
+    k_eff = round(errors / max(deff, 1.0))
+    p_value = binomial_cdf(k_eff, n_eff, alpha)
+    diag.update({
+        "thresh_n_accepted": n_acc, "thresh_errors": errors,
+        "n_effective": n_eff, "errors_effective": k_eff,
+        "p_value": round(p_value, 6), "required_p_value": delta,
+    })
+    if n_acc < MIN_ACCEPTED_FIELDS:
+        diag["reason"] = (
+            f"only {n_acc} thresh fields accepted at lambda* (need >= {MIN_ACCEPTED_FIELDS})"
+        )
+        return None, diag
+    if p_value > delta:
+        diag["reason"] = f"p={p_value:.6f} > delta={delta}: cannot reject risk > alpha"
+        return None, diag
+    return lam, diag
+
+
 def certification_diagnostic(
     outcomes: Sequence[FieldOutcome], alpha: float, delta: float, *, deff: float = 1.0
 ) -> dict[str, Any]:
@@ -463,6 +567,7 @@ def calibrate(
     delta: float = 0.05,
     prefer_tier: Tier = "tier3_rigorous",
     allow_tier1_fallback: bool = False,
+    fit_outcomes: Sequence[FieldOutcome] | None = None,
 ) -> tuple[CalibrationCertificate | None, list[GateFailure]]:
     """Produce a certificate, or explain why we refuse to.
 
@@ -476,7 +581,18 @@ def calibrate(
     deff = design_effect(outcomes)
 
     t1 = tier1_threshold(outcomes, alpha)
-    t3 = tier3_threshold(outcomes, alpha, delta, deff=deff)
+
+    # Tier 3 has two routes. Learn-then-Test (one threshold pre-selected on the disjoint fit
+    # split, tested once here at full delta) is tried FIRST: it is exactly as valid as the
+    # Holm-over-every-candidate route and vastly more powerful, because it pays no
+    # multiplicity penalty (D-29). The Holm route is kept as a fallback for callers that have
+    # no fit split to select on. Both are genuine finite-sample PAC bounds; neither is ever
+    # silently swapped for Tier 1.
+    t3_ltt: float | None = None
+    ltt_diag: dict[str, Any] = {}
+    if fit_outcomes:
+        t3_ltt, ltt_diag = tier3_ltt_threshold(fit_outcomes, outcomes, alpha, delta, deff=deff)
+    t3 = t3_ltt if t3_ltt is not None else tier3_threshold(outcomes, alpha, delta, deff=deff)
 
     chosen = t3 if prefer_tier == "tier3_rigorous" else t1
     chosen_tier: Tier = prefer_tier
@@ -522,6 +638,22 @@ def calibrate(
 
     cov = coverage_at_threshold(outcomes, chosen)
     flags: list[str] = []
+    if chosen_tier == "tier3_rigorous":
+        if t3_ltt is not None and chosen == t3_ltt:
+            flags.append(
+                "Tier 3 via Learn-then-Test: threshold pre-selected on the disjoint fit split "
+                f"({ltt_diag.get('fit_n_accepted')} fit fields accepted, "
+                f"{ltt_diag.get('fit_errors')} errors) and tested ONCE on this split at "
+                f"delta={delta} (m=1): {ltt_diag.get('thresh_n_accepted')} accepted, "
+                f"{ltt_diag.get('thresh_errors')} errors, n_eff={ltt_diag.get('n_effective')}, "
+                f"p={ltt_diag.get('p_value')} <= {delta}. A finite-sample PAC bound: "
+                f"P(risk > alpha) <= delta."
+            )
+        else:
+            flags.append(
+                "Tier 3 via Holm FWER over all candidate thresholds at delta/2 -- a finite-"
+                "sample PAC bound: P(risk > alpha) <= delta."
+            )
     if deff > DEFF_FLAG_THRESHOLD:
         flags.append(
             f"design effect {deff:.2f} exceeds {DEFF_FLAG_THRESHOLD}: errors are strongly "
