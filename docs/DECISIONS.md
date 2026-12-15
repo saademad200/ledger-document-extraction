@@ -355,7 +355,7 @@ measuring, reporting, or guarding incorrectly — and every one of them passed a
 suite, because a test written by the author of a defect encodes the same belief the defect
 does.
 
-That is the argument for the independent adversary, stated as a number rather than a
+That is the argument for a separate adversarial pass, stated as a number rather than a
 principle.
 
 ---
@@ -662,7 +662,7 @@ accepted / 2 errors, n_eff=99, **p=0.039 ≤ 0.05**. On the *held-out test split
 
 > **Withdrawn 2026-09-03 (D-34).** That p=0.039 existed only because the deflated error count
 > was `round(2/1.64)=1`; with the error count rounded *up*, as a conservative bound must, the
-> same data gives p=0.12 and refuses. An independent validity audit found three further defects
+> same data gives p=0.12 and refuses. An internal validity audit found three further defects
 > in this implementation. All are fixed; the report and certificate above were deleted, and the
 > procedure description that follows is retained as history. What is still true: the
 > construction is sound, and the corrected procedure has issued a Tier-3 certificate on this
@@ -741,7 +741,7 @@ the HTTP service is the engagement deliverable that follows.
 ## D-34 · The PAC bound was audited by an adversary and found wanting in four places — fixed, and the certificate withdrawn
 
 D-31 shipped a Learn-then-Test Tier-3 certificate on the strength of ten tests and a 400-run
-Monte-Carlo. An independent validity audit
+Monte-Carlo. An internal validity audit
 was then set loose on the *implementation* with the product's own threat model — a photo read
 confidently and wrongly throughout — and its verdict was **not valid as shipped**:
 

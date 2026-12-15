@@ -1,5 +1,5 @@
 """Monte-Carlo validity of the shipped certification procedure, through its public entry
-point, in the regimes an independent audit showed the first implementation failing in
+point, in the regimes an internal audit showed the first implementation failing in
 (D-34 in docs/DECISIONS.md).
 
 Each regime places the TRUE selective risk among accepted fields at the boundary alpha, so a

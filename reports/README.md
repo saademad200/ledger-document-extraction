@@ -55,7 +55,9 @@ accepted 71.2% with two. Both are kept so the change is visible.
 
 **Run history: `cord-test-*` and `hard-photos-test-*` in this directory**
 Earlier α = 0.05 runs, kept as the record of how the numbers moved. They are not the
-published figures.
+published figures. One run is absent on purpose: a Tier-3 certificate was issued on the
+photograph corpus and then withdrawn, with its reports, after an audit found the procedure
+invalid (D-34 in `docs/DECISIONS.md`).
 
 | Run | Date | Note |
 |---|---|---|
@@ -66,7 +68,6 @@ published figures.
 | `hard-photos-test-ba5800f2` | 2026-08-26 | spec `d61532a5189e22d3` |
 | `hard-photos-test-ce78d7df`, `307d077b` | 2026-08-26 | spec `4250bb3146941889` |
 | `hard-photos-test-f6575444` | 2026-09-02 | spec `75fa10e0ebd5e84c`, before the provenance fixes |
-| `hard-photos-test-037a70da` | 2026-09-02 | **withdrawn.** A `tier3_rigorous` certificate issued by the first Learn-then-Test implementation, which an audit then found invalid (D-34 in `docs/DECISIONS.md`). Kept as a record of the defect. Do not quote it as a result. |
 
 **Studies**
 

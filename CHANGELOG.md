@@ -8,7 +8,7 @@ numbers are comparable at all.
 
 ### 2026-09-03 — the bound audited, the certificate bound to its model, provenance boundaries
 
-**Fixed (statistical validity, D-34).** An independent validity audit of the Learn-then-Test
+**Fixed (statistical validity, D-34).** An internal validity audit of the Learn-then-Test
 Tier-3 procedure found four defects: the deflated error count was `round()`ed (anti-
 conservative; now `ceil`), the design effect was estimated on the whole threshold split but
 applied to the accepted subset (now measured on the accepted fields at λ*; audited false
@@ -139,7 +139,7 @@ certificate must not apply; accepts both single results and batch envelopes. Tes
 - **Token accounting under-reported ~200×** when only `input_tokens + output_tokens` were
   summed; the system prompt lands in `cache_creation_input_tokens`.
 
-### Fixed (defects found by an independent adversarial audit)
+### Fixed (defects found by an internal adversarial audit)
 An auditor was tasked with killing the five central claims. Against a fully green 279-test
 suite it confirmed four, each with a working reproduction. All are fixed, and each is locked
 by a regression test written from the auditor's own script.
@@ -231,7 +231,7 @@ gain without saying so would be taking credit for repairing our own instrument.
   validation failure, unverifiable, anchored — with money-at-risk aggregated as the largest
   exposed value per document. The invention verdict is gated on a native text layer (D-30).
   Accepts a CSV or JSON incumbent export; per-document JSONL checkpoint and `--resume`; one
-  unreadable file no longer aborts a batch. An independent review of the auth and Shadow Audit
+  unreadable file no longer aborts a batch. An internal review of the auth and Shadow Audit
   code found six issues (F1–F6), all fixed.
 - **Field-level redaction** on the export path: the `pii` flag on a field or column is honoured
   by `ledger extract --redact-pii` and by the JSON / CSV / Parquet writers (`[REDACTED]`).
@@ -302,7 +302,7 @@ gain without saying so would be taking credit for repairing our own instrument.
 | 2026-08-26 | `d61532a5189e22d3` | currency codes stripped only at the ends, never between numbers; hash now interpolates the currency tables and is computed at call time |
 | 2026-08-26 | `4250bb3146941889` | **current.** End-anchored multiplier token (`1 x`, `x1`, `2X`) and at-price marker (`@21,000`) parse; interior-unit protections untouched; every published number re-run |
 
-**On the third change.** Two defects, both found by an independent audit. The token filter
+**On the third change.** Two defects, both found by an internal audit. The token filter
 stripped a currency code *wherever* it appeared, so `1 kr 50` (one krona fifty) parsed to
 **150** and `6 ft 2` to **62** — a code between two numbers is a unit separator, and removing
 it concatenates the digits either side. Those now refuse to parse; an ambiguous string should

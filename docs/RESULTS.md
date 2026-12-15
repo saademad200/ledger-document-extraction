@@ -117,7 +117,7 @@ The headline run above carries a **Tier 1 (`tier1_practical`)** certificate: it 
 **Tier 3 — a finite-sample PAC bound, P(risk > α) ≤ δ — is attempted first on every run**, via
 Learn-then-Test (D-31, D-34): one threshold is pre-selected on the disjoint fit split and tested
 *once* on the threshold split at the full δ, so no multiplicity penalty applies. The procedure was
-put through an independent validity audit, which found four defects in the first implementation
+put through an internal validity audit, which found four defects in the first implementation
 (an error count rounded *down*; a design effect measured on the whole split but applied to the
 accepted subset; that design effect leaking into selection; a second test on the same split).
 All four are fixed, and the Tier-3 certificate that had been issued under them was **withdrawn**
@@ -134,9 +134,8 @@ why Tier 3 declined:
 > … Tier 1 issued because the caller allowed it (--allow-tier1).*
 
 *Traceability: the p=0.070 decline is on the face of `reports/BASELINE_CERT.json`. The run that
-issued at p=0.044 has no report file at this commit. `reports/hard-photos-test-037a70da.*` is
-the withdrawn pre-audit Tier-3 certificate (p=0.0387 under the rounding defect) and is kept as
-a record of the defect, not as a result.*
+issued at p=0.044 has no report file at this commit. An earlier Tier-3 certificate was issued
+and then withdrawn, with its reports, after the audit (D-34).*
 
 For a long time Tier 3 was **not reachable** at all, and the reason is worth keeping on record
 because it was not a data problem: the certifier tested every distinct confidence value as a
@@ -165,9 +164,9 @@ be calibrated.** With zero errors there is nothing for the confidence model to l
 score distribution collapses, and the tie-mass gate correctly refuses to issue a threshold.
 Certification needs mistakes to calibrate against.
 
-## Independently attacked — twice
+## Attacked on purpose — twice
 
-An independent adversarial audit was tasked with killing the five central claims. Against a
+An internal adversarial audit was tasked with killing the five central claims. Against a
 fully green 279-test suite it **confirmed four**, with working reproductions:
 
 | | Finding | Status |
@@ -189,8 +188,8 @@ currency rules, the calibration scoping — and refuted four of five claims:
 | F10 | `1 kr 50` parsed to **150**, `6 ft 2` to **62** — a currency code between two numbers concatenated the digits | **fixed** |
 | F3 | The change that cleared K4 also cost line-item recall, 89.2% → 84.3%, and I reported only the improvement | **corrected** |
 
-All ten findings addressed, each with a regression test written from the auditor's own
-reproduction and verified by re-running *their* script rather than only mine.
+All ten findings addressed, each with a regression test written from the audit's own
+reproduction and verified by re-running the audit's script, not only the fix's own test.
 
 **The pattern is worth more than the individual bugs.** Across both audits, fourteen
 confirmed findings — and **only five were the model doing something wrong.** The rest were

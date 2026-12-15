@@ -1,4 +1,4 @@
-"""Regressions for defects found by an independent adversarial audit.
+"""Regressions for defects found by an internal adversarial audit.
 
 Each test here corresponds to a finding that was CONFIRMED with a reproduction against the
 shipped code while the full suite was green. They exist because the original tests asserted

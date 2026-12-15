@@ -298,7 +298,7 @@ Built **first**, before the engine, so the number gates every commit:
 4. **Pre-registered kill criteria** (house style): thresholds written down *before* the first run, so a
    disappointing number cannot be retro-fitted into a success.
 5. **Head-to-head vs Tesseract** on the hard cases, same corpus, same metric, published either way.
-6. **Adversarial review** — an independent pass tasked to prove the number is inflated and to find
+6. **Adversarial review** — a separate internal pass tasked to prove the number is inflated and to find
    confident-wrong outputs, before any claim is published.
 
 ---

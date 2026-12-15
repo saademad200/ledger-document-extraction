@@ -402,7 +402,7 @@ def tier3_ltt_threshold(
     # The design effect used INSIDE selection is estimated from the fit split only. Passing
     # the thresh-split deff in here would make lambda* a function of thresh labels through a
     # nuisance estimate -- a leak the global-label-flip test cannot see, because design_effect
-    # is invariant under flipping every label (found by the independent LTT design audit).
+    # is invariant under flipping every label (found by the internal LTT design audit).
     deff_fit = design_effect(fit_outcomes)
     best: tuple[float, float, int, int] | None = None  # (p, threshold, n_acc, errors)
     for t in sorted({o.confidence for o in fit_outcomes}, reverse=True):
@@ -441,7 +441,7 @@ def tier3_ltt_threshold(
     # measured there too. A split-wide design effect is diluted whenever error correlation
     # depends on confidence -- the confidently-misread photo whose every high-confidence
     # field is wrong, sitting in a split whose low-confidence fields carry ordinary noise.
-    # The independent validity audit measured that dilution at a 17% false-certification
+    # The internal validity audit measured that dilution at a 17% false-certification
     # rate (delta=5%) in a rare-bad-document regime; estimating on the accepted fields at
     # lambda* (still a thresh-only statistic) held it at 1-2%. `deff` (split-wide) is kept
     # as a diagnostic only.
