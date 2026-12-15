@@ -13,7 +13,7 @@ is not mechanical.
 and `poppler-utils` for page rendering (`apt-get install poppler-utils`).
 
 ```bash
-make setup        # uv venv .venv + pip install -e ".[dev]"
+make setup        # .venv from uv.lock with the dev and api extras, as CI installs
 make check        # ruff, mypy --strict, pytest
 ```
 

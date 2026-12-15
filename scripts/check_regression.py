@@ -2,8 +2,15 @@
 """Fail the build when a published number gets worse.
 
 The benchmark itself needs live model access, which CI does not have. So the gate compares
-the **committed baseline report** against the latest committed report: if the engine changed
+the **committed baseline report** against a committed candidate report: if the engine changed
 and the numbers were not re-run, or were re-run and got worse, this exits non-zero.
+
+CI names its candidate with `--candidate` (the current headline run in `reports/certified/`),
+and a named candidate that is missing or unreadable fails the build. Without `--candidate`,
+the newest same-corpus report in the baseline's directory is used, newest by the `created_at`
+the report itself records. Never by file modification time: a fresh checkout gives every file
+the same mtime, so that choice was arbitrary, and in CI it picked a superseded report and
+failed every build on a spec-hash mismatch that said nothing about the engine.
 
 Two failure directions are treated very differently, on purpose:
 
@@ -63,7 +70,7 @@ def latest_report(directory: Path, baseline_path: Path) -> Path | None:
         return None
     corpus = baseline.get("corpus")
 
-    candidates = []
+    candidates: list[tuple[Path, dict[str, Any]]] = []
     for path in directory.glob("*.json"):
         if path.resolve() == baseline_path.resolve() or path.name == "BASELINE.json":
             continue
@@ -77,11 +84,12 @@ def latest_report(directory: Path, baseline_path: Path) -> Path | None:
             continue
         if corpus is not None and payload.get("corpus") != corpus:
             continue
-        candidates.append(path)
+        candidates.append((path, payload))
 
     if not candidates:
         return None
-    return max(candidates, key=lambda p: p.stat().st_mtime)
+    # The report's own timestamp, then its name: both travel with the file through a checkout.
+    return max(candidates, key=lambda c: (str(c[1].get("created_at") or ""), c[0].name))[0]
 
 
 def main() -> int:
@@ -89,7 +97,8 @@ def main() -> int:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--baseline", type=Path, default=Path("reports/BASELINE.json"))
     ap.add_argument("--candidate", type=Path,
-                    help="report to check (default: newest in the baseline's directory)")
+                    help="report to check; fails if missing (default: newest same-corpus report "
+                         "in the baseline's directory, by its recorded created_at)")
     ap.add_argument("--tolerance", type=float, default=REGRESSION_TOLERANCE)
     args = ap.parse_args()
 
@@ -99,13 +108,25 @@ def main() -> int:
         return 0
 
     baseline = json.loads(args.baseline.read_text())
-    candidate_path = args.candidate or latest_report(args.baseline.parent, args.baseline)
-    if candidate_path is None:
-        print("no candidate report found; only the baseline is committed.")
-        print("This is fine on a docs-only change. If the engine changed, re-run `make bench`.")
-        return 0
-
-    candidate = json.loads(candidate_path.read_text())
+    if args.candidate is not None:
+        # Named explicitly, so its absence is an error, never "nothing to compare".
+        candidate_path = args.candidate
+        try:
+            candidate = json.loads(candidate_path.read_text())
+        except (OSError, json.JSONDecodeError) as exc:
+            print(f"FAIL: the named candidate report {candidate_path} cannot be read ({exc}).")
+            print("If the headline run moved, name the new one in the CI job; do not drop "
+                  "the --candidate argument.")
+            return 1
+    else:
+        found = latest_report(args.baseline.parent, args.baseline)
+        if found is None:
+            print("no candidate report found; only the baseline is committed.")
+            print("This is fine on a docs-only change. If the engine changed, re-run "
+                  "`make bench`.")
+            return 0
+        candidate_path = found
+        candidate = json.loads(candidate_path.read_text())
     print(f"baseline:  {args.baseline}")
     print(f"candidate: {candidate_path}")
     print()

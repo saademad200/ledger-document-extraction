@@ -33,10 +33,12 @@ jobs:
 
       - uses: astral-sh/setup-uv@caf0cab7a618c569241d31dcd442f54681755d39 # v3.2.4
 
+      # From uv.lock, not a fresh resolve: an unpinned install type-checked and tested whatever
+      # was newest that day, so CI and a developer machine disagreed. `--locked` also fails if
+      # uv.lock no longer matches pyproject.toml. The [api] extra is installed so strict mypy
+      # can see the HTTP service's imports; the core package does not depend on it.
       - name: Install
-        run: |
-          uv venv .venv
-          uv pip install --python .venv/bin/python -e ".[dev]"
+        run: uv sync --locked --python 3.12 --extra dev --extra api
 
       - name: Lint
         run: .venv/bin/python -m ruff check src tests scripts
@@ -59,10 +61,8 @@ jobs:
         with:
           python-version: "3.12"
       - uses: astral-sh/setup-uv@caf0cab7a618c569241d31dcd442f54681755d39 # v3.2.4
-      - name: Install
-        run: |
-          uv venv .venv
-          uv pip install --python .venv/bin/python -e ".[dev]"
+      - name: Install  # locked, as in the quality job
+        run: uv sync --locked --python 3.12 --extra dev --extra api
 
       # These are not ordinary tests. They assert that the things that would make every
       # published number meaningless are still impossible: a changed comparison rule, a
@@ -178,13 +178,17 @@ jobs:
         with:
           python-version: "3.12"
       - uses: astral-sh/setup-uv@caf0cab7a618c569241d31dcd442f54681755d39 # v3.2.4
-      - name: Install
-        run: |
-          uv venv .venv
-          uv pip install --python .venv/bin/python -e ".[dev]"
+      - name: Install  # locked, as in the quality job
+        run: uv sync --locked --python 3.12 --extra dev --extra api
 
+      # The candidate is named, never picked by file mtime (every file has the same mtime on a
+      # fresh checkout). It is the current headline run; when a new one is published to
+      # reports/certified/, name it here. A named report that is missing fails the job.
       - name: Compare against the committed baseline
-        run: .venv/bin/python scripts/check_regression.py --baseline reports/BASELINE.json
+        run: >-
+          .venv/bin/python scripts/check_regression.py
+          --baseline reports/BASELINE.json
+          --candidate reports/certified/hard-photos-test-5ea0d50f.json
 
   # ------------------------------------------------------------------------------------
   # Supply chain. Three separate jobs so a finding names its own gate.
@@ -206,8 +210,11 @@ jobs:
       - name: pip-audit against requirements.lock
         run: |
           pip install --quiet "pip-audit==2.10.1"
+          # Actions runs this under `bash -e`: a bare `cmd; rc=$?` exits on pip-audit's 1 before
+          # rc is read, which skipped the severity gate and failed on any advisory at all.
+          rc=0
           pip-audit -r requirements.lock --require-hashes --progress-spinner off \
-            --format json -o pip-audit.json; rc=$?
+            --format json -o pip-audit.json || rc=$?
           if [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ]; then exit "$rc"; fi
           pip-audit -r requirements.lock --require-hashes --progress-spinner off --desc on \
             || true
