@@ -253,7 +253,7 @@ Ranked by how likely they are to produce *confident-wrong* rather than merely-wr
 | poppler `pdftoppm` 22.02.0 | ✅ present (page rendering) |
 | Claude Code CLI 2.1.245, subscription auth | ✅ present, probed |
 | `pdfplumber`, `pypdf`, Pydantic | ⬜ to install (free, pip) |
-| **Tesseract** | ❌ **not installed** — `apt` candidate 4.1.1. Needed only for the head-to-head baseline. **Owner action: `sudo apt install tesseract-ocr`** (needs root; I will not sudo unasked). Engine does not depend on it. |
+| **Tesseract** | ❌ **not installed** — `apt` candidate 4.1.1. Needed only for the head-to-head baseline. Install with `sudo apt install tesseract-ocr` (needs root). Engine does not depend on it. |
 
 ---
 
@@ -298,14 +298,14 @@ Built **first**, before the engine, so the number gates every commit:
 4. **Pre-registered kill criteria** (house style): thresholds written down *before* the first run, so a
    disappointing number cannot be retro-fitted into a success.
 5. **Head-to-head vs Tesseract** on the hard cases, same corpus, same metric, published either way.
-6. **Adversarial review** — independent agents tasked to prove the number is inflated and to find
+6. **Adversarial review** — an independent pass tasked to prove the number is inflated and to find
    confident-wrong outputs, before any claim is published.
 
 ---
 
-## 10. Open questions and owner actions
+## 10. Open questions
 
-- **Owner action (optional, 1 min):** `sudo apt install tesseract-ocr` — only needed for the head-to-head
+- **Optional:** `sudo apt install tesseract-ocr` — only needed for the head-to-head
   baseline; nothing else blocks on it.
 - **Open:** whether CORD/SROIE download cleanly without HF auth on this box — tested at corpus-fetch time.
 - **Open:** does subscription-path throughput support a few-hundred-document benchmark in reasonable
