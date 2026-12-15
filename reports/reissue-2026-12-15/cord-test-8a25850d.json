@@ -1,0 +1,1536 @@
+{
+  "run_id": "cord-test-8a25850d",
+  "created_at": "2026-12-15T15:20:22.468107+00:00",
+  "corpus": "cord",
+  "split": "test",
+  "schema_id": "cord_receipt.v2",
+  "schema_version": "cd304ffc8fac8e13",
+  "n_documents": 87,
+  "model": "claude-sonnet-5",
+  "backend": "claude_cli",
+  "sampling_control": "none",
+  "normalisation_spec_hash": "75fa10e0ebd5e84c",
+  "split_manifest_hash": "a3e00f16920a80fe",
+  "certified": true,
+  "certificate": {
+    "schema_id": "cord_receipt.v2",
+    "schema_version": "cd304ffc8fac8e13",
+    "corpus_name": "cord",
+    "alpha": 0.05,
+    "delta": 0.025,
+    "tier": "tier1_practical",
+    "threshold": 0.9183291706793414,
+    "coverage": 1.0,
+    "achieved_risk": 0.020833333333333332,
+    "n_calibration_documents": 32,
+    "n_calibration_fields": 192,
+    "n_accepted": 192,
+    "design_effect": 2.5038,
+    "n_effective": 76.68,
+    "distinct_score_values": 112,
+    "tier1_threshold": 0.9183291706793414,
+    "tier1_coverage": 1.0,
+    "tier3_threshold": null,
+    "tier3_coverage": null,
+    "model": "claude-sonnet-5",
+    "backend": "claude_cli",
+    "normalisation_spec_hash": "75fa10e0ebd5e84c",
+    "split_manifest_hash": "a3e00f16920a80fe",
+    "sampling_control": "none",
+    "scope": "scalar_fields",
+    "evidence_mix": {
+      "ocr": 32
+    },
+    "created_at": "2026-12-15T15:20:22.062887+00:00",
+    "flags": [
+      "Tier 3 (Learn-then-Test) was attempted first and declined on this split: p=0.193711 > delta=0.025: cannot reject risk > alpha [lambda*=0.9442820210630846, thresh accepted=143, errors=0, deff(accepted)=4.4688, n_eff=32, p=0.193711 vs delta=0.025]. Tier 1 issued because the caller allowed it (--allow-tier1).",
+      "delta split 2 ways (Bonferroni) because 2 certifications were attempted on the same calibration split; this certificate holds at delta=0.025, and the joint claim across both holds at delta=0.05",
+      "71 of 71 successful calibration hunter calls did not report which model served them (transcripts cached before Ledger 0.1.1 recorded only the requested id); this certificate therefore binds the requested model id only and cannot pin the served model",
+      "71 of 71 successful calibration mapper calls did not report which model served them (transcripts cached before Ledger 0.1.1 recorded only the requested id); this certificate therefore binds the requested model id only and cannot pin the served model"
+    ],
+    "confidence_model_hash": "4a8239605c286c46",
+    "binding": {
+      "binding_version": 1,
+      "backend": "claude_cli",
+      "hunter_model": "claude-sonnet-5",
+      "mapper_model": "claude-haiku-4-5",
+      "prompt_hash": "b23853ab7c7887df",
+      "use_mapper": true,
+      "fast_path": true,
+      "n_few_shot": 0,
+      "dpi": 200,
+      "ocr": true,
+      "field_priors_hash": null
+    },
+    "reported_models": {}
+  },
+  "certificate_id": "d971d2778216da3b",
+  "n_calibration_outcomes": 192,
+  "calibration_outcomes": [
+    {
+      "doc_id": "cord-pq-cord-train0-0036",
+      "field": "subtotal_price",
+      "confidence": 0.953,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0036",
+      "field": "tax_price",
+      "confidence": 0.953,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0036",
+      "field": "service_price",
+      "confidence": 0.953,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0036",
+      "field": "total_price",
+      "confidence": 0.953,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0036",
+      "field": "cash_price",
+      "confidence": 0.950933,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0036",
+      "field": "change_price",
+      "confidence": 0.950933,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0019",
+      "field": "subtotal_price",
+      "confidence": 0.952213,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0019",
+      "field": "tax_price",
+      "confidence": 0.952213,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0019",
+      "field": "service_price",
+      "confidence": 0.952213,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0019",
+      "field": "total_price",
+      "confidence": 0.954229,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0019",
+      "field": "cash_price",
+      "confidence": 0.954059,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0019",
+      "field": "change_price",
+      "confidence": 0.954229,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0141",
+      "field": "subtotal_price",
+      "confidence": 0.944785,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0141",
+      "field": "tax_price",
+      "confidence": 0.951598,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0141",
+      "field": "service_price",
+      "confidence": 0.951598,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0141",
+      "field": "total_price",
+      "confidence": 0.938942,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0141",
+      "field": "cash_price",
+      "confidence": 0.938719,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0141",
+      "field": "change_price",
+      "confidence": 0.939017,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0085",
+      "field": "subtotal_price",
+      "confidence": 0.954712,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0085",
+      "field": "tax_price",
+      "confidence": 0.954712,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0085",
+      "field": "service_price",
+      "confidence": 0.952892,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0085",
+      "field": "total_price",
+      "confidence": 0.940907,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0085",
+      "field": "cash_price",
+      "confidence": 0.94069,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0085",
+      "field": "change_price",
+      "confidence": 0.952892,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0188",
+      "field": "subtotal_price",
+      "confidence": 0.951801,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0188",
+      "field": "tax_price",
+      "confidence": 0.951801,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0188",
+      "field": "service_price",
+      "confidence": 0.94987,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0188",
+      "field": "total_price",
+      "confidence": 0.95198,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0188",
+      "field": "cash_price",
+      "confidence": 0.951801,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0188",
+      "field": "change_price",
+      "confidence": 0.95198,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0016",
+      "field": "subtotal_price",
+      "confidence": 0.952786,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0016",
+      "field": "tax_price",
+      "confidence": 0.952786,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0016",
+      "field": "service_price",
+      "confidence": 0.950892,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0016",
+      "field": "total_price",
+      "confidence": 0.952961,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0016",
+      "field": "cash_price",
+      "confidence": 0.952786,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0016",
+      "field": "change_price",
+      "confidence": 0.952961,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0062",
+      "field": "subtotal_price",
+      "confidence": 0.951656,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0062",
+      "field": "tax_price",
+      "confidence": 0.951656,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0062",
+      "field": "service_price",
+      "confidence": 0.951656,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0062",
+      "field": "total_price",
+      "confidence": 0.953694,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0062",
+      "field": "cash_price",
+      "confidence": 0.953522,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0062",
+      "field": "change_price",
+      "confidence": 0.953694,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0045",
+      "field": "subtotal_price",
+      "confidence": 0.951665,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0045",
+      "field": "tax_price",
+      "confidence": 0.951665,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0045",
+      "field": "service_price",
+      "confidence": 0.951665,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0045",
+      "field": "total_price",
+      "confidence": 0.939388,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0045",
+      "field": "cash_price",
+      "confidence": 0.939167,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0045",
+      "field": "change_price",
+      "confidence": 0.939778,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0030",
+      "field": "subtotal_price",
+      "confidence": 0.951514,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0030",
+      "field": "tax_price",
+      "confidence": 0.951514,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0030",
+      "field": "service_price",
+      "confidence": 0.951514,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0030",
+      "field": "total_price",
+      "confidence": 0.953557,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0030",
+      "field": "cash_price",
+      "confidence": 0.953385,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0030",
+      "field": "change_price",
+      "confidence": 0.953557,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0077",
+      "field": "subtotal_price",
+      "confidence": 0.918329,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0077",
+      "field": "tax_price",
+      "confidence": 0.949949,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0077",
+      "field": "service_price",
+      "confidence": 0.947947,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0077",
+      "field": "total_price",
+      "confidence": 0.91862,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0077",
+      "field": "cash_price",
+      "confidence": 0.949949,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0077",
+      "field": "change_price",
+      "confidence": 0.922581,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0057",
+      "field": "subtotal_price",
+      "confidence": 0.942197,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0057",
+      "field": "tax_price",
+      "confidence": 0.954381,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0057",
+      "field": "service_price",
+      "confidence": 0.954381,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0057",
+      "field": "total_price",
+      "confidence": 0.942409,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0057",
+      "field": "cash_price",
+      "confidence": 0.942197,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0057",
+      "field": "change_price",
+      "confidence": 0.954381,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0070",
+      "field": "subtotal_price",
+      "confidence": 0.950747,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0070",
+      "field": "tax_price",
+      "confidence": 0.950747,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0070",
+      "field": "service_price",
+      "confidence": 0.950747,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0070",
+      "field": "total_price",
+      "confidence": 0.935992,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0070",
+      "field": "cash_price",
+      "confidence": 0.948586,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0070",
+      "field": "change_price",
+      "confidence": 0.948586,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0176",
+      "field": "subtotal_price",
+      "confidence": 0.942847,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0176",
+      "field": "tax_price",
+      "confidence": 0.949887,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0176",
+      "field": "service_price",
+      "confidence": 0.949887,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0176",
+      "field": "total_price",
+      "confidence": 0.951995,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0176",
+      "field": "cash_price",
+      "confidence": 0.951817,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0176",
+      "field": "change_price",
+      "confidence": 0.951995,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0026",
+      "field": "subtotal_price",
+      "confidence": 0.954287,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0026",
+      "field": "tax_price",
+      "confidence": 0.954287,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0026",
+      "field": "service_price",
+      "confidence": 0.954287,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0026",
+      "field": "total_price",
+      "confidence": 0.954528,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0026",
+      "field": "cash_price",
+      "confidence": 0.954287,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0026",
+      "field": "change_price",
+      "confidence": 0.954287,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0076",
+      "field": "subtotal_price",
+      "confidence": 0.934664,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0076",
+      "field": "tax_price",
+      "confidence": 0.935081,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0076",
+      "field": "service_price",
+      "confidence": 0.948036,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0076",
+      "field": "total_price",
+      "confidence": 0.950219,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0076",
+      "field": "cash_price",
+      "confidence": 0.950035,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0076",
+      "field": "change_price",
+      "confidence": 0.950219,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0080",
+      "field": "subtotal_price",
+      "confidence": 0.941802,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0080",
+      "field": "tax_price",
+      "confidence": 0.954313,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0080",
+      "field": "service_price",
+      "confidence": 0.954313,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0080",
+      "field": "total_price",
+      "confidence": 0.942015,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0080",
+      "field": "cash_price",
+      "confidence": 0.941802,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0080",
+      "field": "change_price",
+      "confidence": 0.938032,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0096",
+      "field": "subtotal_price",
+      "confidence": 0.936519,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0096",
+      "field": "tax_price",
+      "confidence": 0.950105,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0096",
+      "field": "service_price",
+      "confidence": 0.950105,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0096",
+      "field": "total_price",
+      "confidence": 0.93675,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0096",
+      "field": "cash_price",
+      "confidence": 0.952028,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0096",
+      "field": "change_price",
+      "confidence": 0.952205,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0006",
+      "field": "subtotal_price",
+      "confidence": 0.949278,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0006",
+      "field": "tax_price",
+      "confidence": 0.951154,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0006",
+      "field": "service_price",
+      "confidence": 0.949198,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0006",
+      "field": "total_price",
+      "confidence": 0.951334,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0006",
+      "field": "cash_price",
+      "confidence": 0.951154,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0006",
+      "field": "change_price",
+      "confidence": 0.951334,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0054",
+      "field": "subtotal_price",
+      "confidence": 0.941729,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0054",
+      "field": "tax_price",
+      "confidence": 0.954254,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0054",
+      "field": "service_price",
+      "confidence": 0.954254,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0054",
+      "field": "total_price",
+      "confidence": 0.941942,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0054",
+      "field": "cash_price",
+      "confidence": 0.941729,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0054",
+      "field": "change_price",
+      "confidence": 0.954254,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0003",
+      "field": "subtotal_price",
+      "confidence": 0.951375,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0003",
+      "field": "tax_price",
+      "confidence": 0.951375,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0003",
+      "field": "service_price",
+      "confidence": 0.951375,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0003",
+      "field": "total_price",
+      "confidence": 0.951375,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0003",
+      "field": "cash_price",
+      "confidence": 0.950169,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0003",
+      "field": "change_price",
+      "confidence": 0.950169,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0148",
+      "field": "subtotal_price",
+      "confidence": 0.935839,
+      "correct": false
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0148",
+      "field": "tax_price",
+      "confidence": 0.949291,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0148",
+      "field": "service_price",
+      "confidence": 0.949291,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0148",
+      "field": "total_price",
+      "confidence": 0.936072,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0148",
+      "field": "cash_price",
+      "confidence": 0.951244,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0148",
+      "field": "change_price",
+      "confidence": 0.951424,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0047",
+      "field": "subtotal_price",
+      "confidence": 0.952116,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0047",
+      "field": "tax_price",
+      "confidence": 0.952116,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0047",
+      "field": "service_price",
+      "confidence": 0.952116,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0047",
+      "field": "total_price",
+      "confidence": 0.926958,
+      "correct": false
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0047",
+      "field": "cash_price",
+      "confidence": 0.919191,
+      "correct": false
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0047",
+      "field": "change_price",
+      "confidence": 0.926958,
+      "correct": false
+    },
+    {
+      "doc_id": "cord-validation-0034",
+      "field": "subtotal_price",
+      "confidence": 0.951697,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0034",
+      "field": "tax_price",
+      "confidence": 0.951697,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0034",
+      "field": "service_price",
+      "confidence": 0.951697,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0034",
+      "field": "total_price",
+      "confidence": 0.936804,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0034",
+      "field": "cash_price",
+      "confidence": 0.949576,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0034",
+      "field": "change_price",
+      "confidence": 0.949576,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0157",
+      "field": "subtotal_price",
+      "confidence": 0.95241,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0157",
+      "field": "tax_price",
+      "confidence": 0.95241,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0157",
+      "field": "service_price",
+      "confidence": 0.95241,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0157",
+      "field": "total_price",
+      "confidence": 0.954418,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0157",
+      "field": "cash_price",
+      "confidence": 0.954248,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0157",
+      "field": "change_price",
+      "confidence": 0.954418,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0082",
+      "field": "subtotal_price",
+      "confidence": 0.9421,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0082",
+      "field": "tax_price",
+      "confidence": 0.954304,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0082",
+      "field": "service_price",
+      "confidence": 0.954304,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0082",
+      "field": "total_price",
+      "confidence": 0.942312,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0082",
+      "field": "cash_price",
+      "confidence": 0.954304,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0082",
+      "field": "change_price",
+      "confidence": 0.938021,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0021",
+      "field": "subtotal_price",
+      "confidence": 0.949604,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0021",
+      "field": "tax_price",
+      "confidence": 0.949604,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0021",
+      "field": "service_price",
+      "confidence": 0.949604,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0021",
+      "field": "total_price",
+      "confidence": 0.934109,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0021",
+      "field": "cash_price",
+      "confidence": 0.947396,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0021",
+      "field": "change_price",
+      "confidence": 0.947396,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0014",
+      "field": "subtotal_price",
+      "confidence": 0.946392,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0014",
+      "field": "tax_price",
+      "confidence": 0.946392,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0014",
+      "field": "service_price",
+      "confidence": 0.946392,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0014",
+      "field": "total_price",
+      "confidence": 0.932113,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0014",
+      "field": "cash_price",
+      "confidence": 0.94845,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0014",
+      "field": "change_price",
+      "confidence": 0.932113,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0004",
+      "field": "subtotal_price",
+      "confidence": 0.952992,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0004",
+      "field": "tax_price",
+      "confidence": 0.951106,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0004",
+      "field": "service_price",
+      "confidence": 0.951106,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0004",
+      "field": "total_price",
+      "confidence": 0.953166,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0004",
+      "field": "cash_price",
+      "confidence": 0.952992,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-test-0004",
+      "field": "change_price",
+      "confidence": 0.953166,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0098",
+      "field": "subtotal_price",
+      "confidence": 0.936118,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0098",
+      "field": "tax_price",
+      "confidence": 0.936903,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0098",
+      "field": "service_price",
+      "confidence": 0.949515,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0098",
+      "field": "total_price",
+      "confidence": 0.93635,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0098",
+      "field": "cash_price",
+      "confidence": 0.936118,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0098",
+      "field": "change_price",
+      "confidence": 0.949515,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0018",
+      "field": "subtotal_price",
+      "confidence": 0.946622,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0018",
+      "field": "tax_price",
+      "confidence": 0.930722,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0018",
+      "field": "service_price",
+      "confidence": 0.944496,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0018",
+      "field": "total_price",
+      "confidence": 0.946819,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0018",
+      "field": "cash_price",
+      "confidence": 0.946622,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-pq-cord-train0-0018",
+      "field": "change_price",
+      "confidence": 0.946819,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0069",
+      "field": "subtotal_price",
+      "confidence": 0.941781,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0069",
+      "field": "tax_price",
+      "confidence": 0.941781,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0069",
+      "field": "service_price",
+      "confidence": 0.941781,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0069",
+      "field": "total_price",
+      "confidence": 0.941781,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0069",
+      "field": "cash_price",
+      "confidence": 0.951245,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0069",
+      "field": "change_price",
+      "confidence": 0.951245,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0062",
+      "field": "subtotal_price",
+      "confidence": 0.950217,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0062",
+      "field": "tax_price",
+      "confidence": 0.939668,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0062",
+      "field": "service_price",
+      "confidence": 0.950139,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0062",
+      "field": "total_price",
+      "confidence": 0.950401,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0062",
+      "field": "cash_price",
+      "confidence": 0.952061,
+      "correct": true
+    },
+    {
+      "doc_id": "cord-validation-0062",
+      "field": "change_price",
+      "confidence": 0.950401,
+      "correct": true
+    }
+  ],
+  "confidence_model_hash": "4a8239605c286c46",
+  "line_item_certificate": null,
+  "line_item_certificate_id": null,
+  "gate_failures": [],
+  "n_calibration_scores": 192,
+  "metrics": {
+    "n_fields": 1482,
+    "n_documents": 87,
+    "field_exact_match": 0.9574898785425101,
+    "field_exact_match_scalar": 0.9731800766283525,
+    "field_exact_match_line_item": 0.9489583333333333,
+    "false_invention_rate": 0.03389830508474576,
+    "false_invention_by_class": {
+      "line_item": {
+        "rate": 0.05527638190954774,
+        "n_absent": 199.0,
+        "n_invented": 11.0
+      },
+      "scalar": {
+        "rate": 0.014018691588785047,
+        "n_absent": 214.0,
+        "n_invented": 3.0
+      }
+    },
+    "n_absent_gold_fields": 413,
+    "per_field": {
+      "cash_price": {
+        "precision": 0.9636363636363636,
+        "recall": 0.9636363636363636,
+        "f1": 0.9636363636363636,
+        "support": 55.0,
+        "n_predicted": 55.0
+      },
+      "change_price": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 53.0,
+        "n_predicted": 53.0
+      },
+      "line_items[].line_total": {
+        "precision": 0.9831932773109243,
+        "recall": 0.9873417721518988,
+        "f1": 0.9852631578947368,
+        "support": 237.0,
+        "n_predicted": 238.0
+      },
+      "line_items[].name": {
+        "precision": 0.8613445378151261,
+        "recall": 0.8686440677966102,
+        "f1": 0.8649789029535865,
+        "support": 236.0,
+        "n_predicted": 238.0
+      },
+      "line_items[].quantity": {
+        "precision": 0.9818181818181818,
+        "recall": 0.9863013698630136,
+        "f1": 0.9840546697038723,
+        "support": 219.0,
+        "n_predicted": 220.0
+      },
+      "line_items[].unit_price": {
+        "precision": 0.9714285714285714,
+        "recall": 0.9855072463768116,
+        "f1": 0.9784172661870504,
+        "support": 69.0,
+        "n_predicted": 70.0
+      },
+      "service_price": {
+        "precision": 0.75,
+        "recall": 0.9,
+        "f1": 0.8181818181818182,
+        "support": 10.0,
+        "n_predicted": 12.0
+      },
+      "subtotal_price": {
+        "precision": 0.9682539682539683,
+        "recall": 0.9384615384615385,
+        "f1": 0.953125,
+        "support": 65.0,
+        "n_predicted": 63.0
+      },
+      "tax_price": {
+        "precision": 1.0,
+        "recall": 0.9487179487179487,
+        "f1": 0.9736842105263158,
+        "support": 39.0,
+        "n_predicted": 37.0
+      },
+      "total_price": {
+        "precision": 0.9882352941176471,
+        "recall": 0.9767441860465116,
+        "f1": 0.9824561403508771,
+        "support": 86.0,
+        "n_predicted": 85.0
+      }
+    },
+    "expected_calibration_error": 0.39895972868063034,
+    "calibration_bins": [
+      {
+        "bin_lower": 0.0,
+        "bin_upper": 0.1,
+        "n": 392.0,
+        "mean_confidence": 0.055046704081632654,
+        "accuracy": 0.9387755102040817
+      },
+      {
+        "bin_lower": 0.1,
+        "bin_upper": 0.2,
+        "n": 52.0,
+        "mean_confidence": 0.11952138461538463,
+        "accuracy": 0.8846153846153846
+      },
+      {
+        "bin_lower": 0.2,
+        "bin_upper": 0.3,
+        "n": 40.0,
+        "mean_confidence": 0.2680667,
+        "accuracy": 0.925
+      },
+      {
+        "bin_lower": 0.3,
+        "bin_upper": 0.4,
+        "n": 32.0,
+        "mean_confidence": 0.3631195,
+        "accuracy": 0.90625
+      },
+      {
+        "bin_lower": 0.4,
+        "bin_upper": 0.5,
+        "n": 128.0,
+        "mean_confidence": 0.4453631875,
+        "accuracy": 0.9453125
+      },
+      {
+        "bin_lower": 0.5,
+        "bin_upper": 0.6,
+        "n": 60.0,
+        "mean_confidence": 0.5243287999999999,
+        "accuracy": 0.9666666666666667
+      },
+      {
+        "bin_lower": 0.6,
+        "bin_upper": 0.7,
+        "n": 56.0,
+        "mean_confidence": 0.6544245,
+        "accuracy": 1.0
+      },
+      {
+        "bin_lower": 0.7,
+        "bin_upper": 0.8,
+        "n": 124.0,
+        "mean_confidence": 0.7666341935483871,
+        "accuracy": 0.967741935483871
+      },
+      {
+        "bin_lower": 0.8,
+        "bin_upper": 0.9,
+        "n": 76.0,
+        "mean_confidence": 0.8351723684210527,
+        "accuracy": 1.0
+      },
+      {
+        "bin_lower": 0.9,
+        "bin_upper": 1.0,
+        "n": 522.0,
+        "mean_confidence": 0.946275942711314,
+        "accuracy": 0.9731800766283525
+      }
+    ],
+    "validated_but_wrong": {
+      "rate": 0.02054794520547945,
+      "n_validated": 292.0,
+      "n_wrong": 6.0
+    },
+    "distinct_score_values": 449,
+    "alpha": 0.05,
+    "threshold_source": "external_calibration",
+    "certified": true,
+    "threshold": 0.9183291706793414,
+    "coverage": 0.9942528735632183,
+    "selective_risk": 0.02697495183044316,
+    "n_accepted": 519,
+    "n_errors_accepted": 14,
+    "document_stp": {
+      "stp": 0.9770114942528736,
+      "stp_accepted": 1.0,
+      "n_documents": 87.0,
+      "n_silent_failures": 2.0
+    },
+    "coverage_scope": "scalar_fields_only",
+    "n_certified_scope_fields": 522,
+    "line_items": {
+      "certified_granularity": "row",
+      "n_rows_scored": 240,
+      "row_all_cells_correct": 0.8416666666666667,
+      "row_coverage": 0.08333333333333333,
+      "row_selective_risk": 0.0,
+      "n_rows_accepted": 20,
+      "n_rows_accepted_and_wrong": 0,
+      "certified": false,
+      "certificate_id": null,
+      "threshold": null,
+      "n_cells": 960,
+      "exact_match": 0.9489583333333333,
+      "coverage": 0.9625,
+      "selective_risk": 0.047619047619047616,
+      "n_accepted": 924,
+      "n_errors_accepted": 44,
+      "invention_rate": 0.05527638190954774,
+      "gate_failures": [
+        {
+          "gate": "tie_mass",
+          "detail": "only 46 distinct score values across 92 fields (need >= 50); a collapsed score distribution destroys threshold calibration silently"
+        },
+        {
+          "gate": "no_threshold",
+          "detail": "no threshold achieves the target risk on this calibration set"
+        },
+        {
+          "gate": "tier3_not_reachable",
+          "detail": "no threshold certifies at alpha=0.05, delta=0.025 with deff=1.69. Best candidate accepted 57 fields with 6 error(s) -> p=0.976974. It clears the single-threshold bar (<= 0.0125) but NOT the multiplicity-adjusted bar this grid imposes (<= 0.00048077, Holm across 26 candidate thresholds). Tier 3 is out of reach here on multiplicity, not just sample size -- the fix is a pre-registered single-threshold Learn-then-Test (see D-29) and/or more labelled data (a single pre-registered threshold would need about 145 error-free accepted fields). Learn-then-Test (single pre-registered threshold) also declined: p=0.961259 > delta=0.025: cannot reject risk > alpha [lambda*=0.1, thresh accepted=56, errors=6, n_eff=26, p=0.961259 vs delta=0.025]"
+        }
+      ]
+    },
+    "line_item_rows": {
+      "gold_rows": 237,
+      "predicted_rows": 238,
+      "matched_rows": 235,
+      "invented_rows": 3,
+      "missed_rows": 2,
+      "documents_with_exact_row_count": 84,
+      "row_recall": 0.9916,
+      "row_precision": 0.9874
+    }
+  },
+  "cost_usd": 4.290103,
+  "cost_per_1000_docs": 49.3115,
+  "tokens": 1208717,
+  "wall_seconds": 0.88,
+  "cache_hits": 0,
+  "kill_criteria": {
+    "K1": {
+      "criterion": "field exact match on clean native-text documents < 70%",
+      "release_blocker": false,
+      "observed": 0.9574898785425101,
+      "observed_str": "0.9575",
+      "bound": 0.7,
+      "tripped": false
+    },
+    "K2": {
+      "criterion": "certified coverage at alpha=0.05 < 0.30",
+      "release_blocker": false,
+      "observed": 0.9942528735632183,
+      "observed_str": "0.9943",
+      "bound": 0.3,
+      "tripped": false
+    },
+    "K3": {
+      "criterion": "observed selective risk on test exceeds alpha",
+      "release_blocker": true,
+      "observed": 0.02697495183044316,
+      "observed_str": "0.0270",
+      "bound": 0.05,
+      "tripped": false
+    },
+    "K4": {
+      "criterion": "false-invention rate on absent fields > 5%",
+      "release_blocker": true,
+      "observed": 0.03389830508474576,
+      "observed_str": "0.0339",
+      "bound": 0.05,
+      "tripped": false
+    },
+    "K8": {
+      "criterion": "false-invention rate > 5% in ANY field class (K4 per class)",
+      "release_blocker": true,
+      "observed": 0.05527638190954774,
+      "observed_str": "0.0553 (line_item: 11 of 199)",
+      "bound": 0.05,
+      "worst_class": "line_item",
+      "per_class": {
+        "line_item": 0.0553,
+        "scalar": 0.014
+      },
+      "tripped": true
+    },
+    "K6": {
+      "criterion": "validated-but-wrong rate > 10%",
+      "release_blocker": false,
+      "observed": 0.02054794520547945,
+      "observed_str": "0.0205",
+      "bound": 0.1,
+      "tripped": false
+    },
+    "K5": {
+      "criterion": "fails to beat free OCR + rules on the hard-case corpus",
+      "release_blocker": false,
+      "observed": null,
+      "observed_str": "external \u2014 see scripts/head_to_head.py",
+      "tripped": false
+    },
+    "K7": {
+      "criterion": "cost/1000 docs exceeds a paid per-page OCR baseline",
+      "release_blocker": false,
+      "observed": null,
+      "observed_str": "external \u2014 see reported as cost_per_1000_docs; compare against the vendor's rate card",
+      "tripped": false
+    }
+  },
+  "notes": [
+    "Line-item cells did NOT certify; their coverage and selective-risk figures are descriptive only. Scalar certification is unaffected -- the two are calibrated against separate populations on purpose."
+  ]
+}

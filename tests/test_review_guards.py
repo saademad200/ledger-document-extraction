@@ -88,9 +88,9 @@ class TestTableRowsLiveUnderTheScalarGuards:
 
     def _decisions(self, invoice_pdf: Path, evidence_mix: dict[str, int]) -> list[str]:
         schema = self._schema()
-        cert = make_certificate(0.3, schema=schema)
+        cert = make_certificate(0.3, schema=schema, use_mapper=False)
         cert.evidence_mix = evidence_mix
-        tcert = make_certificate(0.0, schema=schema)  # accepts ANY row score, even 0.0
+        tcert = make_certificate(0.0, schema=schema, use_mapper=False)  # accepts any row score
         tcert.scope = "line_item_rows"
         payload = {"total_amount": "1,368.00",
                    "rows": [{"name": "Widget", "amount": "1.00"}]}
@@ -114,7 +114,8 @@ class TestAnEmptyObjectIsAFailedExtraction:
         """`{}` from the backend is not a document with no values; treating it as one made
         every required field a confident null with a corroborated absence."""
         engine = LedgerEngine(invoice_schema, FakeBackend([{}]),
-                              certificate=make_certificate(0.01), use_mapper=False)
+                              certificate=make_certificate(0.01, use_mapper=False),
+                              use_mapper=False)
         result = engine.process(invoice_pdf)
         assert all(f.decision is Decision.FAILED for f in result.fields)
         assert not any(f.decision is Decision.AUTO_ACCEPT for f in result.fields)

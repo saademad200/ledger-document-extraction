@@ -6,6 +6,44 @@ numbers are comparable at all.
 
 ## [Unreleased]
 
+### 2026-12-15 — a certificate is bound to the whole extraction configuration
+
+No normalisation-spec or split change: spec hash `75fa10e0ebd5e84c`, split manifest hashes
+`ac7945e836a5a719` (hard-photos) and `a3e00f16920a80fe` (CORD). Every published number is
+unchanged.
+
+**Fixed (certificate binding).** A certificate was checked against the schema version, the
+normalisation spec and the scoring model's weights, and nothing else. Measured: a cached
+`claude-sonnet-5` transcript relabelled as `claude-sonnet-5-5`, `claude-opus-5-5` or a
+nonexistent model id auto-accepted 21 of 35 fields under the `claude-sonnet-5` certificate.
+The mapper model, the prompts and the switches were not checked either. A certificate now
+names the configuration it was calibrated under (`binding`): backend, requested hunter and
+mapper models, a hash of everything sent to the model apart from the document, and the
+switches that move scores (second reading, fast path, DPI, OCR, worked examples, field
+priors). The engine refuses it on any difference, naming the differing keys. Every field then
+goes to review. A certificate without a binding is refused with "Re-issue needed". See D-37.
+
+**Added.** Each backend reports the model that served each call (`reported_model`), and the
+transcript cache keeps it. Every `DocumentResult` records the configuration and, per call, the
+requested model, the reported model and the backend version (`configuration`, `models`). A
+call served by a model other than the certified one takes its document out of the
+certificate, and so does a call that reports none when the certificate pinned one. That covers
+scalars and line-item rows alike. The HTTP service stops advertising a certificate that has no
+binding, and `/schemas` shows each certificate's configuration. The `DocumentResult` docstring
+no longer claims prompt versions it did not record.
+
+**Re-issued certificates.** `certs/invoice.v1.json` (`5c5a53e5af8331a2` → `d664766642dfacab`)
+and `certs/cord_receipt.v2.json` (`79ab12d94b1d1b86` → `d971d2778216da3b`) were re-issued by
+replaying both headline runs from the transcript cache with model calls blocked (0 calls). All
+their certified values are unchanged: threshold, coverage, risk, counts, design effect and
+evidence mix. Their scoring models are byte-identical, and so are their drift references apart
+from the certificate id. `reports/BASELINE_CERT.json` follows `certs/invoice.v1.json`. The old
+files are kept in `certs/superseded/`, whose README lists every number before and after; the
+replayed reports are in `reports/reissue-2026-12-15/`. The cached transcripts predate the
+reported-model record, so these two certificates bind the requested model id and cannot pin
+the served model, and each says so in its flags. The Claude CLI reports the canonical model
+name rather than a dated snapshot, so a change behind that name is left to drift monitoring.
+
 ### 2026-12-15 — CI gates repaired; pillow and pypdf security upgrades
 
 No normalisation-spec or split change: spec hash `75fa10e0ebd5e84c` and both split manifest

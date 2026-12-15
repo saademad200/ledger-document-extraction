@@ -76,7 +76,28 @@ class TestRegistry:
         certs.mkdir()
         publish_test_certificate(certs, 0.5)
         registry = SchemaRegistry(config_dir, certs)
-        assert registry.describe()[0]["certified"] is True
+        described = registry.describe()[0]
+        assert described["certified"] is True
+        # /schemas says which configuration the guarantee is for, not just that one exists.
+        assert described["certificate"]["configuration"]["hunter_model"] == "claude-sonnet-5"
+
+    def test_a_certificate_from_before_configuration_binding_is_not_advertised(
+        self, config_dir: Path, tmp_path: Path
+    ) -> None:
+        """The engine refuses it on every request, so /schemas must not advertise it."""
+        import json
+
+        from ledger.api import SchemaRegistry
+
+        certs = tmp_path / "certs"
+        certs.mkdir()
+        publish_test_certificate(certs, 0.5)
+        path = certs / "invoice.v1.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        del data["binding"], data["reported_models"]
+        path.write_text(json.dumps(data), encoding="utf-8")
+        registry = SchemaRegistry(config_dir, certs)
+        assert registry.describe()[0]["certified"] is False
 
     def test_a_corrupt_certificate_leaves_the_schema_uncalibrated(
         self, config_dir: Path, tmp_path: Path

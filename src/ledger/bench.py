@@ -237,6 +237,49 @@ class SplitRun:
     # predictions the cell outcomes do -- pooling them would double-count every table in
     # every accuracy figure the benchmark publishes.
     row_outcomes: list[FieldOutcome] = dataclass_field(default_factory=list)
+    # The engine's extraction configuration (what a certificate issued from this run binds).
+    configuration: dict[str, Any] = dataclass_field(default_factory=dict)
+    # Per role: the model ids the backend reported serving successful calls, and how many
+    # successful calls reported none (transcripts cached before the report was recorded).
+    reported_models: dict[str, set[str]] = dataclass_field(default_factory=dict)
+    unreported_calls: dict[str, int] = dataclass_field(default_factory=dict)
+    successful_calls: dict[str, int] = dataclass_field(default_factory=dict)
+
+
+def _served_models_flags(runs: Sequence[SplitRun]) -> tuple[dict[str, list[str]], list[str]]:
+    """What the calibration calls say about the models that served them, and the caveats.
+
+    Pooled over every split the certificate was built from (the scoring model is fitted on
+    one, the threshold chosen on the other): any model that contributed to it is one the
+    certificate describes. A role whose calls reported nothing at all gets no pinned ids,
+    and a flag saying the certificate binds only the requested id.
+    """
+    roles = sorted({r for run in runs for r in run.successful_calls})
+    pinned: dict[str, list[str]] = {}
+    flags: list[str] = []
+    for role in roles:
+        seen = sorted({m for run in runs for m in run.reported_models.get(role, set())})
+        unreported = sum(run.unreported_calls.get(role, 0) for run in runs)
+        total = sum(run.successful_calls.get(role, 0) for run in runs)
+        if seen:
+            pinned[role] = seen
+        if len(seen) > 1:
+            flags.append(
+                f"calibration {role} calls were served by more than one model "
+                f"({', '.join(seen)}); the threshold describes their mixture"
+            )
+        if unreported:
+            flags.append(
+                f"{unreported} of {total} successful calibration {role} calls did not report "
+                f"which model served them (transcripts cached before Ledger 0.1.1 recorded "
+                f"only the requested id)"
+                + (
+                    "; this certificate therefore binds the requested model id only and "
+                    "cannot pin the served model"
+                    if not seen else ""
+                )
+            )
+    return pinned, flags
 
 
 class BenchRunner:
@@ -320,6 +363,9 @@ class BenchRunner:
         total = len(documents)
 
         evidence_mix: dict[str, int] = {}
+        reported_models: dict[str, set[str]] = {}
+        unreported_calls: dict[str, int] = {}
+        successful_calls: dict[str, int] = {}
 
         def one(doc: Document) -> tuple[Document, DocumentResult] | None:
             nonlocal done
@@ -365,6 +411,14 @@ class BenchRunner:
             tokens += result.tokens
             if result.cost_usd == 0.0 and result.fields:
                 cache_hits += 1
+            for role, served in result.models.items():
+                if not served or served.get("failed"):
+                    continue
+                successful_calls[role] = successful_calls.get(role, 0) + 1
+                if served.get("reported"):
+                    reported_models.setdefault(role, set()).add(served["reported"])
+                else:
+                    unreported_calls[role] = unreported_calls.get(role, 0) + 1
 
             doc_outcomes = field_outcomes_from(result, doc.gold, self.schema)
             outcomes.extend(doc_outcomes)
@@ -423,6 +477,10 @@ class BenchRunner:
             evidence_mix=evidence_mix,
             row_stats=row_stats,
             row_outcomes=row_outcomes,
+            configuration=dict(engine.configuration),
+            reported_models=reported_models,
+            unreported_calls=unreported_calls,
+            successful_calls=successful_calls,
         )
 
     def fit_and_certify(
@@ -515,6 +573,15 @@ class BenchRunner:
         n_attempted = 2 if line_thresh_probe else 1
         per_cert_delta = self.delta / n_attempted
 
+        # Both splits ran one engine configuration -- the score was fitted under the same
+        # one the threshold is chosen under -- or the certificate would describe neither.
+        if fit_run.configuration != thresh_run.configuration:
+            raise RuntimeError(
+                "calibration splits ran under different extraction configurations; no "
+                "certificate can describe both"
+            )
+        served_models, served_flags = _served_models_flags([fit_run, thresh_run])
+
         def _certify(
             outcomes: list[FieldOutcome], scope: str,
             fit_outcomes: list[FieldOutcome] | None = None,
@@ -537,6 +604,8 @@ class BenchRunner:
             if cert is not None:
                 cert.evidence_mix = dict(thresh_run.evidence_mix)
                 cert.scope = scope
+                cert.binding = dict(thresh_run.configuration)
+                cert.reported_models = {k: list(v) for k, v in served_models.items()}
                 if scope == "scalar_fields":
                     # Row confidences are a fixed formula; scalar confidences come from the
                     # fitted model, so only the scalar certificate is bound to its weights.
@@ -553,6 +622,8 @@ class BenchRunner:
                         "confidence model was NOT fitted (single-class calibration data); "
                         "scores come from prior weights"
                     )
+                # Last, so a re-issued certificate keeps its earlier flags in their order.
+                cert.flags.extend(served_flags)
             return cert, fails
 
         scalar_thresh = [o for o in thresh_run.outcomes if o.field_class == "scalar"]

@@ -94,9 +94,11 @@ native-text fast path or the full two-pass run was used, and any warnings follow
 
 `--json` prints one `DocumentResult` object. Top-level keys: `doc_id`, `doc_hash`,
 `schema_id`, `schema_version`, `calibrated`, `certificate_id`, `threshold`, `model`,
-`backend`, `normalisation_spec_hash`, `sampling_control`, `n_pages`, `straight_through`,
-`required_tables_block_straight_through`, `n_review`, `cost_usd`, `tokens`, `duration_ms`,
-`fast_path`, `tables`, `warnings`, `created_at`, `fields`.
+`backend`, `models`, `configuration`, `normalisation_spec_hash`, `sampling_control`, `n_pages`,
+`straight_through`, `required_tables_block_straight_through`, `n_review`, `cost_usd`, `tokens`,
+`duration_ms`, `fast_path`, `tables`, `warnings`, `created_at`, `fields`. `configuration` is
+what a certificate is bound to (backend, requested models, prompt hash, switches); `models`
+gives, per call, the model requested and the model the backend reported serving it.
 
 Each entry of `fields` carries `name`, `value`, `decision` (`auto_accept` | `review` |
 `failed`), `confidence`, `signals`, `provenance` (page, character span, bbox, `match_kind`,

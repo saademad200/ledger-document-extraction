@@ -42,6 +42,8 @@ if TYPE_CHECKING:
     from ledger.schema import DocumentSchema
 
 __all__ = [
+    "MAX_PAGES_SENT",
+    "PREFER_NATIVE_PDF",
     "Extraction",
     "Strategy",
     "build_blocks",
@@ -134,6 +136,13 @@ def user_instruction(schema: DocumentSchema, strategy: Strategy) -> str:
 
 # --- content assembly -------------------------------------------------------------------
 
+# How a document becomes content blocks. Named constants rather than bare defaults because a
+# certificate is bound to them (`ledger.binding.prompt_hash`): sending a native PDF as
+# rasterised pages, or capping a long document at a different page count, changes what the
+# model reads, and so the scores a threshold was chosen against.
+PREFER_NATIVE_PDF = True
+MAX_PAGES_SENT = 20
+
 
 def build_blocks(
     ingested: IngestResult,
@@ -141,8 +150,8 @@ def build_blocks(
     strategy: Strategy,
     *,
     few_shot: list[Document] | None = None,
-    prefer_native_pdf: bool = True,
-    max_pages: int = 20,
+    prefer_native_pdf: bool = PREFER_NATIVE_PDF,
+    max_pages: int = MAX_PAGES_SENT,
 ) -> list[ContentBlock]:
     """Assemble the content blocks for one extraction call.
 
@@ -202,7 +211,11 @@ def render_few_shot(examples: list[Document], schema: DocumentSchema) -> str:
 
 @dataclass
 class Extraction:
-    """One strategy's reading of one document."""
+    """One strategy's reading of one document.
+
+    `model` is the id that was REQUESTED; `reported_model` is the id the backend says served
+    the call (None when it did not say). A certificate is checked against the reported one.
+    """
 
     strategy: Strategy
     values: dict[str, Any]
@@ -215,6 +228,8 @@ class Extraction:
     failed: bool = False
     error: str | None = None
     raw_text: str = ""
+    reported_model: str | None = None
+    backend_version: str | None = None
 
     def get(self, field_name: str) -> Any:
         return self.values.get(field_name)
@@ -231,6 +246,8 @@ class Extraction:
             "cached": self.cached,
             "failed": self.failed,
             "error": self.error,
+            "reported_model": self.reported_model,
+            "backend_version": self.backend_version,
         }
 
 
@@ -290,7 +307,8 @@ def extract(
             cost_usd=result.cost_usd, tokens=result.usage.total,
             duration_ms=result.duration_ms, cached=result.cached, failed=True,
             error="backend returned an empty object; treated as a failed extraction",
-            raw_text=result.text,
+            raw_text=result.text, reported_model=result.reported_model,
+            backend_version=result.backend_version,
         )
     if result.structured is None:
         return Extraction(
@@ -298,7 +316,8 @@ def extract(
             cost_usd=result.cost_usd, tokens=result.usage.total,
             duration_ms=result.duration_ms, cached=result.cached, failed=True,
             error="backend returned no structured output and the text could not be parsed",
-            raw_text=result.text,
+            raw_text=result.text, reported_model=result.reported_model,
+            backend_version=result.backend_version,
         )
 
     return Extraction(
@@ -311,4 +330,6 @@ def extract(
         duration_ms=result.duration_ms,
         cached=result.cached,
         raw_text=result.text,
+        reported_model=result.reported_model,
+        backend_version=result.backend_version,
     )

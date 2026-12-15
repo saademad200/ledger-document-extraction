@@ -110,6 +110,12 @@ jobs:
             "tests/test_row_confidence.py::TestMultiplicityAcrossTheTwoCertificates" \
             "tests/test_row_confidence.py::TestK8CatchesWhatThePooledRateHides" -q
 
+      # A certificate is valid only for the exact configuration it names (D-37): another
+      # model, prompt or switch, or a call served by another model, auto-accepts nothing.
+      - name: A certificate covers only its own configuration
+        run: |
+          .venv/bin/python -m pytest tests/test_binding.py -q
+
   packaging:
     name: wheel installs outside the repo
     runs-on: ubuntu-latest

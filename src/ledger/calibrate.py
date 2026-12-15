@@ -78,6 +78,9 @@ class GateFailure:
         return f"{self.gate}: {self.detail}"
 
 
+_ADDED_AFTER_0_1_0 = ("binding", "reported_models")
+
+
 @dataclass
 class CalibrationCertificate:
     """A first-class artifact, not a float in a config.
@@ -125,12 +128,30 @@ class CalibrationCertificate:
     # against. None only on legacy certificates, which the engine refuses: a threshold with
     # no named scoring function is a number with no meaning attached.
     confidence_model_hash: str | None = None
+    # The exact extraction configuration this threshold was calibrated under
+    # (`ledger.binding.extraction_binding`): backend, requested models, prompt hash and the
+    # switches that move scores. Empty only on certificates issued before 0.1.1, which the
+    # engine refuses with "re-issue needed": nothing on them proves they describe the
+    # configuration that is running.
+    binding: dict[str, Any] = field(default_factory=dict)
+    # Per role ("hunter", "mapper"), the model ids the backend REPORTED serving the
+    # calibration calls. Empty for a role when no calibration call reported one -- a
+    # certificate re-issued from transcripts cached before the report was recorded -- and
+    # the certificate then says so in `flags`.
+    reported_models: dict[str, list[str]] = field(default_factory=dict)
 
     @property
     def certificate_id(self) -> str:
         import hashlib
 
-        payload = json.dumps(self.as_dict(), sort_keys=True, default=str)
+        fields = self.as_dict()
+        # Fields added after 0.1.0 are left out while they hold their empty default, so a
+        # certificate issued before they existed keeps the id printed in its file and cited
+        # in its reports -- a refusal that names an id found nowhere cannot be audited.
+        for key in _ADDED_AFTER_0_1_0:
+            if not fields.get(key):
+                fields.pop(key, None)
+        payload = json.dumps(fields, sort_keys=True, default=str)
         return hashlib.sha256(payload.encode()).hexdigest()[:16]
 
     def as_dict(self) -> dict[str, Any]:

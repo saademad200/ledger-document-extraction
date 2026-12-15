@@ -174,7 +174,7 @@ class TestF3UnverifiableFieldsAreNeverAccepted:
     ) -> None:
         junk = {k: "9999" for k in TRUTH}
         engine = LedgerEngine(invoice_schema, FakeBackend([junk, junk]),
-                              certificate=make_certificate(0.01), ocr=False)
+                              certificate=make_certificate(0.01, ocr=False), ocr=False)
         result = engine.process(scanned_invoice_png)
         assert all(f.decision is Decision.REVIEW for f in result.fields)
         assert not result.straight_through
@@ -183,7 +183,7 @@ class TestF3UnverifiableFieldsAreNeverAccepted:
         self, invoice_schema: DocumentSchema, scanned_invoice_png: Path
     ) -> None:
         engine = LedgerEngine(invoice_schema, FakeBackend([dict(TRUTH)]),
-                              certificate=make_certificate(0.01), ocr=False)
+                              certificate=make_certificate(0.01, ocr=False), ocr=False)
         result = engine.process(scanned_invoice_png)
         if any("cannot be anchored" in w for w in result.warnings):
             assert all(f.decision is not Decision.AUTO_ACCEPT for f in result.fields)
@@ -223,7 +223,8 @@ class TestF7ValidationCannotCarryAFieldAlone:
         agreeing_junk = {k: "9999" for k in TRUTH}
         engine = LedgerEngine(
             invoice_schema, FakeBackend([agreeing_junk, agreeing_junk]),
-            certificate=make_certificate(0.01), ocr=False, fast_path=False,
+            certificate=make_certificate(0.01, ocr=False, fast_path=False),
+            ocr=False, fast_path=False,
         )
         result = engine.process(scanned_invoice_png)
         assert all(f.decision is Decision.REVIEW for f in result.fields)
@@ -368,7 +369,7 @@ class TestF1LabelPrefixOwnership:
 
         wrong = dict(TRUTH) | {"total_amount": "5.00"}
         engine = LedgerEngine(invoice_schema, FakeBackend([wrong, wrong]),
-                              certificate=make_certificate(0.01), fast_path=False)
+                              certificate=make_certificate(0.01, fast_path=False), fast_path=False)
         result = engine.process(pdf)
         total = next(f for f in result.fields if f.name == "total_amount")
         assert total.decision is Decision.REVIEW
@@ -488,7 +489,7 @@ class TestF4F5TablesAreNotVouchedFor:
                                      "description": "n"}]}],
         })
         engine = LedgerEngine(schema, FakeBackend([{"total_amount": "1,368.00", "rows": []}]),
-                              certificate=make_certificate(0.01))
+                              certificate=make_certificate(0.01, schema=schema))
         result = engine.process(invoice_pdf)
         assert result.required_tables == ["rows"]
         assert not result.straight_through
@@ -577,7 +578,7 @@ class TestF7TableConfidenceSeesMoreThanTheKey:
                      {"name": "TOTAL", "amount": "888888.00"}],
         }
         engine = LedgerEngine(schema, FakeBackend([payload]),
-                              certificate=make_certificate(0.3))
+                              certificate=make_certificate(0.3, schema=schema))
         result = engine.process(invoice_pdf)
         table = result.tables["rows"]
         assert table["anchored_cells"]["total"] > 0

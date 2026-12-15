@@ -839,3 +839,52 @@ Field exact match and false invention are unchanged. The regression baseline was
 corrected run with this record as the reason; the gate's 0.03 tolerance would have passed the
 change, but a baseline that predates a known instrument fix is not a baseline.
 
+
+## D-37 · A certificate is valid only for the exact configuration it names
+
+D-35 bound a certificate to the scoring model's weights. It left the extraction itself
+unbound: the engine checked schema version, normalisation spec and weights, and nothing about
+which language model produced the readings, which prompts it was given, or which switches were
+on. Measured on 2026-12-15: a cached `claude-sonnet-5` transcript relabelled as
+`claude-sonnet-5-5`, `claude-opus-5-5` or a nonexistent model id auto-accepted 21 of 35 fields
+under the `claude-sonnet-5` certificate, with no refusal. The mapper model was not recorded on
+the certificate at all, and the `DocumentResult` docstring claimed prompt versions were
+recorded when they were not.
+
+A certificate now carries `binding` (`ledger.binding.extraction_binding`): binding version,
+backend, requested hunter and mapper model ids, `prompt_hash`, and the switches that move
+scores (second reading, fast path, DPI, OCR, number of worked examples, field priors). The
+prompt hash covers everything sent to the model apart from the document: both system prompts,
+the rendered per-schema instructions, the worked examples' content, the JSON schema, and how
+pages are assembled (native PDF or rasterised, the page cap). It reads the prompts from
+`ledger.extract` when it runs, as the call does, so what is hashed is what is sent. Settings
+with no effect bind to None (the mapper model and the fast path when the mapper is off), so they
+cannot void a certificate. The engine admits a certificate only if its binding equals the
+running configuration key by key. A difference names every differing key. A certificate with no
+binding is refused with "Re-issue needed". Every result records the configuration.
+
+Admission compares requested ids, and a request is not evidence of which model answered. So
+each backend now reports the model that served each call (`BackendResult.reported_model`:
+`modelUsage` on the Claude CLI, never its `init` event, which echoes the argument; the API's
+`response.model` on the SDK). The transcript cache stores it. It is never back-filled for old
+entries: that would be a guess posing as a measurement. Calibration records the reported ids per
+role (`reported_models`), and each document is checked against them. A call reporting another
+model, or reporting none when the certificate pinned some, takes the document out of the
+certificate: every field goes to review, and the line-item rows are checked against their own
+certificate. A certificate issued from transcripts that never recorded a report pins nothing
+and says so in its flags. For those, the engine can check only the requested id: a call
+reporting a different model is out.
+
+Two things are deliberately not bound:
+- The backend's own version (`claude-code 2.1.x`) is recorded on every call but not bound.
+  Claude Code updates itself every few days, and voiding every certificate on each update would
+  make certificates useless rather than safe.
+- The Claude CLI reports the canonical name it was asked for, not a dated snapshot. A change
+  behind that name is not visible here.
+
+Drift monitoring is the defence for both.
+
+The two published certificates were re-issued by cached replay with model calls blocked. Their
+numbers are unchanged (`certs/superseded/README.md`). A certificate id is a hash of its fields,
+and the new fields are left out of it while empty, so a pre-0.1.1 certificate keeps the id
+printed in its file and in the reports that cite it.

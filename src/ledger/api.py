@@ -273,6 +273,19 @@ class SchemaRegistry:
                     schema.id, model_path.name,
                 )
                 del self.certificates[schema.id]
+            for registry, label in ((self.certificates, "certificate"),
+                                    (self.table_certificates, "line-item certificate")):
+                legacy = registry.get(schema.id)
+                if legacy is not None and not legacy.binding:
+                    # Issued before configuration binding: the engine refuses it on every
+                    # request, so advertising it on /schemas would be advertising a
+                    # guarantee the service will not honour.
+                    logging.getLogger(__name__).warning(
+                        "%s for %s predates configuration binding (models, prompts, "
+                        "switches); the schema is served UNCALIBRATED. Re-issue it with "
+                        "--publish-certs.", label, schema.id,
+                    )
+                    del registry[schema.id]
 
     def describe(self) -> list[dict[str, Any]]:
         out = []
@@ -290,7 +303,7 @@ class SchemaRegistry:
                 "certificate": {
                     "id": cert.certificate_id, "tier": cert.tier, "alpha": cert.alpha,
                     "delta": cert.delta, "coverage": cert.coverage,
-                    "scope": cert.scope,
+                    "scope": cert.scope, "configuration": cert.binding,
                 } if cert else None,
                 # Advertised separately so a caller can see that a schema's scalar fields are
                 # certified while its line items are not -- the common case, and one that a
@@ -299,7 +312,7 @@ class SchemaRegistry:
                 "line_item_certificate": {
                     "id": tcert.certificate_id, "tier": tcert.tier, "alpha": tcert.alpha,
                     "delta": tcert.delta, "coverage": tcert.coverage,
-                    "scope": tcert.scope,
+                    "scope": tcert.scope, "configuration": tcert.binding,
                 } if tcert else None,
             })
         return out
@@ -614,6 +627,10 @@ def build_app(
                 "certificate_id": result.certificate_id,
                 "threshold": result.threshold,
                 "model": result.model,
+                # The configuration the certificate was checked against, and per call the
+                # model requested and the model the backend reported serving it.
+                "configuration": result.configuration,
+                "models": result.models,
                 "normalisation_spec_hash": result.normalisation_spec_hash,
                 "sampling_control": result.sampling_control,
             },
