@@ -112,3 +112,12 @@ The calibration calls these certificates replay were recorded on 2026-08-25 and 
 before the repository's Claude Code memory folder held any file and while
 `~/.claude/CLAUDE.md` was empty, so neither was in them. The cache does not record what else
 that version of the CLI added.
+
+## From 0.1.2
+
+Ledger 0.1.2 isolates every Claude CLI call from the operator's Claude Code context, and the
+transcript cache key of an isolated call differs from the key of the same call made before
+(D-38). Replaying the runs above therefore needs Ledger 0.1.1 (`git checkout v0.1.1`); under
+0.1.2 the replay would make live calls. The re-issued certificates in `certs/` are refused by
+0.1.2, because they were calibrated before Ledger isolated its calls, and they are left
+unchanged until they are recalibrated.

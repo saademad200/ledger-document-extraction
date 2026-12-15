@@ -286,6 +286,14 @@ class SchemaRegistry:
                         "--publish-certs.", label, schema.id,
                     )
                     del registry[schema.id]
+                elif legacy is not None and "context_isolation" not in legacy.binding:
+                    # Calibrated before the CLI calls were isolated: refused the same way.
+                    logging.getLogger(__name__).warning(
+                        "%s for %s was calibrated before Ledger isolated its Claude CLI "
+                        "calls; the schema is served UNCALIBRATED. Recalibrate with "
+                        "--publish-certs.", label, schema.id,
+                    )
+                    del registry[schema.id]
 
     def describe(self) -> list[dict[str, Any]]:
         out = []
@@ -338,7 +346,7 @@ def build_app(
     app = FastAPI(
         title="Ledger",
         summary="Document extraction with certified selective acceptance",
-        version="0.1.1",
+        version="0.1.2",
     )
     app.add_middleware(HardeningMiddleware)
     gate = KeyGate(max_concurrency=max_concurrency, rate_per_minute=rate_per_minute)

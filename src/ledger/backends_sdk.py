@@ -15,7 +15,14 @@ import json
 import time
 from typing import Any
 
-from ledger.backends import BackendError, BackendResult, ContentBlock, TranscriptCache, Usage
+from ledger.backends import (
+    CONTEXT_ISOLATION,
+    BackendError,
+    BackendResult,
+    ContentBlock,
+    TranscriptCache,
+    Usage,
+)
 
 __all__ = ["AnthropicSDKBackend"]
 
@@ -33,6 +40,9 @@ class AnthropicSDKBackend:
     """
 
     name = "anthropic_sdk"
+    # The Messages API receives exactly the request Ledger builds: there is no operator
+    # context for this backend to add, so its calls are isolated by construction (D-38).
+    context_isolation = CONTEXT_ISOLATION
 
     def __init__(
         self,

@@ -13,10 +13,31 @@ against the real CLI, not by reading documentation. Four of them are traps that 
    `assistant` message content blocks.
 2. **Sum all four usage fields.** The system prompt lands in `cache_creation_input_tokens`;
    reading only `input_tokens + output_tokens` under-reports by ~200x.
-3. **Strip `ANTHROPIC_API_KEY` from the environment.** An inherited key silently bills a key
-   instead of the subscription, making the zero-cost claim false with no visible symptom.
+3. **Pass an allowlisted environment, never the parent's.** An inherited `ANTHROPIC_API_KEY`
+   silently bills a key instead of the subscription, making the zero-cost claim false with no
+   visible symptom; inherited `CLAUDE_CODE_*` and session variables change what the CLI sends.
 4. **There is no temperature or seed control.** Any determinism claim on this backend is
    false; reproducibility comes from the transcript cache and provenance says exactly that.
+
+And one rule found by a canary test (2026-12-15, Claude Code 2.1.347), not a probe: **the CLI
+adds the operator's own context to every call** unless it is kept out. With only the flags
+above it adds the user's `~/.claude/CLAUDE.md`, notices from the user's settings, the Claude
+Code memory index for the working folder and the working folder's `CLAUDE.md` and
+`CLAUDE.local.md`. Each is kept out by one setting (`CONTEXT_ISOLATION`):
+
+* `--setting-sources ""` keeps out the CLAUDE.md files, the user's and the project's, and the
+  settings notices. Measured: without it, a CLAUDE.md and a CLAUDE.local.md were loaded from
+  the working folder and from the folder above it; with it, from neither.
+* `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` keeps out the memory index.
+* The environment allowlist keeps out the parent's session and `CLAUDE_CODE_*` variables.
+* The empty folder Ledger owns, as the working folder, is a second guard for any file the CLI
+  reads from its working folder that the flag does not cover, and it keeps the folder path the
+  CLI reports the same for every call.
+
+What remains cannot be removed on a subscription: the account
+email, the date, a line naming the model, and environment details (the folder's path, the
+platform, the shell, the OS version). `--bare` would remove more, and breaks subscription
+sign-in.
 """
 
 from __future__ import annotations
@@ -25,22 +46,31 @@ import base64
 import hashlib
 import json
 import os
+import stat
 import subprocess
+import sys
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
 __all__ = [
+    "CLI_ENV_ALLOWLIST",
+    "CONTEXT_ISOLATION",
     "Backend",
     "BackendError",
     "BackendResult",
     "ClaudeCLIBackend",
+    "IsolationError",
     "TranscriptCache",
     "Usage",
     "document_block",
     "get_backend",
     "image_block",
+    "isolated_env",
+    "ledger_data_dir",
+    "prepare_context_dir",
     "text_block",
 ]
 
@@ -226,6 +256,7 @@ class TranscriptCache:
         json_schema: dict[str, Any] | None,
         model: str,
         backend: str,
+        context_isolation: int = 0,
     ) -> str:
         # Base64 document payloads are hashed rather than embedded so the key stays small,
         # while still being sensitive to any change in the document bytes.
@@ -240,16 +271,19 @@ class TranscriptCache:
             else:
                 digest_blocks.append(b)
 
-        payload = json.dumps(
-            {
-                "blocks": digest_blocks,
-                "system": system,
-                "schema": json_schema,
-                "model": model,
-                "backend": backend,
-            },
-            sort_keys=True,
-        )
+        request: dict[str, Any] = {
+            "blocks": digest_blocks,
+            "system": system,
+            "schema": json_schema,
+            "model": model,
+            "backend": backend,
+        }
+        # Present only when non-zero, so every key written before isolation existed is
+        # unchanged and its entry stays readable, while an isolated call can never be
+        # answered by a transcript recorded with the operator's context in it.
+        if context_isolation:
+            request["context_isolation"] = context_isolation
+        payload = json.dumps(request, sort_keys=True)
         return hashlib.sha256(payload.encode()).hexdigest()
 
     def get(self, key: str) -> BackendResult | None:
@@ -289,6 +323,115 @@ class TranscriptCache:
         return {"entries": len(list(self.root.glob("*.json")))}
 
 
+# --- isolation from the operator's Claude Code context -----------------------------------
+
+# Bumped whenever what keeps the operator's context out of a call changes. It is part of the
+# transcript cache key and of a certificate's binding, so a call made under one level of
+# isolation is never replayed, or certified, as a call made under another.
+CONTEXT_ISOLATION = 1
+
+CONTEXT_DIR_NAME = "cli-context"
+
+# Every variable the nested CLI receives, and why. Everything else in the parent environment
+# is dropped: whatever launched Ledger (a shell, a Claude Code session, the plugin host) can
+# carry CLAUDE_CODE_* and session variables that change what the CLI sends. Only PATH and
+# HOME were needed for sign-in in the 2026-12-15 test; the rest keep the CLI working on
+# setups that test did not cover, and none of them carries the operator's work.
+CLI_ENV_ALLOWLIST: dict[str, str] = {
+    "PATH": "finds the claude binary and the programs it runs (tested)",
+    "HOME": "the folder the CLI reads its sign-in from, ~/.claude (tested)",
+    "CLAUDE_CONFIG_DIR": "where the sign-in is kept when the user moved it from ~/.claude",
+    "CLAUDE_CODE_OAUTH_TOKEN": "sign-in on headless machines (`claude setup-token`)",
+    "LANG": "text encoding of the CLI's input and output",
+    "LC_ALL": "text encoding of the CLI's input and output",
+    "LC_CTYPE": "text encoding of the CLI's input and output",
+    "HTTPS_PROXY": "reaching the API through a proxy",
+    "https_proxy": "reaching the API through a proxy",
+    "HTTP_PROXY": "reaching the API through a proxy",
+    "http_proxy": "reaching the API through a proxy",
+    "NO_PROXY": "reaching the API through a proxy",
+    "no_proxy": "reaching the API through a proxy",
+    "SSL_CERT_FILE": "trusting a proxy's certificate",
+    "NODE_EXTRA_CA_CERTS": "trusting a proxy's certificate",
+    "USER": "macOS: opening the login keychain that holds the sign-in",
+    "LOGNAME": "macOS: opening the login keychain that holds the sign-in",
+    "TMPDIR": "macOS: the per-user temporary folder",
+    "SYSTEMROOT": "Windows: needed by every process",
+    "WINDIR": "Windows: needed by every process",
+    "USERPROFILE": "Windows: the home folder, where the sign-in is kept",
+    "APPDATA": "Windows: per-user settings folder",
+    "LOCALAPPDATA": "Windows: per-user data folder",
+    "TEMP": "Windows: the temporary folder",
+    "TMP": "Windows: the temporary folder",
+}
+
+
+class IsolationError(BackendError):
+    """The folder Ledger runs the CLI in is not safe to run a call in. Never retried."""
+
+
+def isolated_env(parent: Mapping[str, str] | None = None) -> dict[str, str]:
+    """The environment for one CLI call: the allowlisted variables, and memory switched off."""
+    source = os.environ if parent is None else parent
+    env = {k: source[k] for k in CLI_ENV_ALLOWLIST if k in source}
+    env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
+    return env
+
+
+def ledger_data_dir(environ: Mapping[str, str] | None = None) -> Path:
+    """Ledger's own data folder: never the working folder unless the operator says so.
+
+    `LEDGER_DATA_DIR` wins; inside a Claude Code plugin, `CLAUDE_PLUGIN_DATA`; otherwise the
+    platform's per-user data folder.
+    """
+    env = os.environ if environ is None else environ
+    if env.get("LEDGER_DATA_DIR"):
+        return Path(env["LEDGER_DATA_DIR"]).expanduser().absolute()
+    if env.get("CLAUDE_PLUGIN_DATA"):
+        return Path(env["CLAUDE_PLUGIN_DATA"]).expanduser().absolute()
+    if sys.platform == "win32":
+        return Path(env.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "ledger"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "ledger"
+    return Path(env.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "ledger"
+
+
+def prepare_context_dir(path: str | Path) -> Path:
+    """Create the folder a CLI call runs in (0700) and refuse it unless it is empty.
+
+    Checked at the start of every call. The CLI loads context keyed to its working folder,
+    so a file in this folder is something the operator did not mean to send.
+    """
+    folder = Path(path).absolute()
+    if folder.is_symlink():
+        raise IsolationError(
+            f"the folder Ledger runs the Claude CLI in ({folder}) is a symbolic link; "
+            f"Ledger runs calls only in a real folder it created"
+        )
+    folder.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    folder.mkdir(mode=0o700, exist_ok=True)
+    if not folder.is_dir():
+        raise IsolationError(f"{folder} is not a folder; Ledger cannot run a call in it")
+    if os.name == "posix":
+        info = folder.stat()
+        if info.st_uid != os.getuid():
+            raise IsolationError(
+                f"the folder Ledger runs the Claude CLI in ({folder}) belongs to another "
+                f"user; Ledger runs calls only in a folder the current user owns"
+            )
+        if stat.S_IMODE(info.st_mode) != 0o700:
+            folder.chmod(0o700)
+    entries = sorted(os.listdir(folder))
+    if entries:
+        shown = ", ".join(entries[:5]) + (", ..." if len(entries) > 5 else "")
+        raise IsolationError(
+            f"the folder Ledger runs the Claude CLI in ({folder}) is not empty ({shown}). "
+            f"The CLI can read context from its working folder, so Ledger runs no call "
+            f"there until the folder is empty"
+        )
+    return folder
+
+
 # --- CLI backend ------------------------------------------------------------------------
 
 
@@ -297,10 +440,13 @@ class ClaudeCLIBackend:
 
     Deliberately configured as a *completion* backend, not an agent: all tools disabled and
     the system prompt replaced rather than appended. Otherwise the thing being measured is
-    Claude Code, not our engine.
+    Claude Code, not our engine. Each call also runs isolated from the operator's own Claude
+    Code context: an allowlisted environment, no settings sources, auto-memory off, and an
+    empty folder Ledger owns as the working folder (see the module docstring).
     """
 
     name = "claude_cli"
+    context_isolation = CONTEXT_ISOLATION
 
     def __init__(
         self,
@@ -309,11 +455,21 @@ class ClaudeCLIBackend:
         timeout_s: int = 300,
         binary: str = "claude",
         max_retries: int = 2,
+        context_dir: str | Path | None = None,
     ) -> None:
         self.cache = cache if cache is not None else TranscriptCache()
         self.timeout_s = timeout_s
         self.binary = binary
         self.max_retries = max_retries
+        # Resolved at call time, so building a backend creates nothing on disk.
+        self._context_dir = Path(context_dir) if context_dir is not None else None
+
+    @property
+    def context_dir(self) -> Path:
+        """The empty folder every call runs in: under Ledger's data folder, never the cwd."""
+        if self._context_dir is not None:
+            return self._context_dir
+        return ledger_data_dir() / CONTEXT_DIR_NAME
 
     def extract(
         self,
@@ -324,7 +480,8 @@ class ClaudeCLIBackend:
         model: str = "claude-sonnet-5",
     ) -> BackendResult:
         key = TranscriptCache.key(
-            blocks, system=system, json_schema=json_schema, model=model, backend=self.name
+            blocks, system=system, json_schema=json_schema, model=model, backend=self.name,
+            context_isolation=self.context_isolation,
         )
         if (hit := self.cache.get(key)) is not None:
             return hit
@@ -334,6 +491,8 @@ class ClaudeCLIBackend:
             try:
                 result = self._invoke(blocks, system=system, json_schema=json_schema,
                                       model=model)
+            except IsolationError:
+                raise  # the folder will not empty itself between attempts
             except BackendError as exc:
                 last_error = exc
                 if attempt < self.max_retries:
@@ -365,11 +524,13 @@ class ClaudeCLIBackend:
             "--system-prompt", system,         # replace, never append
             "--strict-mcp-config",
             "--no-session-persistence",
+            "--setting-sources", "",           # no user, project or local settings
         ]
         if json_schema is not None:
             cmd += ["--json-schema", json.dumps(json_schema)]
 
-        env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
+        cwd = prepare_context_dir(self.context_dir)
+        env = isolated_env()
 
         started = time.monotonic()
         try:
@@ -380,6 +541,7 @@ class ClaudeCLIBackend:
                 text=True,
                 timeout=self.timeout_s,
                 env=env,
+                cwd=cwd,
             )
         except subprocess.TimeoutExpired as exc:
             raise BackendError(f"claude CLI timed out after {self.timeout_s}s") from exc

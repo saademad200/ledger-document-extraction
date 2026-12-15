@@ -889,7 +889,9 @@ with Claude Code 2.1.347 signed in to a subscription, the CLI sends the account 
 date, a line naming the model and environment details (the working folder's path and git
 status, the platform, the shell, the OS version) on every call. It also sends the user's
 `~/.claude/CLAUDE.md`, notices from the user's settings, and the Claude Code memory index for
-the working folder when one exists. A `CLAUDE.md` in the working folder was not loaded. In
+the working folder when one exists. A `CLAUDE.md` in the working folder was not loaded in the
+first tests that day; after the CLI was reinstalled later the same day, still reporting
+2.1.347, it was, and so was a `CLAUDE.local.md` (D-38). In
 tests that day, `--setting-sources ""` with `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` kept out the
 user's CLAUDE.md, the notices and the memory index. The email, the date and the environment
 details stayed, and `--bare` breaks subscription sign-in. The calibration calls behind the
@@ -901,3 +903,59 @@ The two published certificates were re-issued by cached replay with model calls 
 numbers are unchanged (`certs/superseded/README.md`). A certificate id is a hash of its fields,
 and the new fields are left out of it while empty, so a pre-0.1.1 certificate keeps the id
 printed in its file and in the reports that cite it.
+
+## D-38 · Each Claude CLI call runs isolated from the operator's Claude Code context
+
+D-37 left a gap it named: the prompt hash covers what Ledger sends, and the Claude CLI added the
+operator's own context to every call. Measured on 2026-12-15 with Claude Code 2.1.347 signed in
+to a subscription, a call made the 0.1.1 way carried the user's `~/.claude/CLAUDE.md`, notices
+from the user's settings, the Claude Code memory index for the working folder when one existed
+and, after the CLI was reinstalled later that day, the working folder's `CLAUDE.md` and
+`CLAUDE.local.md`. A certificate calibrated from one folder could therefore be applied to calls
+carrying a different operator's instructions.
+
+Each call now runs with four things in place (`ledger.backends`):
+- `--setting-sources ""`: no user, project or local settings. This is what keeps the CLAUDE.md
+  files out, the user's and the project's, as well as the settings notices. The CLI reads
+  CLAUDE.md files from the working folder and every folder above it. Measured on 2026-12-15
+  with 2.1.347: without the flag, a `CLAUDE.md` and a `CLAUDE.local.md` were loaded from the
+  working folder (1,089 input tokens) and from the folder above it (1,094); with it, from
+  neither (578 and 582).
+- `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`: no memory index.
+- An environment allowlist (`CLI_ENV_ALLOWLIST`), not the parent's environment minus one key.
+  Whatever launched Ledger (a shell, a Claude Code session, the plugin host) can carry
+  `CLAUDE_CODE_*` and session variables. Sign-in needed only `PATH` and `HOME`; every other
+  entry has its reason beside it, and `ANTHROPIC_API_KEY` stays out (it would bill a key
+  instead of the subscription).
+- An empty working folder that Ledger owns: `cli-context` in Ledger's data folder
+  (`LEDGER_DATA_DIR`, else `CLAUDE_PLUGIN_DATA`, else the platform's per-user data folder),
+  never the folder Ledger was started from. It is created with mode 0700, a symbolic link or a
+  folder owned by another user is refused, and a call refuses to start if the folder holds
+  anything. This is a second guard, for any file the CLI reads from its working folder that
+  the flag does not cover. The folder is the same for every call, so the folder path in the
+  CLI's environment block does not vary between calls.
+
+`scripts/check_cli_isolation.py` checks this against the real CLI. It needs a positive
+control: the echo must name the folder the call ran in, or a missing marker could mean only
+that the model left part of its context out of the echo. A second call puts Ledger's data
+folder inside a folder holding a canary `CLAUDE.md` and `CLAUDE.local.md`, directly above the
+folder the call runs in, so the script fails if the flag stops keeping them out. On 2026-12-15
+both calls passed, at 578 and 583 input tokens, against 1,084 for the same call made the 0.1.1
+way.
+
+What the CLI still adds cannot be removed on a subscription: the account email, the date, a
+line naming the model, and environment details (the folder path, the platform, the shell, the
+OS version). `--bare` and `CLAUDE_CODE_SIMPLE=1` would remove more, and both break subscription
+sign-in. They are stated as a limit.
+
+`context_isolation` (now 1) is bound twice. It is part of the transcript cache key when it is
+not zero, so an isolated call is never answered from a transcript recorded without isolation,
+while keys written before keep their old value and their entries stay readable. And it is a key
+of the certificate binding (binding version 2), so a certificate calibrated before isolation is
+refused with that reason. Both published certificates are refused on these grounds and left
+unchanged, because editing them would change their ids. They were calibrated before Ledger
+isolated its calls. When those calls were recorded, the Claude Code memory index did not exist
+and `~/.claude/CLAUDE.md` was empty, but not everything the August CLI added was recorded. No
+exception is made for them: an exception argued from evidence costs more to keep correct than
+a few days in which every field goes to review.
+
