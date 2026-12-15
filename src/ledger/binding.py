@@ -16,7 +16,7 @@ refuses the certificate and every field goes to review, with the differing keys 
 What is bound, and what deliberately is not:
 
 * bound -- the backend, the requested hunter and mapper model ids, a hash of everything
-  sent to the model apart from the document itself (both system prompts, the rendered
+  Ledger sends to the model apart from the document itself (both system prompts, the rendered
   instructions, the worked examples, the JSON schema, how pages are assembled), and the
   switches that move scores: second reading, fast path, DPI, OCR, number of worked examples,
   field priors. Schema version, normalisation spec and scoring-model hash were already bound
@@ -27,6 +27,9 @@ What is bound, and what deliberately is not:
   updates itself every few days; voiding every certificate on each update would make the
   certificate useless rather than safe. It is kept on every result for audit, and drift
   monitoring (`ledger.drift`) is the defence against a change it causes.
+* not covered -- what the Claude CLI adds to each call on its own: the account email, the
+  date, environment details and, unless they are kept out, the user's `~/.claude/CLAUDE.md`,
+  settings notices and memory index. The hash is of what Ledger sends. See D-37.
 """
 
 from __future__ import annotations
@@ -69,7 +72,9 @@ def prompt_hash(
     few_shot: Sequence[Document] | None,
     use_mapper: bool,
 ) -> str:
-    """Hash of everything sent to the model except the document's own pages.
+    """Hash of everything Ledger sends to the model except the document's own pages.
+
+    The Claude CLI adds context of its own to each call, which this does not cover (D-37).
 
     The mapper's prompt is included only when the mapper runs: a prompt that is never sent
     cannot move a score, and binding it would void certificates for no reason.

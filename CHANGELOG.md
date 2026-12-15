@@ -4,7 +4,10 @@ All notable changes to Ledger. Any change to the normalisation spec or the split
 recorded here with the old and new hash, because those two things decide whether two accuracy
 numbers are comparable at all.
 
-## [Unreleased]
+## [0.1.1] — 2026-12-15
+
+The first tagged release. Version 0.1.0 was never tagged or released, so every entry below,
+back to the first, ships in 0.1.1.
 
 ### 2026-12-15 — a certificate is bound to the whole extraction configuration
 
@@ -18,7 +21,7 @@ normalisation spec and the scoring model's weights, and nothing else. Measured: 
 nonexistent model id auto-accepted 21 of 35 fields under the `claude-sonnet-5` certificate.
 The mapper model, the prompts and the switches were not checked either. A certificate now
 names the configuration it was calibrated under (`binding`): backend, requested hunter and
-mapper models, a hash of everything sent to the model apart from the document, and the
+mapper models, a hash of everything Ledger sends to the model apart from the document, and the
 switches that move scores (second reading, fast path, DPI, OCR, worked examples, field
 priors). The engine refuses it on any difference, naming the differing keys. Every field then
 goes to review. A certificate without a binding is refused with "Re-issue needed". See D-37.
@@ -43,6 +46,18 @@ replayed reports are in `reports/reissue-2026-12-15/`. The cached transcripts pr
 reported-model record, so these two certificates bind the requested model id and cannot pin
 the served model, and each says so in its flags. The Claude CLI reports the canonical model
 name rather than a dated snapshot, so a change behind that name is left to drift monitoring.
+
+**Limit: the Claude CLI adds context that the binding does not cover.** The prompt hash covers
+what Ledger sends. In this release Ledger does not stop the Claude CLI from adding context of
+its own to each call. Measured on 2026-12-15 with Claude Code 2.1.347 signed in to a
+subscription: the CLI adds the account email, the date, a line naming the model, and
+environment details (the working folder's path and git status, the platform, the shell and the
+OS version) to every call. It also adds the user's `~/.claude/CLAUDE.md`, notices from the
+user's settings, and the user's Claude Code memory index when the working folder has one. A
+`CLAUDE.md` in the working folder was not loaded. The calibration calls behind both published
+certificates were recorded on 2026-08-25 and 2026-08-26, before the repository's memory folder
+held any file and while `~/.claude/CLAUDE.md` was empty. The cache does not record what else
+that version of the CLI added.
 
 ### 2026-12-15 — CI gates repaired; pillow and pypdf security upgrades
 
@@ -363,6 +378,10 @@ gain without saying so would be taking credit for repairing our own instrument.
   size (D-29); the pre-registered single-threshold Learn-then-Test that would fix it is
   specified and not yet built.
 - **Not measured:** handwriting, and multiple documents on one page.
+- **The Claude CLI adds context of its own to each call.** It always adds the account email,
+  the date and environment details. It adds the user's `~/.claude/CLAUDE.md`, settings notices
+  and the memory index for the working folder unless they are kept out. The certificate
+  binding does not cover any of them (D-37).
 
 ### Spec hashes
 | Date | `spec_hash` | Change |

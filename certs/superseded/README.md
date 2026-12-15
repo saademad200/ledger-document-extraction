@@ -11,7 +11,7 @@ as `claude-sonnet-5-5`, `claude-opus-5-5` or a model id that does not exist auto
 35 fields under the `claude-sonnet-5` certificate, and nothing was refused. The prompts, the
 mapper model and the switches that move scores were not checked either. A certificate is now
 valid only for the exact configuration it names: the backend, the requested hunter and mapper
-models, a hash of everything sent to the model apart from the document, and the switches
+models, a hash of everything Ledger sends to the model apart from the document, and the switches
 (second reading, fast path, DPI, OCR, worked examples, field priors). Changing any of them voids
 it until it is recalibrated. See `docs/DECISIONS.md` D-37.
 
@@ -106,3 +106,9 @@ This has a limit even for new certificates. The Claude CLI reports the canonical
 was asked for (`claude-sonnet-5`), not a dated snapshot. A change the provider makes behind that
 name is therefore invisible to this check. Drift monitoring (`ledger drift`, against
 `<id>.scores.json`) is the defence for that case.
+
+The prompt hash covers what Ledger sends, not what the Claude CLI adds to each call (D-37).
+The calibration calls these certificates replay were recorded on 2026-08-25 and 2026-08-26,
+before the repository's Claude Code memory folder held any file and while
+`~/.claude/CLAUDE.md` was empty, so neither was in them. The cache does not record what else
+that version of the CLI added.

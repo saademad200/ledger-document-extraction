@@ -854,9 +854,9 @@ recorded when they were not.
 A certificate now carries `binding` (`ledger.binding.extraction_binding`): binding version,
 backend, requested hunter and mapper model ids, `prompt_hash`, and the switches that move
 scores (second reading, fast path, DPI, OCR, number of worked examples, field priors). The
-prompt hash covers everything sent to the model apart from the document: both system prompts,
-the rendered per-schema instructions, the worked examples' content, the JSON schema, and how
-pages are assembled (native PDF or rasterised, the page cap). It reads the prompts from
+prompt hash covers everything Ledger sends to the model apart from the document: both system
+prompts, the rendered per-schema instructions, the worked examples' content, the JSON schema,
+and how pages are assembled (native PDF or rasterised, the page cap). It reads the prompts from
 `ledger.extract` when it runs, as the call does, so what is hashed is what is sent. Settings
 with no effect bind to None (the mapper model and the fast path when the mapper is off), so they
 cannot void a certificate. The engine admits a certificate only if its binding equals the
@@ -883,6 +883,19 @@ Two things are deliberately not bound:
   behind that name is not visible here.
 
 Drift monitoring is the defence for both.
+
+Not covered by the prompt hash: what the Claude CLI adds to each call. Measured on 2026-12-15
+with Claude Code 2.1.347 signed in to a subscription, the CLI sends the account email, the
+date, a line naming the model and environment details (the working folder's path and git
+status, the platform, the shell, the OS version) on every call. It also sends the user's
+`~/.claude/CLAUDE.md`, notices from the user's settings, and the Claude Code memory index for
+the working folder when one exists. A `CLAUDE.md` in the working folder was not loaded. In
+tests that day, `--setting-sources ""` with `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` kept out the
+user's CLAUDE.md, the notices and the memory index. The email, the date and the environment
+details stayed, and `--bare` breaks subscription sign-in. The calibration calls behind the
+published certificates were recorded on 2026-08-25 and 2026-08-26, before the repository's
+memory folder held any file and while `~/.claude/CLAUDE.md` was empty. The cache does not
+record what else that version of the CLI added.
 
 The two published certificates were re-issued by cached replay with model calls blocked. Their
 numbers are unchanged (`certs/superseded/README.md`). A certificate id is a hash of its fields,

@@ -207,6 +207,13 @@ result also records which model the backend reported serving each call. On the C
 that is the canonical model name rather than a dated snapshot, so a change behind the same
 name is a job for drift monitoring (`ledger drift`), not for this check.
 
+The binding covers what Ledger sends, not what the Claude CLI adds to each call, and 0.1.1 does
+not keep the additions out. The CLI adds the account email, the date and environment details
+(folder path, git status, OS, shell) to every call. It also adds the user's
+`~/.claude/CLAUDE.md`, notices from the user's settings, and the Claude Code memory index for
+the working folder when one exists. A `CLAUDE.md` in the working folder is not loaded. Measured
+with Claude Code 2.1.347; the CHANGELOG has the details.
+
 Certification also **refuses rather than degrades** when any health gate fails, each gate
 corresponding to a documented way these guarantees silently break:
 
