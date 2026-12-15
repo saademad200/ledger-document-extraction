@@ -5,6 +5,21 @@ description = "Config-driven document extraction with certified selective accept
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
+authors = [{ name = "Saad" }]
+keywords = [
+    "document-extraction", "invoice-extraction", "receipt-ocr", "idp", "structured-output",
+    "confidence-calibration", "conformal-prediction", "selective-prediction", "provenance", "llm",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Text Processing",
+    "Typing :: Typed",
+]
 dependencies = [
     "pydantic>=2.7",
     "pdfplumber>=0.11",

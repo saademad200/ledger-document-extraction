@@ -3,12 +3,23 @@ __pycache__/
 *.py[cod]
 .venv/
 venv/
+env/
 *.egg-info/
+.eggs/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.tox/
+.nox/
 dist/
 build/
+pip-wheel-metadata/
+htmlcov/
+coverage.xml
+.coverage.*
+.benchmarks/
+.ipynb_checkpoints/
+pip-audit.json
 
 # Data & artifacts (never commit client documents or corpora)
 data/raw/
@@ -20,19 +31,33 @@ out/
 .cache/
 .ledger_cache/
 
-# The owner's build brief. Carries internal ops paths and commercial floors, and this
-# repository is intended to become a public portfolio showcase.
+# Local working notes, never committed
 prompt.txt
 
-# Secrets
+# Secrets and local environment files
 .env
+.env.*
+!.env.example
 *.key
+*.pem
 credentials.json
+secrets/
 
 # OS
 .DS_Store
+Thumbs.db
 
-# Confidential business docs — never track in the code repo
+# Editors and local tooling
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.claude/
+
+# Binary office documents do not belong in the code repo
 docs/*.pptx
+
+# Test and coverage output
 .hypothesis/
 .coverage
