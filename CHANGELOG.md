@@ -4,6 +4,36 @@ All notable changes to Ledger. Any change to the normalisation spec or the split
 recorded here with the old and new hash, because those two things decide whether two accuracy
 numbers are comparable at all.
 
+## [Unreleased]
+
+### 2026-12-15 — pre-registration for calibrating the invoice schema on native-text PDFs
+
+No normalisation-spec or split-policy change: spec hash `75fa10e0ebd5e84c`. No published number
+changes, and no model call was made on the new corpora.
+
+**Added.** `docs/preregistration/P2-native-invoices.md` fixes, before any model call, how the
+invoice schema will be calibrated on native-text PDFs and what counts as success. A refusal is
+published as readily as a certificate.
+
+- `scripts/make_native_corpus.py` generates 380 synthetic native-text invoices with difficulty
+  that occurs in real native invoices, from seed 20261215: train 231, cal 74, test 75, split
+  manifest hash `bbf70019f34cfcca`. It is byte-deterministic (reportlab invariant mode), and
+  the build stops if any gold value is not printed or does not mean the generator's own value
+  under the schema's normalisation.
+- `scripts/fetch_zugferd.py` and `data/locks/zugferd-corpus.lock.json` fetch a held-out set
+  from github.com/ZUGFeRD/corpus (Apache-2.0) at a pinned commit, refusing any file whose
+  SHA-256 differs: 41 distinct scenarios, mostly German sample invoices from software vendors,
+  with 236 scored gold values. The PDFs are never committed.
+- `tests/test_native_corpus.py` (21 tests) fails if the generator differs from the
+  pre-registered one by a single byte.
+
+**Found.** `scripts/make_corpus.py` is not byte-deterministic, though its docstring says it is:
+reportlab writes a timestamp into each PDF, so a rebuild of the clean synthetic set gives split
+manifest hash `655ecdeed8ec90b2`, not the recorded `2bb1d2f8434a568b`. Runs on the corpora
+already on disk are unaffected, because `Corpus.from_manifest` checks every file against its
+recorded hash. Whether a `--hard` rebuild reproduces the photograph corpus was not checked.
+The generator is left unchanged here.
+
 ## [0.1.2] — 2026-12-15
 
 ### 2026-12-15 — each Claude CLI call is isolated from the operator's Claude Code context
