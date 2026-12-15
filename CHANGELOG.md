@@ -6,6 +6,39 @@ numbers are comparable at all.
 
 ## [Unreleased]
 
+### 2026-12-15 — CI gates repaired; pillow and pypdf security upgrades
+
+No normalisation-spec or split change: spec hash `75fa10e0ebd5e84c` and both split manifest
+hashes are unchanged, so every published number stays comparable.
+
+**Fixed (CI).** No CI run on record has passed (the 40 most recent, back to 2026-08-25). On
+the latest, three jobs failed, none of them for a regression.
+The accuracy gate picked its candidate report by file mtime, which is arbitrary on a fresh
+checkout, so it compared the baseline against a superseded report (spec `4250bb3146941889`).
+CI now names the candidate (`reports/certified/hard-photos-test-5ea0d50f.json`), a named
+candidate that is missing fails the job, and the unnamed default orders by the report's own
+`created_at`. The quality jobs installed an unpinned `.[dev]`, so strict mypy ran on newer
+tools than any developer and without the `[api]` extra. The three jobs that run the code
+(quality, harness integrity, regression gate) and `make setup` now install from `uv.lock` with
+`--locked` (dev + api). `uv.lock` had not been regenerated when `hypothesis` joined the dev
+extra, and now is. Starlette's test client needs `httpx2` (or `httpx`), which no extra declared
+and which had only ever been installed by hand; `httpx2` is now in the dev extra, so the 47 API
+tests run in CI instead of being skipped. The dependency-audit step ran under `bash -e`, so
+`pip-audit`'s exit 1 ended the step before the severity gate could decide; the exit code is now
+captured.
+
+**Security.** pillow 12.3.0 → 13.0.0 and pypdf 6.16.2 → 6.21.4 (the newest 6.x, which fixes all
+26 pypdf advisories, so pypdf 7 was not taken). This clears the 68 advisories pip-audit
+reported against `requirements.lock`, which the severity gate rates 4 CRITICAL, 15 HIGH and 49
+MEDIUM. Checked before accepting, with model calls blocked: both headline runs
+(`certified/hard-photos-test-5ea0d50f`, `certified/cord-test-94f80d51`) replay from the
+transcript cache with no cache misses, and no report value changes except the run id,
+timestamps and the timestamp-derived certificate id. All 1,099 local corpus documents read
+identically under both versions (page counts, page boxes, text-layer tokens and coordinates,
+image dimensions), as do 25 page renders. On an 8-document sample, `scripts/make_corpus.py
+--hard` writes byte-identical images; its PDFs differ between any two runs only in reportlab's
+creation date and file ID, with or without the upgrade.
+
 ### 2026-09-03 — the bound audited, the certificate bound to its model, provenance boundaries
 
 **Fixed (statistical validity, D-34).** An internal validity audit of the Learn-then-Test

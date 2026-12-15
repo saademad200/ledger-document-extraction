@@ -11,9 +11,8 @@ help:  ## show this help
 	@grep -hE '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
 		| awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
 
-setup:  ## create the venv and install with dev extras
-	uv venv .venv
-	uv pip install --python .venv/bin/python -e ".[dev]"
+setup:  ## create the venv from uv.lock with the dev and api extras (what CI installs)
+	uv sync --locked --inexact --extra dev --extra api
 
 lint:  ## ruff
 	$(PY) -m ruff check src tests scripts

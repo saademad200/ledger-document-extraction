@@ -93,7 +93,7 @@ is a schema and a few labelled samples, with no engine code: see
 <summary>Development setup, optional extras and Docker</summary>
 
 ```bash
-make setup                 # uv venv + dev extras
+make setup                 # .venv from uv.lock, dev + api extras (as CI)
 make check                 # lint, strict types, tests (no model calls)
 ```
 
