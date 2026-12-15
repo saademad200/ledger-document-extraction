@@ -215,10 +215,11 @@ that is the canonical model name rather than a dated snapshot, so a change behin
 name is a job for drift monitoring (`ledger drift`), not for this check.
 
 The binding covers what Ledger sends. Ledger also keeps the operator's own Claude Code context
-out of each call: every call runs with no settings sources, with auto-memory off, with an
-allowlisted environment and in an empty folder Ledger owns, so the user's `~/.claude/CLAUDE.md`,
-the working folder's `CLAUDE.md` and `CLAUDE.local.md`, settings notices and the memory index
-stay out. `scripts/check_cli_isolation.py` checks this against the real CLI. The CLI still adds
+out of each call. No settings sources keeps out the user's `~/.claude/CLAUDE.md`, the `CLAUDE.md`
+and `CLAUDE.local.md` files of the working folder and the folders above it, and settings
+notices; auto-memory off keeps out the memory index; an allowlisted environment keeps out the
+parent's session variables; and every call runs in an empty folder Ledger owns.
+`scripts/check_cli_isolation.py` checks this against the real CLI. The CLI still adds
 the account email, the date and environment details (the isolation folder's path, OS, shell)
 to every call; on a subscription these cannot be removed. Measured with Claude Code 2.1.347;
 D-38 has the details.

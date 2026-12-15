@@ -436,7 +436,7 @@ class TestCalibrationRecordsWhatItRan:
         expected = extraction_binding(
             invoice_schema, backend="fake", hunter_model="claude-sonnet-5",
             mapper_model="claude-haiku-4-5", few_shot=None, use_mapper=True,
-            fast_path=False, dpi=200, ocr=True, field_priors=None)
+            fast_path=False, dpi=200, ocr=True, field_priors=None, context_isolation=1)
         assert run.configuration == expected
         assert run.reported_models == {"hunter": {"claude-sonnet-5"},
                                        "mapper": {"claude-haiku-4-5"}}

@@ -23,9 +23,18 @@ And one rule found by a canary test (2026-12-15, Claude Code 2.1.347), not a pro
 adds the operator's own context to every call** unless it is kept out. With only the flags
 above it adds the user's `~/.claude/CLAUDE.md`, notices from the user's settings, the Claude
 Code memory index for the working folder and the working folder's `CLAUDE.md` and
-`CLAUDE.local.md`. `--setting-sources ""`, the environment
-variable `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` and an empty working folder that Ledger owns keep
-those out (`CONTEXT_ISOLATION`). What remains cannot be removed on a subscription: the account
+`CLAUDE.local.md`. Each is kept out by one setting (`CONTEXT_ISOLATION`):
+
+* `--setting-sources ""` keeps out the CLAUDE.md files, the user's and the project's, and the
+  settings notices. Measured: without it, a CLAUDE.md and a CLAUDE.local.md were loaded from
+  the working folder and from the folder above it; with it, from neither.
+* `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` keeps out the memory index.
+* The environment allowlist keeps out the parent's session and `CLAUDE_CODE_*` variables.
+* The empty folder Ledger owns, as the working folder, is a second guard for any file the CLI
+  reads from its working folder that the flag does not cover, and it keeps the folder path the
+  CLI reports the same for every call.
+
+What remains cannot be removed on a subscription: the account
 email, the date, a line naming the model, and environment details (the folder's path, the
 platform, the shell, the OS version). `--bare` would remove more, and breaks subscription
 sign-in.

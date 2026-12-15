@@ -331,7 +331,7 @@ class TestCertificatesFromBeforeIsolation:
         binding = extraction_binding(
             invoice_schema, backend="claude_cli", hunter_model=MODEL,
             mapper_model="claude-haiku-4-5", few_shot=None, use_mapper=True, fast_path=True,
-            dpi=200, ocr=True, field_priors=None,
+            dpi=200, ocr=True, field_priors=None, context_isolation=CONTEXT_ISOLATION,
         )
         assert binding["context_isolation"] == CONTEXT_ISOLATION == 1
         assert binding["binding_version"] == BINDING_VERSION == 2
@@ -362,6 +362,30 @@ class TestCertificatesFromBeforeIsolation:
         refusal = " ".join(engine.process(invoice_pdf).warnings)
         assert "calibrated before Ledger isolated" in refusal
         assert "hunter_model: calibrated 'claude-opus-5-5'" in refusal
+
+    def test_both_shipped_backends_declare_their_isolation(self) -> None:
+        from ledger.backends_sdk import AnthropicSDKBackend
+
+        assert ClaudeCLIBackend.context_isolation == CONTEXT_ISOLATION
+        assert AnthropicSDKBackend.context_isolation == CONTEXT_ISOLATION
+
+    def test_a_backend_that_declares_no_isolation_binds_zero_and_is_refused(
+        self, invoice_schema: DocumentSchema, invoice_pdf: Path, perfect_extraction: dict
+    ) -> None:
+        """Its certificate must not claim an isolation its calls never had, and an isolated
+        certificate must not be applied to its calls."""
+
+        class Undeclared(FakeBackend):
+            context_isolation = 0
+
+        backend = Undeclared([perfect_extraction])
+        engine = LedgerEngine(invoice_schema, backend,
+                              certificate=make_certificate(0.01, use_mapper=False),
+                              use_mapper=False)
+        assert engine.configuration["context_isolation"] == 0
+        assert not engine.calibrated
+        assert "context_isolation: calibrated 1, running 0" in " ".join(
+            engine.process(invoice_pdf).warnings)
 
     @pytest.mark.parametrize("name", ["invoice.v1.json", "cord_receipt.v2.json"])
     def test_the_published_certificates_wait_for_recalibration(self, name: str) -> None:

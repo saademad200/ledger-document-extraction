@@ -6,9 +6,11 @@ Ledger 0.1.1 let the Claude CLI add the operator's own context to every call: th
 `~/.claude/CLAUDE.md`, the working folder's `CLAUDE.md` and `CLAUDE.local.md`, notices from the
 user's settings and the Claude Code memory index. From 0.1.2 each call runs with no settings
 sources, with auto-memory off, with an allowlisted environment and in an empty folder Ledger
-owns. Checked against Claude Code 2.1.347 with `scripts/check_cli_isolation.py`: Ledger's call
-took 578 input tokens and carried none of that context, while the same call made the 0.1.1 way
-took 1,084 and carried the project's `CLAUDE.md`, the user's `CLAUDE.md` and a settings notice.
+owns. No settings sources (`--setting-sources ""`) is what keeps the `CLAUDE.md` files out,
+from the working folder and every folder above it; the empty folder is a second guard. Checked
+against Claude Code 2.1.347 with `scripts/check_cli_isolation.py`: Ledger's call took 578 input
+tokens and carried none of that context, while the same call made the 0.1.1 way took 1,084 and
+carried the project's `CLAUDE.md`, the user's `CLAUDE.md` and a settings notice.
 
 ## Nothing auto-accepts until the next calibration
 
@@ -34,8 +36,12 @@ does the same. The published accuracy numbers are unchanged.
 - **Correction to 0.1.1.** The 0.1.1 notes say a `CLAUDE.md` in the working folder was not
   loaded. After the CLI was reinstalled later on 2026-12-15, still reporting 2.1.347, it was.
   No such file is in the repository, its history or its parent folders.
-- **Tests.** `tests/test_cli_isolation.py` (19 tests, run in CI) and
-  `scripts/check_cli_isolation.py` for the real CLI (it uses quota, so CI does not run it).
+- **Binding.** `context_isolation` is taken from the backend, so a backend that declares none
+  binds 0 and its certificate claims no isolation. Both shipped backends declare 1; the
+  Messages API receives exactly the request Ledger builds.
+- **Tests.** `tests/test_cli_isolation.py` (21 tests, run in CI) and
+  `scripts/check_cli_isolation.py` for the real CLI, including a call with `CLAUDE.md` files in
+  the folder above (it uses quota, so CI does not run it).
 
 ## Known limitations
 

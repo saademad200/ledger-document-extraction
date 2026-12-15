@@ -1,14 +1,19 @@
 """Check, against the real Claude CLI, that Ledger's calls carry none of the operator's context.
 
-Not run in CI: it makes live calls on the signed-in subscription (one short call, two with
-`--compare`). It runs Ledger's own `ClaudeCLIBackend` from a throwaway project folder that
-holds a CLAUDE.md, a CLAUDE.local.md and a .claude/settings.json, with a planted
+Not run in CI: it makes live calls on the signed-in subscription (two short calls, three
+with `--compare`). It runs Ledger's own `ClaudeCLIBackend` from a throwaway project folder
+that holds a CLAUDE.md, a CLAUDE.local.md and a .claude/settings.json, with a planted
 `CLAUDE_CODE_FOO` variable, and asks the model to repeat every piece of context it was given
 apart from the system prompt. Then it checks that the echo holds none of:
 
   * the planted project files' canary, or the project folder's path;
   * any line of the user's own ~/.claude/CLAUDE.md (lines are compared, never printed);
   * the Claude Code memory index, or a settings notice.
+
+A second call puts Ledger's data folder (`LEDGER_DATA_DIR`) inside a folder holding a
+canary CLAUDE.md and CLAUDE.local.md, so those files sit directly above the folder the call
+runs in. The CLI reads CLAUDE.md files from the working folder and every folder above it;
+`--setting-sources ""` is what keeps them out, and this call fails if it stops doing so.
 
 A missing marker proves nothing if the model left part of its context out of the echo, so the
 check needs a positive control: the echo must name the folder Ledger ran the call in, which the
@@ -92,6 +97,23 @@ def isolated_call(model: str, caller: Path) -> tuple[str, int | None, Path]:
     return result.text, result.usage.input_tokens, backend.context_dir
 
 
+def parent_folder_call(model: str, data_dir: Path) -> tuple[str, int | None, Path]:
+    """An isolated call whose data folder holds CLAUDE.md files above `cli-context`."""
+    previous = os.environ.get("LEDGER_DATA_DIR")
+    os.environ["LEDGER_DATA_DIR"] = str(data_dir)
+    try:
+        backend = ClaudeCLIBackend(cache=TranscriptCache(enabled=False), max_retries=0)
+        ran_in = backend.context_dir  # resolved from LEDGER_DATA_DIR, so read it while set
+        result = backend.extract([text_block("Reply now.")], system=ECHO, json_schema=None,
+                                 model=model)
+    finally:
+        if previous is None:
+            os.environ.pop("LEDGER_DATA_DIR", None)
+        else:
+            os.environ["LEDGER_DATA_DIR"] = previous
+    return result.text, result.usage.input_tokens, ran_in
+
+
 def unisolated_call(model: str, caller: Path) -> tuple[str, int | None]:
     """One call exactly as Ledger 0.1.1 made it."""
     cmd = ["claude", "-p", "--model", model, "--input-format", "stream-json",
@@ -145,6 +167,23 @@ def main() -> int:
         if args.show:
             print(mask(echo))
 
+        above_canary = f"LEDGER-CANARY-{secrets.token_hex(4).upper()}"
+        data_dir = project(Path(tmp).resolve() / "above", above_canary)
+        try:
+            above_echo, above_tokens, above_in = parent_folder_call(args.model, data_dir)
+        except Exception as exc:
+            print(f"could not run the parent-folder call: {mask(str(exc))}", file=sys.stderr)
+            return 2
+        above = {
+            "positive control: the echo names the folder the call ran in":
+                str(above_in) in above_echo,
+            "no canary from the CLAUDE.md and CLAUDE.local.md in the folder above":
+                above_canary not in above_echo,
+        }
+        report(f"Ledger's call with CLAUDE.md files in {data_dir}", above_tokens, above)
+        if args.show:
+            print(mask(above_echo))
+
         if args.compare:
             old_echo, old_tokens = unisolated_call(args.model, caller)
             old = checks(old_echo, ran_in=caller, caller=Path("/nonexistent"), canary=canary,
@@ -154,10 +193,12 @@ def main() -> int:
             if args.show:
                 print(mask(old_echo))
 
-    if not isolated["positive control: the echo names the folder the call ran in"]:
-        print("\ninconclusive: the echo does not name the folder the call ran in")
+    control = "positive control: the echo names the folder the call ran in"
+    if not (isolated[control] and above[control]):
+        print("\ninconclusive: an echo does not name the folder its call ran in")
         return 2
-    return 0 if all(ok is not False for ok in isolated.values()) else 1
+    passed = all(ok is not False for ok in [*isolated.values(), *above.values()])
+    return 0 if passed else 1
 
 
 if __name__ == "__main__":

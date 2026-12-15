@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 from hypothesis import HealthCheck, settings
 
-from ledger.backends import BackendResult, ContentBlock, Usage
+from ledger.backends import CONTEXT_ISOLATION, BackendResult, ContentBlock, Usage
 from ledger.schema import DocumentSchema
 
 # --- hypothesis profiles -------------------------------------------------------------------
@@ -76,6 +76,7 @@ class FakeBackend:
     """Scripted backend. `responses` is consumed in order; the last one repeats."""
 
     name = "fake"
+    context_isolation = CONTEXT_ISOLATION  # stands in for an isolated backend
 
     def __init__(
         self,

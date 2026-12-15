@@ -232,6 +232,7 @@ class LedgerEngine:
             dpi=dpi,
             ocr=ocr,
             field_priors=self.field_priors,
+            context_isolation=getattr(backend, "context_isolation", 0),
         )
         # A certificate is admitted only when it describes what this engine will actually
         # do: the same schema, the same normalisation spec, the same extraction

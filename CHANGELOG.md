@@ -18,7 +18,10 @@ variables in `ledger.backends.CLI_ENV_ALLOWLIST` (each listed with its reason), 
 empty folder Ledger owns: `cli-context` in Ledger's data folder (`LEDGER_DATA_DIR`, else
 `CLAUDE_PLUGIN_DATA` inside a plugin, else the platform's per-user data folder), never the
 working folder. The folder is created with mode 0700, and a call refuses to start if the folder
-holds anything. Checked with `scripts/check_cli_isolation.py` against Claude Code 2.1.347 on a
+holds anything. `--setting-sources ""` is what keeps the `CLAUDE.md` files out: without it, a
+`CLAUDE.md` and a `CLAUDE.local.md` were loaded from the working folder (1,089 input tokens)
+and from the folder above it (1,094); with it, from neither (578 and 582). The empty folder is
+a second guard. Checked with `scripts/check_cli_isolation.py` against Claude Code 2.1.347 on a
 subscription, from a project folder holding a `CLAUDE.md`, a `CLAUDE.local.md` and
 `.claude/settings.json`, with `CLAUDE_CODE_FOO` set. Ledger's call took 578 input tokens, and
 its echo held none of the project files, no line of the user's `~/.claude/CLAUDE.md`, no
@@ -41,21 +44,25 @@ so an isolated call is never answered from a transcript recorded without isolati
 written before are unchanged, and their entries stay readable. Replaying a run recorded before
 0.1.2 needs Ledger 0.1.1 (`git checkout v0.1.1`).
 
-**Changed (certificates).** A certificate's binding records `context_isolation` (binding
-version 2). The engine refuses a certificate calibrated before isolation, with that reason on
-every result, and the HTTP service stops advertising it. Both published certificates,
-`certs/invoice.v1.json` (`d664766642dfacab`) and `certs/cord_receipt.v2.json`
-(`d971d2778216da3b`), are refused: they were calibrated before Ledger isolated its calls. When
-those calls were recorded, the Claude Code memory index did not exist and `~/.claude/CLAUDE.md`
-was empty, but not everything the August CLI added was recorded. They are left unchanged,
-because editing them would change their ids. Until they are recalibrated nothing auto-accepts:
-`make demo`, and anything else that uses them, sends every field to review.
+**Changed (certificates).** A certificate's binding records `context_isolation` as the backend
+declares it (binding version 2). Both shipped backends declare 1; a backend that declares none
+binds 0, so its certificate claims no isolation. The engine refuses a certificate calibrated
+before isolation, with that reason on every result, and the HTTP service stops advertising it.
+Both published certificates, `certs/invoice.v1.json` (`d664766642dfacab`) and
+`certs/cord_receipt.v2.json` (`d971d2778216da3b`), are refused: they were calibrated before
+Ledger isolated its calls. When those calls were recorded, the Claude Code memory index did not
+exist and `~/.claude/CLAUDE.md` was empty, but not everything the August CLI added was
+recorded. They are left unchanged, because editing them would change their ids. Until they are
+recalibrated nothing auto-accepts: `make demo`, and anything else that uses them, sends every
+field to review.
 
-**Added.** `tests/test_cli_isolation.py` (19 tests, run in CI's harness-integrity job): the
+**Added.** `tests/test_cli_isolation.py` (21 tests, run in CI's harness-integrity job): the
 exact command, environment and folder; a fake CLI run from a project folder with planted
 context and session variables, which receives none of them; the cache separation; the
 folder's location, mode and emptiness check; and the refusal. `scripts/check_cli_isolation.py`
-runs the check against the real CLI. It uses quota, so CI does not run it.
+runs the check against the real CLI, including a call with a `CLAUDE.md` and a
+`CLAUDE.local.md` in the folder directly above the one it runs in. It uses quota, so CI does
+not run it.
 
 ## [0.1.1] — 2026-12-15
 

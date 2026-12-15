@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 from tests.conftest import TRUTH, FakeBackend, build_invoice_schema
 
+from ledger.backends import CONTEXT_ISOLATION
 from ledger.binding import extraction_binding
 from ledger.calibrate import CalibrationCertificate
 from ledger.confidence import AgreementPattern, ConfidenceModel
@@ -33,6 +34,7 @@ ENGINE_DEFAULTS: dict[str, Any] = {
     "dpi": 200,
     "ocr": True,
     "field_priors": None,
+    "context_isolation": CONTEXT_ISOLATION,
 }
 
 

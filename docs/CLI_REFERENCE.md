@@ -56,8 +56,9 @@ Each call runs in an empty folder Ledger owns: `cli-context` in Ledger's data fo
 folder is created with mode 0700. A call refuses to start if the folder holds anything: empty
 it and run again. The CLI receives only the variables in `ledger.backends.CLI_ENV_ALLOWLIST`
 plus `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`, and runs with `--setting-sources ""`.
-`python scripts/check_cli_isolation.py` checks this against the real CLI with one short call;
-`--compare` adds one call made the 0.1.1 way.
+`--setting-sources ""` is what keeps `CLAUDE.md` and `CLAUDE.local.md` files out, from the
+working folder and every folder above it. `python scripts/check_cli_isolation.py` checks this
+against the real CLI with two short calls; `--compare` adds one call made the 0.1.1 way.
 
 ---
 

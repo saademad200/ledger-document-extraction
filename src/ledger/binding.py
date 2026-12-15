@@ -28,10 +28,11 @@ What is bound, and what deliberately is not:
   certificate useless rather than safe. It is kept on every result for audit, and drift
   monitoring (`ledger.drift`) is the defence against a change it causes.
 * bound -- `context_isolation`, the level of isolation from the operator's own Claude Code
-  context the calls ran under (`ledger.backends.CONTEXT_ISOLATION`). From 0.1.2 the CLI
-  backend keeps out the user's `~/.claude/CLAUDE.md`, the working folder's CLAUDE.md files,
-  settings notices and the memory index; a certificate calibrated before that is refused
-  (D-38).
+  context the calls ran under, as the backend declares it (`ledger.backends.CONTEXT_ISOLATION`
+  for both shipped backends). From 0.1.2 the CLI backend runs with `--setting-sources ""`,
+  which keeps out the user's and the working folder's CLAUDE.md files and settings notices,
+  and with auto-memory off, which keeps out the memory index; a certificate calibrated before
+  that is refused (D-38).
 * not covered -- what the Claude CLI adds to each call and cannot be kept out on a
   subscription: the account email, the date, a line naming the model, and environment
   details. The hash is of what Ledger sends. See D-37 and D-38.
@@ -48,7 +49,6 @@ from typing import TYPE_CHECKING, Any
 # `extract.system_prompt` reads them when it sends one, so what is hashed is always what is
 # sent -- including under a patched prompt.
 from ledger import extract as _extract
-from ledger.backends import CONTEXT_ISOLATION
 from ledger.extract import Strategy
 
 if TYPE_CHECKING:
@@ -116,8 +116,12 @@ def extraction_binding(
     dpi: int,
     ocr: bool,
     field_priors: Mapping[str, float] | None,
+    context_isolation: int,
 ) -> dict[str, Any]:
     """The configuration as a certificate records it. Flat, JSON-serialisable, comparable.
+
+    `context_isolation` is the backend's own (`backend.context_isolation`, 0 for a backend
+    that declares none), so a certificate never claims an isolation its calls did not have.
 
     Settings that have no effect are normalised to None -- the mapper model and the fast
     path when the mapper does not run -- so two configurations that behave identically bind
@@ -126,7 +130,7 @@ def extraction_binding(
     return {
         "binding_version": BINDING_VERSION,
         "backend": backend,
-        "context_isolation": CONTEXT_ISOLATION,
+        "context_isolation": context_isolation,
         "hunter_model": hunter_model,
         "mapper_model": mapper_model if use_mapper else None,
         "prompt_hash": prompt_hash(schema, few_shot=few_shot, use_mapper=use_mapper),

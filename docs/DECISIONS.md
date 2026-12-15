@@ -915,7 +915,12 @@ and, after the CLI was reinstalled later that day, the working folder's `CLAUDE.
 carrying a different operator's instructions.
 
 Each call now runs with four things in place (`ledger.backends`):
-- `--setting-sources ""`: no user, project or local settings, so no settings notices.
+- `--setting-sources ""`: no user, project or local settings. This is what keeps the CLAUDE.md
+  files out, the user's and the project's, as well as the settings notices. The CLI reads
+  CLAUDE.md files from the working folder and every folder above it. Measured on 2026-12-15
+  with 2.1.347: without the flag, a `CLAUDE.md` and a `CLAUDE.local.md` were loaded from the
+  working folder (1,089 input tokens) and from the folder above it (1,094); with it, from
+  neither (578 and 582).
 - `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`: no memory index.
 - An environment allowlist (`CLI_ENV_ALLOWLIST`), not the parent's environment minus one key.
   Whatever launched Ledger (a shell, a Claude Code session, the plugin host) can carry
@@ -926,13 +931,17 @@ Each call now runs with four things in place (`ledger.backends`):
   (`LEDGER_DATA_DIR`, else `CLAUDE_PLUGIN_DATA`, else the platform's per-user data folder),
   never the folder Ledger was started from. It is created with mode 0700, a symbolic link or a
   folder owned by another user is refused, and a call refuses to start if the folder holds
-  anything, because the CLI reads context from its working folder. The folder is the same for
-  every call, so the folder path in the CLI's environment block does not vary between calls.
+  anything. This is a second guard, for any file the CLI reads from its working folder that
+  the flag does not cover. The folder is the same for every call, so the folder path in the
+  CLI's environment block does not vary between calls.
 
 `scripts/check_cli_isolation.py` checks this against the real CLI. It needs a positive
 control: the echo must name the folder the call ran in, or a missing marker could mean only
-that the model left part of its context out of the echo. On 2026-12-15 it passed, at 578 input
-tokens against 1,084 for the same call made the 0.1.1 way.
+that the model left part of its context out of the echo. A second call puts Ledger's data
+folder inside a folder holding a canary `CLAUDE.md` and `CLAUDE.local.md`, directly above the
+folder the call runs in, so the script fails if the flag stops keeping them out. On 2026-12-15
+both calls passed, at 578 and 583 input tokens, against 1,084 for the same call made the 0.1.1
+way.
 
 What the CLI still adds cannot be removed on a subscription: the account email, the date, a
 line naming the model, and environment details (the folder path, the platform, the shell, the
