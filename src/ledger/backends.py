@@ -160,6 +160,13 @@ class BackendResult:
     cached: bool = False
     sampling_control: Literal["none", "temperature"] = "none"
     raw: dict[str, Any] = field(default_factory=dict)
+    # `model` is the id that was REQUESTED (and is part of the cache key). `reported_model`
+    # is the id the backend itself says served the call, or None when it did not say -- as
+    # on every transcript cached before this field existed. They are kept apart because a
+    # certificate is a statement about the model that produced its scores, and only the
+    # backend's own report is evidence of which model that was.
+    reported_model: str | None = None
+    backend_version: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -172,6 +179,8 @@ class BackendResult:
             "duration_ms": self.duration_ms,
             "cached": self.cached,
             "sampling_control": self.sampling_control,
+            "reported_model": self.reported_model,
+            "backend_version": self.backend_version,
         }
 
 
@@ -260,6 +269,11 @@ class TranscriptCache:
             duration_ms=data.get("duration_ms", 0),
             cached=True,
             sampling_control=data.get("sampling_control", "none"),
+            # Absent on entries written before it was recorded: read as "not reported",
+            # never back-filled from the requested id, which would be a guess posing as a
+            # measurement.
+            reported_model=data.get("reported_model"),
+            backend_version=data.get("backend_version"),
         )
 
     def put(self, key: str, result: BackendResult) -> None:
@@ -412,6 +426,8 @@ class ClaudeCLIBackend:
             cached=False,
             sampling_control="none",  # no temperature/seed exists on this backend
             raw={"stop_reason": result_event.get("stop_reason")},
+            reported_model=_reported_model(events, result_event),
+            backend_version=_cli_version(events),
         )
 
 
@@ -433,6 +449,48 @@ def _last_result_event(events: list[dict[str, Any]]) -> dict[str, Any]:
         if ev.get("type") == "result":
             return ev
     return {}
+
+
+def _reported_model(
+    events: list[dict[str, Any]], result_event: dict[str, Any]
+) -> str | None:
+    """The model the CLI says served this call, from its own accounting.
+
+    `modelUsage` (keyed by model, with a `canonicalModel`) is the primary source, the
+    assistant messages' `model` the fallback. The `init` event's model is deliberately not
+    used: it echoes the `--model` argument -- it read `no-such-model-xyz` on a call no model
+    served -- so it is not evidence of anything. Several distinct models are joined with
+    `+`, which matches no certificate and so routes the document to review rather than
+    choosing one of them.
+
+    On this CLI the reported id is the canonical name (`claude-sonnet-5`), not a dated
+    snapshot, so a change made behind that name cannot be seen here; `ledger.drift` is the
+    defence for that.
+    """
+    usage = result_event.get("modelUsage")
+    if isinstance(usage, dict) and usage:
+        names = {
+            str((v.get("canonicalModel") if isinstance(v, dict) else None) or k)
+            for k, v in usage.items()
+        }
+        return "+".join(sorted(names))
+    names = {
+        str(ev["message"]["model"])
+        for ev in events
+        if ev.get("type") == "assistant"
+        and isinstance(ev.get("message"), dict)
+        and ev["message"].get("model")
+        and ev["message"]["model"] != "<synthetic>"
+    }
+    return "+".join(sorted(names)) if names else None
+
+
+def _cli_version(events: list[dict[str, Any]]) -> str | None:
+    for ev in events:
+        if ev.get("type") == "system" and ev.get("subtype") == "init":
+            version = ev.get("claude_code_version")
+            return f"claude-code {version}" if version else None
+    return None
 
 
 def _salvage_json(text: str) -> dict[str, Any] | None:

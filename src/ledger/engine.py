@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ledger.anchor import Anchor, anchor_value, match_quality, spatial_coherence
+from ledger.binding import binding_differences, extraction_binding
 from ledger.confidence import AgreementPattern, ConfidenceModel, Signals, agreement_pattern
 from ledger.extract import Extraction, Strategy, extract
 from ledger.ingest import Ingestor
@@ -80,9 +81,12 @@ class FieldResult:
 class DocumentResult:
     """Everything the engine concluded about one document -- and why.
 
-    Doubles as the audit record: schema/prompt/model/spec versions, the certificate id that
-    produced each decision, and per-field provenance. A decision that cannot be reconstructed
-    is a decision that cannot be defended.
+    Doubles as the audit record: the schema version and normalisation spec hash, the full
+    extraction configuration (`configuration`: backend, requested models, prompt hash and
+    switches -- what a certificate is bound to), the model each call was requested from and
+    the model the backend reported serving it (`models`), the certificate id that produced
+    each decision, and per-field provenance. A decision that cannot be reconstructed is a
+    decision that cannot be defended.
     """
 
     doc_id: str
@@ -110,6 +114,10 @@ class DocumentResult:
     warnings: list[str] = field(default_factory=list)
     created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     sampling_control: str = "none"
+    configuration: dict[str, Any] = field(default_factory=dict)
+    # {"hunter": {...}, "mapper": {...} | None}, each with requested, reported,
+    # backend_version, cached and failed. `mapper` is None when it did not run.
+    models: dict[str, Any] = field(default_factory=dict)
 
     @property
     def straight_through(self) -> bool:
@@ -156,6 +164,8 @@ class DocumentResult:
             "threshold": self.threshold,
             "model": self.model,
             "backend": self.backend,
+            "models": self.models,
+            "configuration": self.configuration,
             "normalisation_spec_hash": self.normalisation_spec_hash,
             "sampling_control": self.sampling_control,
             "n_pages": self.n_pages,
@@ -201,11 +211,34 @@ class LedgerEngine:
         self.schema = schema
         self.backend = backend
         self.model = confidence_model or ConfidenceModel()
+        self.hunter_model = hunter_model
+        self.mapper_model = mapper_model
+        self.few_shot = list(few_shot) if few_shot else None
+        self.use_mapper = use_mapper
+        self.fast_path = fast_path
+        self.field_priors = field_priors or {}
+        self.dpi = dpi
+        self.ocr = ocr
+        # Everything that moves a score, as a certificate records it. Computed before any
+        # certificate is admitted, because admission is a comparison against it.
+        self.configuration: dict[str, Any] = extraction_binding(
+            schema,
+            backend=getattr(backend, "name", "unknown"),
+            hunter_model=hunter_model,
+            mapper_model=mapper_model,
+            few_shot=self.few_shot,
+            use_mapper=use_mapper,
+            fast_path=fast_path,
+            dpi=dpi,
+            ocr=ocr,
+            field_priors=self.field_priors,
+        )
         # A certificate is admitted only when it describes what this engine will actually
-        # do: the same schema, the same normalisation spec and -- for scalars -- the very
-        # scoring model whose scores its threshold was chosen against. Anything else is a
-        # number with no guarantee attached, and is refused with the reason recorded on
-        # every result (`certificate_warnings`) rather than quietly applied.
+        # do: the same schema, the same normalisation spec, the same extraction
+        # configuration (models, prompts, switches) and -- for scalars -- the very scoring
+        # model whose scores its threshold was chosen against. Anything else is a number
+        # with no guarantee attached, and is refused with the reason recorded on every
+        # result (`certificate_warnings`) rather than quietly applied.
         self.certificate_warnings: list[str] = []
         self.certificate = self._admit_certificate(certificate, requires_model=True)
         # A SEPARATE certificate for line-item cells, calibrated against a separate
@@ -217,14 +250,6 @@ class LedgerEngine:
         self.table_certificate = self._admit_certificate(
             table_certificate, requires_model=False
         )
-        self.hunter_model = hunter_model
-        self.mapper_model = mapper_model
-        self.few_shot = list(few_shot) if few_shot else None
-        self.use_mapper = use_mapper
-        self.fast_path = fast_path
-        self.field_priors = field_priors or {}
-        self.dpi = dpi
-        self.ocr = ocr
 
     def _admit_certificate(
         self, cert: CalibrationCertificate | None, *, requires_model: bool
@@ -242,6 +267,23 @@ class LedgerEngine:
                 f"normalisation spec {cert.normalisation_spec_hash} is not the running "
                 f"spec {spec_hash()}"
             )
+        if not cert.binding:
+            problems.append(
+                "the certificate does not name the extraction configuration it was "
+                "calibrated under (models, prompts, switches): it predates configuration "
+                "binding, so nothing shows it describes this engine. Re-issue needed: "
+                "re-run the benchmark with --publish-certs"
+            )
+        else:
+            differences = binding_differences(cert.binding, self.configuration)
+            if differences:
+                problems.append(
+                    "it was calibrated under a different extraction configuration ("
+                    + "; ".join(differences)
+                    + "). A certificate is valid only for the exact configuration it "
+                    "names; changing the model, the prompt or a switch voids it until it "
+                    "is recalibrated"
+                )
         if requires_model:
             if cert.confidence_model_hash is None:
                 problems.append(
@@ -294,6 +336,59 @@ class LedgerEngine:
             f"page evidence {sorted(unseen)} did not appear in the calibration corpus "
             f"(calibrated on {dict(cert.evidence_mix)}); the certificate does not cover this "
             f"document, so nothing on it is auto-accepted"
+        )
+
+    @staticmethod
+    def _served_by_calibrated_model(
+        cert: CalibrationCertificate | None,
+        readings: Sequence[Extraction | None],
+    ) -> tuple[bool, str | None]:
+        """Were this document's calls served by the model the certificate was calibrated on?
+
+        The binding check at admission compares REQUESTED ids. This one compares what the
+        backend REPORTS served each call, because a request is not evidence: an alias can
+        resolve to a newer model, and a cached transcript can be replayed under any label.
+
+        * The certificate recorded reported ids for a role: the call must report one of
+          them. A call that reports nothing fails too -- absence of evidence is not
+          evidence of the right model.
+        * It recorded none (re-issued from transcripts that predate the report): the only
+          checkable claim is the requested id it binds, so a call reporting a different
+          model fails, and a call reporting nothing passes, as every calibration call did.
+
+        Failed calls are skipped; they auto-accept nothing anyway.
+        """
+        if cert is None:
+            return True, None
+        problems: list[str] = []
+        for reading in readings:
+            if reading is None or reading.failed:
+                continue
+            role = str(reading.strategy)
+            pinned = cert.reported_models.get(role) or []
+            reported = reading.reported_model
+            if pinned:
+                if reported is None:
+                    problems.append(
+                        f"the backend did not report which model served the {role} call; "
+                        f"the certificate was calibrated on {', '.join(pinned)}"
+                    )
+                elif reported not in pinned:
+                    problems.append(
+                        f"the {role} call was served by {reported}, but the certificate "
+                        f"was calibrated on {', '.join(pinned)}"
+                    )
+            elif reported is not None and reported != reading.model:
+                problems.append(
+                    f"the {role} call was served by {reported}, not the requested "
+                    f"{reading.model} the certificate is bound to"
+                )
+        if not problems:
+            return True, None
+        return False, (
+            "; ".join(problems)
+            + f"; certificate {cert.certificate_id} does not cover this document, so "
+            "nothing in its scope is auto-accepted"
         )
 
     @property
@@ -380,6 +475,24 @@ class LedgerEngine:
         anchors: dict[str, Anchor] = {}
         results: list[FieldResult] = []
         covered, drift_note = self._evidence_supported(ingested)
+        readings = (hunter, mapper)
+        served_ok, served_note = self._served_by_calibrated_model(self.certificate, readings)
+        rows_served_ok, rows_served_note = self._served_by_calibrated_model(
+            self.table_certificate, readings
+        )
+        # Why this document falls outside the scalar certificate, if it does. Each reason
+        # reaches every field it sends to review.
+        exclusions: list[str] = []
+        if not covered:
+            exclusions.append(
+                "this document's page evidence is outside the calibrated population; the "
+                "certificate does not apply"
+            )
+        if not served_ok:
+            exclusions.append(
+                "the model that served this document is not the one the certificate was "
+                "calibrated on; the certificate does not apply"
+            )
 
         page_quality = Signals.page_quality_from(
             has_text_layer=any(p.has_text for p in ingested.pages),
@@ -446,7 +559,7 @@ class LedgerEngine:
 
             confidence = self.model.score(signals)
             decision, reasons = self._decide_field(
-                spec.name, value, confidence, a, pattern, hunter, covered=covered
+                spec.name, value, confidence, a, pattern, hunter, exclusions=exclusions
             )
 
             results.append(
@@ -483,7 +596,7 @@ class LedgerEngine:
             # No certificate, no auto-accept -- and the same guards scalars live under: a
             # document outside the calibration population or a failed extraction
             # auto-accepts nothing, whatever the row scores say. Rows used to skip both.
-            rows_admissible = covered and not hunter.failed
+            rows_admissible = covered and rows_served_ok and not hunter.failed
             table_threshold = (
                 self.table_certificate.threshold
                 if self.table_certificate and rows_admissible else None
@@ -555,6 +668,8 @@ class LedgerEngine:
                 )
         if drift_note:
             warnings.append(f"OUT OF CALIBRATION: {drift_note}")
+        for note in dict.fromkeys(n for n in (served_note, rows_served_note) if n):
+            warnings.append(f"OUT OF CERTIFICATE: {note}")
         if not self.calibrated:
             warnings.append(
                 "UNCALIBRATED: this schema has no calibration certificate, so no field can "
@@ -584,6 +699,11 @@ class LedgerEngine:
             tables=tables,
             required_tables=blocking_tables,
             warnings=warnings,
+            configuration=dict(self.configuration),
+            models={
+                "hunter": _served(hunter),
+                "mapper": _served(mapper) if mapper is not None else None,
+            },
         )
 
     def _decide_field(
@@ -595,18 +715,15 @@ class LedgerEngine:
         pattern: str,
         hunter: Extraction,
         *,
-        covered: bool = True,
+        exclusions: Sequence[str] = (),
     ) -> tuple[Decision, list[str]]:
         reasons: list[str] = []
 
         if hunter.failed:
             return Decision.FAILED, ["extraction call failed"]
 
-        if not covered:
-            return Decision.REVIEW, [
-                "this document's page evidence is outside the calibrated population; the "
-                "certificate does not apply"
-            ]
+        if exclusions:
+            return Decision.REVIEW, list(exclusions)
 
         if not self.calibrated:
             # The whole point. No certificate, no auto-accept, no exceptions.
@@ -717,6 +834,17 @@ def _conflict_is_a_shared_value(
         if not isinstance(theirs, Absent) and theirs == mine:
             return True
     return False
+
+
+def _served(reading: Extraction) -> dict[str, Any]:
+    """One call's model record for the audit trail: asked for, and reported as serving."""
+    return {
+        "requested": reading.model,
+        "reported": reading.reported_model,
+        "backend_version": reading.backend_version,
+        "cached": reading.cached,
+        "failed": reading.failed,
+    }
 
 
 def _mean_ocr_confidence(ingested: IngestResult) -> float | None:

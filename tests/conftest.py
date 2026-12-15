@@ -8,7 +8,7 @@ deselected by default.
 from __future__ import annotations
 
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -60,9 +60,18 @@ class FakeBackend:
 
     name = "fake"
 
-    def __init__(self, responses: list[dict[str, Any] | None]) -> None:
+    def __init__(
+        self,
+        responses: list[dict[str, Any] | None],
+        *,
+        reported_model: str | Callable[[str], str | None] | None = None,
+    ) -> None:
+        """`reported_model` is what the backend claims served each call: None (says
+        nothing, like a transcript cached before 0.1.1), a fixed id, or a function of the
+        requested id."""
         self.responses = responses
         self.calls: list[dict[str, Any]] = []
+        self.reported_model = reported_model
 
     def extract(
         self,
@@ -82,6 +91,10 @@ class FakeBackend:
             cost_usd=0.001,
             model=model,
             backend=self.name,
+            reported_model=(
+                self.reported_model(model) if callable(self.reported_model)
+                else self.reported_model
+            ),
         )
 
 

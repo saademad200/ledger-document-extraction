@@ -316,6 +316,18 @@ top level is how you find out nothing was vouched for.
     "certificate_id": "adaad8c3eb073df2",
     "threshold": 0.9592,
     "model": "claude-sonnet-5",
+    "configuration": {
+      "binding_version": 1, "backend": "claude_cli", "hunter_model": "claude-sonnet-5",
+      "mapper_model": "claude-haiku-4-5", "prompt_hash": "8843c8a1dbe3d5f1",
+      "use_mapper": true, "fast_path": true, "n_few_shot": 0, "dpi": 200, "ocr": true,
+      "field_priors_hash": null
+    },
+    "models": {
+      "hunter": {"requested": "claude-sonnet-5", "reported": "claude-sonnet-5",
+                 "backend_version": "claude-code 2.1.347", "cached": false, "failed": false},
+      "mapper": {"requested": "claude-haiku-4-5", "reported": "claude-haiku-4-5",
+                 "backend_version": "claude-code 2.1.347", "cached": false, "failed": false}
+    },
     "normalisation_spec_hash": "75fa10e0ebd5e84c",
     "sampling_control": "none"
   },
@@ -336,9 +348,9 @@ run. Field by field:
 | `needs_review` | array | One entry per field not auto-accepted: `field`, `value`, `confidence` (4 dp), `reasons` (human-readable, never empty), `page`, `evidence` (the anchor `match_kind`). A field is never in both `accepted` and `needs_review`. |
 | `uncertified.tables` | object | Every table with rows that did not auto-accept, with the engine's own table diagnostics (`n_rows`, `row_count_agrees`, `anchored_rows`, `anchored_cells`, `row_evidence`, `row_confidence`, `row_decision`, `certificate_id`), plus `certified: false`, `rows` (each with a `why`), `why_uncertified` and `rows_located_on_page`. With no line-item certificate every table lands here. |
 | `provenance` | object | `field -> anchor` for every field, accepted or not. Computed by locating the value in the page's own text, never reported by the model. |
-| `audit` | object | Everything needed to reconstruct the decision months later: document hash, schema id and version, the certificate id and threshold applied, model, normalisation-spec hash, and `sampling_control` (always `"none"`: the backends expose no temperature or seed, so determinism is not claimed). |
+| `audit` | object | Everything needed to reconstruct the decision months later: document hash, schema id and version, the certificate id and threshold applied, model, `configuration` (backend, requested models, prompt hash and switches: what a certificate is bound to), `models` (per call: the model requested, the model the backend reported serving it, the backend version, and whether it came from cache or failed; `mapper` is null when the second reading did not run), normalisation-spec hash, and `sampling_control` (always `"none"`: the backends expose no temperature or seed, so determinism is not claimed). |
 | `cost_usd` | number | Measured cost of this extraction from all four token usage fields. |
-| `warnings` | array | Ingestion and engine warnings, for example `OUT OF CALIBRATION: ...` when the document's page evidence type was not in the calibration corpus (nothing auto-accepts in that case), or the `UNCALIBRATED` notice. |
+| `warnings` | array | Ingestion and engine warnings, for example `OUT OF CALIBRATION: ...` when the document's page evidence type was not in the calibration corpus (nothing auto-accepts in that case), `OUT OF CERTIFICATE: ...` when a call was served by a model other than the one the certificate was calibrated on, `CERTIFICATE REFUSED: ...` when the certificate names a different configuration (each differing key is listed), or the `UNCALIBRATED` notice. |
 
 **Anchor `match_kind` values** (the `evidence` field and `provenance[*].match_kind`):
 

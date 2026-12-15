@@ -34,7 +34,16 @@ certificate states on its face that Tier 3 was attempted first and why it declin
 `BASELINE.json` is a byte-for-byte copy of `certified/hard-photos-test-5ea0d50f.json`. The CI
 job `benchmark-regression` compares against it with `scripts/check_regression.py`, so a change
 that lowers a published number fails the build. `BASELINE_CERT.json` is that run's
-calibration certificate, used by `make demo`.
+calibration certificate, used by `make demo`. It was re-issued on 2026-12-15 with the
+extraction configuration it was calibrated under (`d664766642dfacab`, the same numbers), so it
+is a copy of `certs/invoice.v1.json` and no longer of the certificate inside the report, which
+keeps the superseded id `5c5a53e5af8331a2`.
+
+**Certificate re-issue: `reissue-2026-12-15/`**
+The two headline runs replayed from the transcript cache, with model calls blocked, to re-issue
+their certificates with the configuration binding 0.1.1 requires. Each report differs from its
+published counterpart only in its certificate's binding keys and two appended flags. The
+before-and-after numbers are in `certs/superseded/README.md`.
 
 **Baseline comparison: `HEAD_TO_HEAD.md`, `HEAD_TO_HEAD_CORD.md`, `ocr_baseline_hard.json`, `ocr_baseline_cord.json`**
 The free alternative (RapidOCR plus a label-keyed rule set) scored on the same documents,

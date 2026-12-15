@@ -171,6 +171,10 @@ class AnthropicSDKBackend:
             cached=False,
             sampling_control="none",
             raw={"stop_reason": getattr(response, "stop_reason", None)},
+            # The API's own statement of which model answered; a certificate is checked
+            # against this, not against the id that was asked for.
+            reported_model=getattr(response, "model", None) or None,
+            backend_version=_sdk_version(),
         )
 
 
@@ -199,3 +203,12 @@ def _estimate_cost(model: str, usage: Usage) -> float:
         + usage.cache_read_input_tokens
     )
     return (billable_input / 1_000_000) * in_rate + (usage.output_tokens / 1_000_000) * out_rate
+
+
+def _sdk_version() -> str | None:
+    try:
+        from importlib.metadata import version
+
+        return f"anthropic {version('anthropic')}"
+    except Exception:  # metadata missing in an unusual install: record nothing, not a guess
+        return None

@@ -199,6 +199,21 @@ hashes, and the evidence mix it was calibrated on.
 No certificate → `UNCALIBRATED` → **everything routes to review, and the output says so.**
 There is no configuration path to a guarantee that was not earned.
 
+A certificate is valid only for the exact configuration it names: the backend, the hunter
+and mapper models, the prompts and worked examples, and the switches that move scores
+(second reading, fast path, DPI, OCR). Changing the model, the prompt or a switch voids it
+until it is recalibrated, and every field goes to review with the reason on the output. Each
+result also records which model the backend reported serving each call. On the Claude CLI
+that is the canonical model name rather than a dated snapshot, so a change behind the same
+name is a job for drift monitoring (`ledger drift`), not for this check.
+
+The binding covers what Ledger sends, not what the Claude CLI adds to each call, and 0.1.1 does
+not keep the additions out. The CLI adds the account email, the date and environment details
+(folder path, git status, OS, shell) to every call. It also adds the user's
+`~/.claude/CLAUDE.md`, notices from the user's settings, and the Claude Code memory index for
+the working folder when one exists. A `CLAUDE.md` in the working folder is not loaded. Measured
+with Claude Code 2.1.347; the CHANGELOG has the details.
+
 Certification also **refuses rather than degrades** when any health gate fails, each gate
 corresponding to a documented way these guarantees silently break:
 

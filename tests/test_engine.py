@@ -13,11 +13,27 @@ from typing import Any
 import pytest
 from tests.conftest import TRUTH, FakeBackend, build_invoice_schema
 
+from ledger.binding import extraction_binding
 from ledger.calibrate import CalibrationCertificate
 from ledger.confidence import AgreementPattern, ConfidenceModel
 from ledger.engine import Decision, LedgerEngine, field_outcomes_from
 from ledger.normalise import spec_hash
 from ledger.schema import DocumentSchema
+
+# The engine's own defaults, on the test backend. A test that builds its engine with a
+# different switch passes the same switch to `make_certificate`, as a real certificate
+# would have been calibrated under it.
+ENGINE_DEFAULTS: dict[str, Any] = {
+    "backend": "fake",
+    "hunter_model": "claude-sonnet-5",
+    "mapper_model": "claude-haiku-4-5",
+    "few_shot": None,
+    "use_mapper": True,
+    "fast_path": True,
+    "dpi": 200,
+    "ocr": True,
+    "field_priors": None,
+}
 
 
 def make_certificate(
@@ -25,12 +41,18 @@ def make_certificate(
     *,
     schema: DocumentSchema | None = None,
     model: ConfidenceModel | None = None,
+    reported_models: dict[str, list[str]] | None = None,
+    **config: Any,
 ) -> CalibrationCertificate:
     """A certificate the engine will ADMIT: it names the real schema version, the running
-    normalisation spec and the scoring model (the default prior model unless given). Tests
-    that want a refused certificate mutate one of those three afterwards."""
+    normalisation spec, the scoring model (the default prior model unless given) and the
+    extraction configuration (`ENGINE_DEFAULTS`, overridden by `config`). Tests that want a
+    refused certificate mutate one of those afterwards."""
     schema = schema or build_invoice_schema()
     model = model or ConfidenceModel()
+    unknown = set(config) - set(ENGINE_DEFAULTS)
+    assert not unknown, f"not an engine setting: {sorted(unknown)}"
+    binding = extraction_binding(schema, **(ENGINE_DEFAULTS | config))
     return CalibrationCertificate(
         schema_id=schema.id, schema_version=schema.version_hash(), corpus_name="test",
         alpha=0.05, delta=0.05, tier="tier3_rigorous", threshold=threshold,
@@ -40,6 +62,8 @@ def make_certificate(
         tier3_threshold=threshold, tier3_coverage=0.8, model="claude-sonnet-5",
         backend="fake", normalisation_spec_hash=spec_hash(), split_manifest_hash="def",
         confidence_model_hash=model.weights_hash(),
+        binding=binding,
+        reported_models=reported_models or {},
     )
 
 
@@ -147,7 +171,7 @@ class TestAgreementAsymmetry:
         mapper = dict(TRUTH)
         engine = LedgerEngine(
             invoice_schema, FakeBackend([hunter, mapper]),
-            certificate=make_certificate(threshold=0.3), fast_path=False,
+            certificate=make_certificate(threshold=0.3, fast_path=False), fast_path=False,
         )
         result = engine.process(invoice_pdf)
         po = next(f for f in result.fields if f.name == "purchase_order_number")
@@ -162,11 +186,11 @@ class TestAgreementAsymmetry:
 
         agree = LedgerEngine(
             invoice_schema, FakeBackend([disagreeing, disagreeing]),
-            certificate=make_certificate(0.3), fast_path=False,
+            certificate=make_certificate(0.3, fast_path=False), fast_path=False,
         ).process(invoice_pdf)
         differ = LedgerEngine(
             invoice_schema, FakeBackend([disagreeing, conflicting]),
-            certificate=make_certificate(0.3), fast_path=False,
+            certificate=make_certificate(0.3, fast_path=False), fast_path=False,
         ).process(invoice_pdf)
 
         a = next(f for f in agree.fields if f.name == "total_amount")
@@ -185,7 +209,7 @@ class TestAgreementAsymmetry:
         mapper = dict(TRUTH) | {"total_amount": "1368.00"}
         engine = LedgerEngine(
             invoice_schema, FakeBackend([hunter, mapper]),
-            certificate=make_certificate(0.3), fast_path=False,
+            certificate=make_certificate(0.3, fast_path=False), fast_path=False,
         )
         result = engine.process(invoice_pdf)
         total = next(f for f in result.fields if f.name == "total_amount")
@@ -206,7 +230,7 @@ class TestValidationCannotCertifyAlone:
         }
         engine = LedgerEngine(
             invoice_schema, FakeBackend([fabricated, fabricated]),
-            certificate=make_certificate(threshold=0.01), fast_path=False,
+            certificate=make_certificate(threshold=0.01, fast_path=False), fast_path=False,
         )
         result = engine.process(invoice_pdf)
 
@@ -307,7 +331,7 @@ class TestFailurePaths:
     ) -> None:
         """With no text layer we could not check -- which is not evidence of invention."""
         engine = LedgerEngine(invoice_schema, FakeBackend([perfect_extraction]),
-                              certificate=make_certificate(0.3), ocr=False)
+                              certificate=make_certificate(0.3, ocr=False), ocr=False)
         result = engine.process(scanned_invoice_png)
         total = next(f for f in result.fields if f.name == "total_amount")
         assert total.anchor.match_kind == "no_text"
@@ -406,7 +430,7 @@ class TestDriftDeCertification:
         self, invoice_schema: DocumentSchema, scanned_invoice_png: Path,
         perfect_extraction: dict,
     ) -> None:
-        cert = make_certificate(0.01)
+        cert = make_certificate(0.01, ocr=False)
         cert.evidence_mix = {"native": 400}  # calibrated only on native-text PDFs
         engine = LedgerEngine(invoice_schema, FakeBackend([perfect_extraction]),
                               certificate=cert, ocr=False)
@@ -450,7 +474,7 @@ class TestCertificateIdentity:
         self, invoice_schema: DocumentSchema, invoice_pdf: Path, perfect_extraction: dict
     ) -> None:
         engine, result = self._run(invoice_schema, invoice_pdf, perfect_extraction,
-                                   make_certificate(0.01))
+                                   make_certificate(0.01, use_mapper=False))
         assert engine.calibrated and result.calibrated
         assert not engine.certificate_warnings
 
@@ -462,7 +486,7 @@ class TestCertificateIdentity:
         from ledger.confidence import ConfidenceModel
         other = ConfidenceModel()
         other.weights = [w * 0.5 for w in other.weights]
-        cert = make_certificate(0.01)  # bound to the default prior model
+        cert = make_certificate(0.01, use_mapper=False)  # bound to the default prior model
         engine, result = self._run(invoice_schema, invoice_pdf, perfect_extraction, cert,
                                    confidence_model=other)
         assert not engine.calibrated
@@ -474,7 +498,7 @@ class TestCertificateIdentity:
     def test_legacy_certificate_without_a_model_hash_is_refused(
         self, invoice_schema: DocumentSchema, invoice_pdf: Path, perfect_extraction: dict
     ) -> None:
-        cert = make_certificate(0.01)
+        cert = make_certificate(0.01, use_mapper=False)
         cert.confidence_model_hash = None
         engine, result = self._run(invoice_schema, invoice_pdf, perfect_extraction, cert)
         assert not engine.calibrated
@@ -484,7 +508,7 @@ class TestCertificateIdentity:
     def test_certificate_for_another_schema_version_is_refused(
         self, invoice_schema: DocumentSchema, invoice_pdf: Path, perfect_extraction: dict
     ) -> None:
-        cert = make_certificate(0.01)
+        cert = make_certificate(0.01, use_mapper=False)
         cert.schema_version = "deadbeef"
         engine, result = self._run(invoice_schema, invoice_pdf, perfect_extraction, cert)
         assert not engine.calibrated
@@ -495,7 +519,7 @@ class TestCertificateIdentity:
     ) -> None:
         """The frozen-spec discipline, enforced at the point of use: a threshold calibrated
         under a different scorer is not comparable and must not be applied."""
-        cert = make_certificate(0.01)
+        cert = make_certificate(0.01, use_mapper=False)
         cert.normalisation_spec_hash = "0000000000000000"
         engine, result = self._run(invoice_schema, invoice_pdf, perfect_extraction, cert)
         assert not engine.calibrated
