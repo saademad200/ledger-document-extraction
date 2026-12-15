@@ -4,8 +4,8 @@ A calibration certificate is a statement about ONE population: the documents who
 scores were used to choose the threshold. It says nothing about documents that look
 different, and the failure it invites is silent -- the threshold keeps being applied, the
 scores underneath it have moved, and the published risk bound quietly stops describing what
-is being auto-accepted. The Model-QA audit named this the single biggest threat to the bound
-holding on a client's future documents (docs/elevation/statistical-integrity.md, M3).
+is being auto-accepted. A statistical audit named this the single biggest threat to the bound
+holding on a client's future documents (D-33 in docs/DECISIONS.md).
 
 Until now the only protection was categorical: the engine refuses a document whose page
 *evidence type* (native text vs OCR) was absent from calibration. That catches a scanner

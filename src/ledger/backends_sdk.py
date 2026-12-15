@@ -1,7 +1,7 @@
 """Anthropic SDK backend -- the production path, running on the client's own key.
 
-The CLI backend is what *we* benchmark on, because it costs nothing beyond a subscription the
-owner already holds. This is what a client deploys, and it unlocks the things the CLI cannot
+The CLI backend is what *we* benchmark on, because it costs nothing beyond an existing
+subscription. This is what a client deploys, and it unlocks the things the CLI cannot
 reach: prompt caching on the stable schema prefix, the Batch API at half price, the Files API,
 and strict tool use.
 

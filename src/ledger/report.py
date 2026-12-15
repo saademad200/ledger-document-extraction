@@ -1,7 +1,7 @@
 """Reporting -- the only place a number becomes publishable.
 
 Claim discipline (ACCURACY_SPEC §7): **if it is not in a committed report file, it is not a
-number -- it is a hope.** Nothing goes into the README, PRODUCT.md or a client-facing artifact
+number -- it is a hope.** Nothing goes into the README or a client-facing artifact
 unless it came from here.
 
 Every report therefore carries the things that make it checkable rather than merely quotable:

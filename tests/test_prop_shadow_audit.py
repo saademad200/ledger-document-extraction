@@ -1,6 +1,6 @@
 """Property tests for `ledger.shadow_audit` -- the number a prospect will check by hand.
 
-The exposure report's dollar figure is the headline of the go-to-market wedge, and it is
+The exposure report's dollar figure is the headline of the Shadow Audit, and it is
 falsifiable with one invoice: if it ever exceeds the largest single money value on a document
 the prospect knows to be wrong once, the whole audit reads as inflated. Two invariants carry
 that promise and are checked here across generated batches:

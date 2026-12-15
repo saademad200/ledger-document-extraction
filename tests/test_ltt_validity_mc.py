@@ -1,6 +1,6 @@
 """Monte-Carlo validity of the shipped certification procedure, through its public entry
 point, in the regimes an independent audit showed the first implementation failing in
-(docs/elevation/ltt-validity-audit.md, D-34).
+(D-34 in docs/DECISIONS.md).
 
 Each regime places the TRUE selective risk among accepted fields at the boundary alpha, so a
 valid level-delta procedure may certify Tier-3 in at most ~delta of trials. The regimes are the

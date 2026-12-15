@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run a Shadow Audit over a corpus -- the GTM wedge, label-free and model-call-free.
+"""Run a Shadow Audit over a corpus -- label-free and model-call-free.
 
 Two modes:
 
@@ -12,8 +12,8 @@ Two modes:
                      page, so a false-positive shows up as exposure here). With
                      --inject-errors, a fraction of docs get a fabricated total and a swapped
                      subtotal/total so you can see the report CATCH real errors too. This is
-                     the precision+recall check the elevation plan calls for before any sales
-                     call, and it costs nothing (ingestion is local; anchoring needs no model).
+                     the precision+recall check to run before trusting the audit on real
+                     data, and it costs nothing (ingestion is local; anchoring needs no model).
 
 Ingestion (rasterise + OCR) is the only cost and it is local. Use --limit to sample.
 """

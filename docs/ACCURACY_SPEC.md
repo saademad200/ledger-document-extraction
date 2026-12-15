@@ -26,7 +26,7 @@ Any change to §2 or §3 after the first published run must be recorded in `CHAN
 | **Cost / 1,000 docs** | measured, all four usage fields | commercial |
 | **Latency p50/p95** | per document | commercial |
 
-Two headline numbers, always reported together (`BRAINSTORM.md` §2). Field coverage alone reads as document
+Two headline numbers, always reported together (D-06). Field coverage alone reads as document
 STP to a buyer and it is not; publishing only the flattering one is how an honest measurement becomes a
 false claim.
 
@@ -169,5 +169,5 @@ a fetch script reconstructs the corpus and **verifies hashes**.
 Every run emits `report.json` + `report.md` containing: all §1 metrics; `spec_hash`; split manifest hashes;
 model, prompt and backend versions; certificate (or `UNCALIBRATED`); cost; and `sampling_control: none`.
 
-**Claim discipline:** no number appears in README, PRODUCT.md or any client-facing artifact unless it was
+**Claim discipline:** no number appears in the README or any client-facing artifact unless it was
 produced by a committed report file. If it is not in a report, it is not a number — it is a hope.

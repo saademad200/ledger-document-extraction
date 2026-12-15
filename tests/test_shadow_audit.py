@@ -1,4 +1,4 @@
-"""Shadow Audit -- the label-free GTM wedge.
+"""Shadow Audit -- label-free, no model calls.
 
 The load-bearing property: every finding is deterministic against the page and needs no model
 call and no ground truth, so these tests build synthetic pages and assert the verdict for each

@@ -1,16 +1,15 @@
-# Private-VPC Deployment & Pilot Runbook
+# Private-VPC Deployment Runbook
 
 How to run Ledger inside a client's own environment on the client's own model key, and how the
-two-step pilot motion (Shadow Audit → certified pilot) actually executes. This is the launch
-product — single-tenant, the client pays inference directly, no data leaves their boundary
-beyond the model call. See `docs/ELEVATION_PLAN.md` for why this shape was chosen over a
-metered cloud API.
+two-step rollout (Shadow Audit → certified pilot) actually executes. The deployment is
+single-tenant: the client pays inference directly and no data leaves their boundary beyond
+the model call.
 
 Every claim here matches the code as shipped; where something is not yet built it says so.
 
 ---
 
-## 0. What the client is buying
+## 0. What gets deployed
 
 A container that turns their documents into structured data and, for every field, tells them
 whether it can be posted unattended or needs review — with a certified error bound on what it
@@ -109,9 +108,9 @@ curl -s localhost:8000/health | jq        # expect auth:"enabled", transcript_pe
 curl -s localhost:8000/schemas -H "X-API-Key: <key>" | jq
 ```
 
-## 6. Step one — the Shadow Audit (label-free, wins the room)
+## 6. Step one — the Shadow Audit (label-free)
 
-The wedge needs **no labels and no certificate**. It judges the values the client's current
+The audit needs **no labels and no certificate**. It judges the values the client's current
 tool already posted against each document's own pixels, entirely with local anchoring (zero
 model calls), and reports the exposure.
 
@@ -134,16 +133,16 @@ Two honesty rules baked into the tool, so the number survives scrutiny on the ca
   (there are no labels).
 - **Confident "invented" detection needs a native text layer.** On scanned/photographed docs,
   a value that fails to match the OCR is reported as **unverifiable**, not invented — OCR
-  mangles totals and dates, and telling a prospect they fabricated a value that is really there
-  is the one thing this product must never do (D-30). Qualify scan-heavy prospects accordingly;
-  the confident wedge is strongest on digital/emailed PDFs.
+  mangles totals and dates, and telling someone they fabricated a value that is really there
+  is the one thing this product must never do (D-30). Expect this on scan-heavy corpora;
+  the invention verdict is strongest on digital/emailed PDFs.
 
 ## 7. Step two — the certified pilot
 
-Converting the audit into a paying pilot needs a **certificate on the client's own ongoing
+Moving from the audit to a certified pilot needs a **certificate on the client's own ongoing
 flow**, which requires their labelled calibration set (~200 documents; ~40 calibration — see
-`reports/calibration_size_study.json`). Bake the labelling requirement into the SOW exactly as
-`PRODUCT.md` does.
+`reports/calibration_size_study.json`). State the labelling requirement up
+front.
 
 ```bash
 docker run --rm -v "$PWD/client_docs:/data" -v "$PWD/certs:/certs" \
@@ -166,7 +165,7 @@ Tier-3 is attempted first, and the client sees which one they got and why:
   δ=0.05) — reachable, not stable at 30 calibration documents; CORD declines at p=0.19. When it
   declines, the Tier-1 certificate that issues instead records the reason on its face. It is
   never silently downgraded, and `--tier tier3_rigorous` alone refuses rather than falling back.
-- **The remedy is data, and it goes in the SOW:** a document-level guarantee at α=δ=0.05 needs of
+- **The remedy is data, agreed up front:** a document-level guarantee at α=δ=0.05 needs of
   the order of 60–100 labelled calibration documents on a corpus like photos. Quote Tier-1
   numbers until the client's own calibration set has earned Tier-3.
 

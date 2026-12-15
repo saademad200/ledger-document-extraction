@@ -272,7 +272,7 @@ estimate, not a certified accuracy number**, and the report says so in its own w
 | `--split S` | `test` | Which split of the corpus to audit. Splits are assigned by content hash (60/20/20), so the default audits roughly a fifth of the manifest; pass `--split train` for the largest slice. There is no "all" option today. |
 | `--incumbent FILE` | | What the prospect's current tool posted. **JSON**: `{"<doc_id>": {"<field>": "<posted value>", ...}, ...}`. **CSV**: one row per document; the `--id-column` column holds the document id and every other column is a posted field. Empty cells are treated as "nothing posted". |
 | `--id-column COL` | `doc_id` | CSV only: the column holding the document id. The script stops with an error if the column is missing. |
-| `--self-test` | off | Use each document's **own gold** as the incumbent record. Gold values are on the page by definition, so any `invented` verdict here is a false positive; this is the precision check to run before any sales call. |
+| `--self-test` | off | Use each document's **own gold** as the incumbent record. Gold values are on the page by definition, so any `invented` verdict here is a false positive; this is the precision check to run before trusting the audit on real data. |
 | `--inject-errors` | off | With `--self-test`: on a fraction of documents, fabricate `total_amount` (`9,999,999`, a value on no page) and swap `subtotal_price` / `total_price`, so you can see the audit catch a fabrication and a misplacement. Deterministic (seeded). |
 | `--limit N` | `0` (all) | Audit only the first N documents of the split. |
 | `--out PATH` | `reports/shadow_audit.md` | The Markdown report. A `.json` twin is written beside it. |
@@ -298,9 +298,9 @@ Ordered worst-first. Only the first two count as **exposure**.
 
 **The invention verdict is only trusted on a native text layer (D-30).** OCR mangles printed
 totals, dates and currency, so on a scanned or photographed page a value that fails to anchor
-is reported `unverifiable`, not `invented`. Telling a prospect they fabricated a value that is
+is reported `unverifiable`, not `invented`. Telling someone they fabricated a value that is
 really on the page is the one thing this product must never do. Contradiction and validation
-failure do not depend on this and are reported on scans too. Practically: the confident wedge
+failure do not depend on this and are reported on scans too. Practically: the invention verdict
 is strongest on digital or emailed PDFs.
 
 ### Output

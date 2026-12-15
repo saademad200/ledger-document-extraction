@@ -1,7 +1,7 @@
 # DECISIONS
 
-Decisions that shaped Ledger, with the evidence and the alternative rejected. A future
-session should be able to resume from this file without re-deriving anything.
+Decisions that shaped Ledger, with the evidence and the alternative rejected. A new
+contributor should be able to pick up from this file without re-deriving anything.
 
 Format: **D-nn · what · why · what it rules out.**
 
@@ -89,7 +89,7 @@ A document goes straight through only when *every* required field is accepted **
 With clustering (measured design effect 1.84–2.45) the two numbers differ substantially.
 
 Quoting field coverage as a straight-through rate is how an honest measurement becomes a
-false claim — and, on a fixed-price contract with the owner's name on it, a dispute.
+false claim — and, in a delivery contract, a dispute.
 
 Accepted-but-wrong documents are counted as **silent failures**, not successes: posting bad
 data unreviewed is worse than queueing it.
@@ -567,8 +567,8 @@ the patch that would have hidden it is not.
 
 ## D-29 · Tier-3 is unreachable at current corpus sizes — measured, and the reason is multiplicity, not just n
 
-The Antler deck sells "finite-sample PAC bounds / P(risk>α) ≤ δ." That is the **Tier-3**
-guarantee. A verification run this session (`--tier tier3_rigorous`, no `--allow-tier1`
+The strongest claim this design aims at is "finite-sample PAC bounds / P(risk>α) ≤ δ." That is
+the **Tier-3** guarantee. A verification run (`--tier tier3_rigorous`, no `--allow-tier1`
 fallback, on both corpora) confirmed what the committed reports already implied: **Tier-3
 certifies nothing.** Every shipped certificate is `tier1_practical` — an expectation bound
 `E[risk] ≤ α`, obtained via the explicit `--allow-tier1` fallback.
@@ -599,19 +599,19 @@ possible outcome for a product whose brand is bound-validity. The correct path i
 δ (m=1, no multiplicity). On the photos data the best candidate's single-test p=0.0094 ≤ 0.05
 would then certify a genuine PAC bound. Wiring this correctly (the selection must be a function
 of the fit split alone; the test must run on the threshold split alone) is a real, careful
-piece of statistical engineering, specced as the top P0 in `docs/ELEVATION_PLAN.md`, not done
+piece of statistical engineering, specced as the top open item, not done
 under time pressure.
 
-**What shipped this session** is the honesty half, which is safe and was overdue: the
+**What shipped at this point** is the honesty half, which is safe and was overdue: the
 diagnostic now reports both the single-threshold bar and the multiplicity-adjusted bar it
 actually faces, so a refusal can never again claim a number that would not certify; the
 fixed-sequence docstring is corrected to state it does no work here and why; and the
 `reports/alpha01/` verification plus this decision put the Tier-1-vs-Tier-3 reality on record.
-The deck must claim Tier-1 (α=0.05, scalar, marginal) today, per D-29 and the elevation plan.
+Any public claim must be Tier-1 (α=0.05, scalar, marginal) until that is built.
 
 ## D-30 · The Shadow Audit's invention signal is only honest on native text
 
-The Shadow Audit (`ledger.shadow_audit`) is the go-to-market wedge: judge a prospect's already-
+The Shadow Audit (`ledger.shadow_audit`) is the label-free entry point: judge a prospect's already-
 posted values against the document's own pixels, with no labels and no model calls, and report
 the exposure — invented values (on no page), contradicted values (under the wrong field's
 label), and arithmetic that does not reconcile.
@@ -625,14 +625,14 @@ values as "invented".** Inspection showed why: OCR mangles printed totals, dates
 garbled OCR text and looks fabricated.
 
 Shipping that would be the exact failure the product exists to prevent — telling a prospect
-"you fabricated this total" on a sales call when the scan was merely noisy. So the invention
+"you fabricated this total" when the scan was merely noisy. So the invention
 verdict is now **gated on a native text layer** (`IngestResult.native_text_available`): on an
 OCR'd scan, a value that fails to anchor is reported as **unverifiable**, not invented. After
 the gate, the photo corpus reports 0 inventions and 15 unverifiable (honest), while native PDFs
 with injected fabrications are still caught (5 of 5). Contradiction (a positive match under
 another label) and validation failure (arithmetic) are robust to OCR noise and are not gated.
 
-The product consequence, which is a sales-qualification fact, not a bug: **the confident wedge
+The product consequence, which is a scoping fact, not a bug: **the confident verdict
 works on digital/emailed PDF invoices; scan-heavy prospects get an honest "unverifiable" until
 their OCR quality is calibrated.** Same lesson as D-26/D-28 — the instrument must not report its
 own blindness as the subject's fault — applied before the first customer rather than after.
@@ -713,7 +713,7 @@ and the two strict-xfail markers that tracked this defect became ordinary passin
 
 The categorical evidence-mix gate (D-09) catches a scanner appearing in a native-PDF pipeline.
 It does not catch a new vendor, a new language, or a slow decline in scan quality — shifts that
-move the fused-score distribution while every page still says `ocr`. The Model-QA audit called
+move the fused-score distribution while every page still says `ocr`. A statistical audit called
 this the single biggest threat to the bound holding on a client's future documents, and it was
 right: the threshold would keep being applied while the scores beneath it moved, and the
 published risk bound would silently stop describing what was being auto-accepted.
@@ -741,7 +741,7 @@ the HTTP service is the engagement deliverable that follows.
 ## D-34 · The PAC bound was audited by an adversary and found wanting in four places — fixed, and the certificate withdrawn
 
 D-31 shipped a Learn-then-Test Tier-3 certificate on the strength of ten tests and a 400-run
-Monte-Carlo. An independent Model-QA validity audit (`docs/elevation/ltt-validity-audit.md`)
+Monte-Carlo. An independent validity audit
 was then set loose on the *implementation* with the product's own threat model — a photo read
 confidently and wrongly throughout — and its verdict was **not valid as shipped**:
 
@@ -777,7 +777,7 @@ calibration data supports it, and the fallback is labelled and carries the reaso
 document's own estimate — P(certify) is a coin flip at ~150 accepted fields — was correct, and
 the remedy is calibration data (of the order of 60–100 documents for a corpus like photos),
 not a procedure change. That is the honest price of a document-level guarantee, and it goes
-in the SOW as a requirement rather than in the deck as a result. The earlier certificate and
+in a statement of work as a requirement rather than in a headline as a result. The earlier certificate and
 its reports (`reports/tier3/`) were deleted rather than annotated: an artifact that would not
 issue under the corrected code should not be findable as evidence.
 
@@ -809,7 +809,7 @@ its model at all.
 
 ## D-36 · Provenance is a whole printed thing — boundary rules for the anchor, and three guards
 
-The pre-launch code review found four ways a value could earn an *exact* or *normalised* anchor
+A full code review found four ways a value could earn an *exact* or *normalised* anchor
 without being printed on the page as such, each of them a confident-wrong path:
 
 - **Fragments.** `123` matched inside `5123`; `368.00` matched inside `1,368.00`. The exact tier

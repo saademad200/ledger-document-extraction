@@ -5,7 +5,7 @@ Every capability claim in docs/RESEARCH.md §3 is produced by this script. It ex
 claims are re-runnable rather than asserted -- if a future CLI version breaks one of them,
 this is what tells us.
 
-Runs against the Claude Code CLI in headless mode using Saad's subscription (no API key).
+Runs against the Claude Code CLI in headless mode using a personal subscription (no API key).
 Deliberately uses the cheapest model by default: this checks capability, not quality.
 
     python scripts/probe_backend.py            # all probes, claude-haiku-4-5

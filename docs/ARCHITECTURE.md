@@ -1,6 +1,6 @@
 # ARCHITECTURE — Ledger
 
-**Date:** 2026-08-25 · **Status:** Step C · Inputs: `RESEARCH.md`, `BRAINSTORM.md`
+**Date:** 2026-08-25 · Background: `RESEARCH.md` · Decisions: `DECISIONS.md`
 
 Design rule running through everything below: **the engine does not trust the model.** Every model output
 passes through machinery that can contradict it using evidence the model did not produce.
@@ -166,7 +166,7 @@ Both published. The gap between them **is** the honesty of the claim.
 certificate is `tier1_practical`, obtained through the explicit `--allow-tier1` fallback, and
 every report shows Tier 3 as `n/a` beside it. The reason is multiplicity across candidate
 thresholds as much as sample size; the fix (a pre-registered single-threshold Learn-then-Test)
-is specified in D-29 and `docs/ELEVATION_PLAN.md` and not yet built.
+is specified in D-29. For what happened next see D-31 and D-34 in `docs/DECISIONS.md`.
 
 ---
 
@@ -233,7 +233,7 @@ Corpus manifests hold hashes only — never documents, which are not committed.
 
 | Rejected | Why |
 |---|---|
-| Fine-tuned LayoutLM/Donut | Kills the config-driven moat; needs a GPU the owner does not have |
+| Fine-tuned LayoutLM/Donut | Loses the config-driven design; needs GPU training per document type |
 | Paid OCR (Textract, Azure DI) | Violates zero-cost; it is what we undercut |
 | Tesseract in the main path | Fails the hard tail that is our differentiator; kept **only** as the head-to-head baseline |
 | n-sample self-consistency | Correlated errors **[V]** |

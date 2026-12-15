@@ -72,7 +72,7 @@ class TestCorrections:
         store.record(run_engine(invoice_schema, invoice_pdf, invented))
         item = next(i for i in store.pending() if i.field_path == "purchase_order_number")
 
-        correction = store.submit_correction(item.id, None, reviewer="saad")
+        correction = store.submit_correction(item.id, None, reviewer="reviewer-1")
         assert correction.was_wrong is True
         assert not [i for i in store.pending() if i.id == item.id]
 
@@ -100,7 +100,7 @@ class TestCorrections:
         invented = dict(TRUTH) | {"purchase_order_number": "PO-99999"}
         store.record(run_engine(invoice_schema, invoice_pdf, invented))
         item = next(i for i in store.pending() if i.field_path == "purchase_order_number")
-        store.submit_correction(item.id, None, reviewer="saad")
+        store.submit_correction(item.id, None, reviewer="reviewer-1")
 
         # Re-extract the same document under a "new prompt version".
         store.record(run_engine(invoice_schema, invoice_pdf, dict(TRUTH)))

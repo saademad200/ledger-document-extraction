@@ -52,7 +52,7 @@ invoices), `make corpus-hard` (degraded photographs), `make bench-cord`, `make s
 That means, concretely:
 
 - **Trace it.** Every accuracy, coverage, risk, invention, cost or test-count figure in the
-  README, `PRODUCT.md`, `docs/`, or a commit message must be readable off a file in `reports/`
+  README, `docs/`, or a commit message must be readable off a file in `reports/`
   (or, for the test count, off `make test`). If you cannot name the file, do not write the
   number.
 - **Do not round up.** 97.3% is 97.3%, not "over 97%" and not "~98%". 0.0250 is 0.0250.
@@ -186,12 +186,11 @@ change, not an afterthought.
 
 ## 6. Branching and commits (gitflow)
 
-- **`develop`** is the default and integration branch. All work lands here first.
+- **`develop`** is the integration branch. All work lands here first.
 - **`feature/<topic>`** branches are cut from `develop` and merged back by pull request once
   `make check` is green and the docs are updated.
 - **`main`** means *released*. It receives a merge from `develop` only when there is a release
-  to make. Today it holds the initial commit, deliberately: merging to look finished would be
-  cosmetic (`docs/WBS.md`).
+  to make.
 
 Commit messages follow the existing log: a type prefix and a sentence that says what changed
 and why it matters. Types in use: `feat:`, `fix:`, `docs:`, `measure:` (a benchmark or
@@ -204,9 +203,8 @@ measure: re-run every published number under spec 4250bb3146941889
 security: API-key auth and stop persisting client PII to disk (P0)
 ```
 
-**Authorship is the owner's.** Commits carry the repository owner's name and email and nothing
-else: no `Co-Authored-By` trailers, no tool or agent attribution, no bylines in documents.
-This is a hard rule of the repository.
+**Authorship.** Commits carry their author's own name and email and nothing else: no
+tool-attribution trailers and no bylines in documents. This is a hard rule of the repository.
 
 A pull request is complete when it contains, together:
 
@@ -235,9 +233,9 @@ synthetic corpus.
 | | |
 |---|---|
 | `docs/ARCHITECTURE.md` | the pipeline and the three decisions that carry the design |
-| `docs/DECISIONS.md` | D-01 to D-30, each with its evidence and what it rules out |
+| `docs/DECISIONS.md` | D-01 to D-36, each with its evidence and what it rules out |
 | `docs/ACCURACY_SPEC.md` | the frozen measurement spec and the kill criteria |
 | `docs/SCHEMA_GUIDE.md` | authoring a schema |
 | `docs/CLI_REFERENCE.md`, `docs/API_REFERENCE.md` | every flag, every endpoint |
 | `docs/VPC_RUNBOOK.md` | deploying inside a client's environment |
-| `docs/ELEVATION_PLAN.md` | what is shipped, what is partial, what is open |
+| `docs/RESULTS.md`, `reports/README.md` | the measured results and the files behind them |

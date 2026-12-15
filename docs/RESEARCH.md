@@ -1,6 +1,6 @@
 # RESEARCH — Ledger Document Extraction Engine
 
-**Date:** 2026-08-25 · **Status:** Step A complete
+**Date:** 2026-08-25
 
 Method: literature sweep of 2026 document-extraction and confidence-calibration work, product-pattern
 survey of the incumbent IDP vendors, plus **six live probes run on this machine** to establish what is
@@ -118,7 +118,7 @@ default to per-field-type thresholds because it "feels more precise".*
 ## 3. The execution path — probed, not assumed
 
 **Constraint:** zero added cost. No API key exists on this machine (`ANTHROPIC_API_KEY` unset, `ant` CLI
-not installed). The only free live-model path is Saad's Claude subscription via the Claude Code CLI in
+not installed). The only free live-model path is a personal Claude subscription via the Claude Code CLI in
 headless `-p` mode.
 
 The open question was whether that path can do **vision + schema-enforced structured output**, or whether
@@ -186,7 +186,7 @@ The benchmark number we publish is produced on the free backend; the product shi
   extraction to a schema*, which is what a client actually buys. Do not conflate the two numbers; a 96%
   parsing score coexists with the 49% CORD field-extraction score above.
 - **Specialist models beat general VLMs on clean documents; general VLMs are markedly more robust on the
-  hard tail** — fuzzy scans, watermarks, coloured backgrounds. This is exactly our wedge: the client
+  hard tail** — fuzzy scans, watermarks, coloured backgrounds. This is exactly the regime Ledger targets: the motivating
   evidence is that free Tesseract fails on photographed handwriting, and that is the regime where a VLM
   wins by the most.
 - Newer benchmarks worth tracking: VAREX (2603.15118), RealDocBench (2606.07401), UNIKIE-BENCH (2602.07038).
@@ -205,7 +205,7 @@ small image on Haiku. Real per-doc costs go in the accuracy report, measured, no
 
 ## 5. Corpus and licensing — a hard filter
 
-Licence is a gate here, not a footnote. A commercial product showcase cannot be
+Licence is a gate here, not a footnote. A commercially usable project cannot be
 benchmarked on a non-commercial corpus.
 
 | Dataset | Licence | Verdict |
@@ -276,8 +276,8 @@ ingest → (native-text fast-path | render) → HUNTER call ─┐
 
 Why this and not the alternatives:
 - *Fine-tuned LayoutLM/Donut*: needs GPU training per document type, kills the "new job = a schema, not
-  code" moat, and the owner's 8GB card cannot train it anyway (standing constraint: heavy compute goes to
-  Kaggle, and this does not need to be heavy at all).
+  code" property, and is out of reach on an 8 GB consumer GPU anyway (this design does not need heavy
+  compute at all).
 - *Paid OCR (Textract/Azure DI)*: violates the zero-cost constraint and is the thing we are undercutting.
 - *Tesseract-first*: fails on the hard tail that is our entire differentiator.
 - *Single Claude call*: the 49% number. Insufficient alone — but sufficient as the core once wrapped.

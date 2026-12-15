@@ -1,7 +1,7 @@
 # Authoring a schema
 
 A new document type is a schema plus a few labelled samples. No engine code changes. This is
-the whole delivery moat, so it is worth getting the schema right — most of the accuracy on a
+the point of the design, so it is worth getting the schema right — most of the accuracy on a
 new job comes from this file, not from the pipeline.
 
 ```bash

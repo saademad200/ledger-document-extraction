@@ -1,6 +1,6 @@
 """Model backends -- one interface, two implementations.
 
-`claude_cli` runs on the owner's Claude subscription with **no API key**, which is what makes
+`claude_cli` runs on a personal Claude subscription with **no API key**, which is what makes
 the zero-added-cost constraint satisfiable. `anthropic_sdk` is the path a client runs on their
 own key, and unlocks prompt caching, the Batch API and strict tool use.
 
@@ -279,7 +279,7 @@ class TranscriptCache:
 
 
 class ClaudeCLIBackend:
-    """Claude Code CLI in headless mode, authenticated by the owner's subscription.
+    """Claude Code CLI in headless mode, authenticated by a personal subscription.
 
     Deliberately configured as a *completion* backend, not an agent: all tools disabled and
     the system prompt replaced rather than appended. Otherwise the thing being measured is

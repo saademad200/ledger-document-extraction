@@ -1,4 +1,4 @@
-"""Shadow Audit -- the go-to-market wedge, and the one part of the product that needs no
+"""Shadow Audit -- the label-free entry point, and the one part of the product that needs no
 labels and no model calls.
 
 A prospect hands over a batch of historical documents and a dump of what their *current* tool
@@ -25,7 +25,7 @@ rather than guess, exactly as the engine does).
 What this is NOT: a certified accuracy number. There are no labels here, so the exposure
 figures are the engine's own deterministic signals about the incumbent's output, not a bound.
 The report says so in its own words. The certified claim is a separate, later step that needs
-the customer's labelled calibration set -- see PRODUCT.md and docs/ELEVATION_PLAN.md.
+the customer's labelled calibration set -- see docs/SCHEMA_GUIDE.md.
 """
 
 from __future__ import annotations
@@ -172,7 +172,7 @@ def audit_document(
     # a value that anchors nowhere really is absent -- proven: on native PDFs this audit
     # produces zero false inventions. On an OCR'd scan it is not safe: OCR mangles printed
     # totals, dates and currency, so a value that is genuinely on the page can fail to match
-    # the garbled OCR text and look "invented". A wedge that tells a prospect "you fabricated
+    # the garbled OCR text and look "invented". An audit that tells a prospect "you fabricated
     # this total" when the scan was just noisy is precisely the confident-wrong failure this
     # product exists to prevent -- so on non-native pages an unmatched value is reported as
     # UNVERIFIABLE, not invented. Contradiction (a positive match under another label) and
@@ -290,7 +290,7 @@ class ExposureReport:
                 "These are the engine's deterministic signals about the incumbent's posted "
                 "values (anchored against the page, zero model calls). They are an EXPOSURE "
                 "estimate, not a certified accuracy bound -- certification needs a labelled "
-                "calibration set. See docs/ELEVATION_PLAN.md."
+                "calibration set. See docs/SCHEMA_GUIDE.md."
             ),
         }
 

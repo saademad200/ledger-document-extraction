@@ -1,12 +1,12 @@
 """Schema layer -- the only thing that changes per client job.
 
 A new document type is a new `DocumentSchema` (YAML/JSON) plus a few labelled samples. No
-engine code changes. That is the delivery moat, so this module carries the constraints that
+engine code changes. That is the design goal, so this module carries the constraints that
 make it hold:
 
 * **Absence is first-class.** Every optional field can legitimately be missing, and the JSON
   Schema says so with an explicit null. If the model has no way to say "not present", it
-  invents -- which is the deadliest failure mode in this product (BRAINSTORM §D1).
+  invents -- which is the deadliest failure mode in this product (D-08).
 * **Schemas are versioned by content hash.** A decision is only defensible if you can say
   which schema produced it; an edited schema that keeps its version number makes the audit
   record a lie.
@@ -104,7 +104,7 @@ class ValidationRule(BaseModel):
     """A declarative check. Rules are data so a new client job stays a config change.
 
     A rule is a *confidence signal*, never proof of correctness: `subtotal + tax == total`
-    passes happily when all three were read from the wrong column (BRAINSTORM §D3). The
+    passes happily when all three were read from the wrong column (D-10). The
     scorer caps how much any rule can contribute.
     """
 

@@ -232,8 +232,8 @@ class TestResponseShape:
 
 class TestAuthAndPrivacy:
     """Two Critical pre-launch fixes: the service must not be an unauthenticated document
-    endpoint, and it must not silently persist extracted PII to disk. See docs/elevation/
-    security.md."""
+    endpoint, and it must not silently persist extracted PII to disk. See
+    SECURITY.md."""
 
     def _client(self, config_dir: Path, monkeypatch, **kw) -> TestClient:  # type: ignore[no-untyped-def]
         import ledger.api as api_module
@@ -419,7 +419,7 @@ class TestCertificateNeedsItsModel:
 
 # ---------------------------------------------------------------------------------------
 # API hardening: headers, generic errors, admission control, audit log.
-# See docs/elevation/security.md findings 4, 7 and 10.
+# See SECURITY.md.
 # ---------------------------------------------------------------------------------------
 
 

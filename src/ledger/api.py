@@ -637,7 +637,7 @@ def create_app() -> FastAPI:
     backend_name = os.environ.get("LEDGER_BACKEND", "claude_cli")
 
     # Fail closed on the one combination that must never reach production: authenticated
-    # (i.e. real-client) traffic processed through the owner's PERSONAL Claude subscription.
+    # (i.e. real-client) traffic processed through a PERSONAL Claude subscription.
     # The claude_cli backend has "zero cost" precisely because it is one human's subscription
     # -- not a resale license, no BAA, no tenant separation, personal rate limits. It is the
     # dev/demo default only. A deployment that has configured API keys has declared itself a

@@ -210,7 +210,7 @@ charged to the extractor.
 that was the scorer fix rather than the extractor improving. Reporting it as an accuracy
 gain without saying so would be taking credit for repairing our own instrument.
 
-### Added — release-gate, security, GTM wedge, redaction (2026-08-26 → 2026-09-02)
+### Added — release-gate, security, Shadow Audit, redaction (2026-08-26 → 2026-09-02)
 - **K8 kill criterion** (false-invention rate > 5% in *any* field class). Added after CORD
   showed scalar 1.4% and line items 5.5% pooling to a passing 3.4%; K4 left exactly as
   pre-registered. K8 is **tripped on CORD line items** and its disposition is written in
@@ -244,7 +244,7 @@ gain without saying so would be taking credit for repairing our own instrument.
   ever issued; every committed certificate is `tier1_practical`.
 - **A Tier-1 certificate no longer renders as a PAC bound** in the report headline (M1).
 - **Deployable image** installs the `ocr` and `api` extras; `docs/VPC_RUNBOOK.md` documents
-  the single-tenant, client-key deployment and the Shadow Audit → certified pilot motion. The
+  the single-tenant, client-key deployment and the Shadow Audit → certified pilot flow. The
   Dockerfile's false "nothing leaves the container" comment was corrected.
 - **Documentation:** `docs/API_REFERENCE.md`, `docs/CLI_REFERENCE.md` and `CONTRIBUTING.md`
   added; README restructured for launch with every number unchanged.
