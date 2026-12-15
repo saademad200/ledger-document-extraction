@@ -27,9 +27,14 @@ What is bound, and what deliberately is not:
   updates itself every few days; voiding every certificate on each update would make the
   certificate useless rather than safe. It is kept on every result for audit, and drift
   monitoring (`ledger.drift`) is the defence against a change it causes.
-* not covered -- what the Claude CLI adds to each call on its own: the account email, the
-  date, environment details and, unless they are kept out, the user's `~/.claude/CLAUDE.md`,
-  settings notices and memory index. The hash is of what Ledger sends. See D-37.
+* bound -- `context_isolation`, the level of isolation from the operator's own Claude Code
+  context the calls ran under (`ledger.backends.CONTEXT_ISOLATION`). From 0.1.2 the CLI
+  backend keeps out the user's `~/.claude/CLAUDE.md`, the working folder's CLAUDE.md files,
+  settings notices and the memory index; a certificate calibrated before that is refused
+  (D-38).
+* not covered -- what the Claude CLI adds to each call and cannot be kept out on a
+  subscription: the account email, the date, a line naming the model, and environment
+  details. The hash is of what Ledger sends. See D-37 and D-38.
 """
 
 from __future__ import annotations
@@ -43,6 +48,7 @@ from typing import TYPE_CHECKING, Any
 # `extract.system_prompt` reads them when it sends one, so what is hashed is always what is
 # sent -- including under a patched prompt.
 from ledger import extract as _extract
+from ledger.backends import CONTEXT_ISOLATION
 from ledger.extract import Strategy
 
 if TYPE_CHECKING:
@@ -57,8 +63,8 @@ __all__ = [
 ]
 
 # Bumped when the set of bound keys changes. A certificate from another binding version
-# differs on this key and is refused like any other mismatch.
-BINDING_VERSION = 1
+# differs on this key and is refused like any other mismatch. 2: `context_isolation` added.
+BINDING_VERSION = 2
 
 
 def _digest(payload: Any) -> str:
@@ -120,6 +126,7 @@ def extraction_binding(
     return {
         "binding_version": BINDING_VERSION,
         "backend": backend,
+        "context_isolation": CONTEXT_ISOLATION,
         "hunter_model": hunter_model,
         "mapper_model": mapper_model if use_mapper else None,
         "prompt_hash": prompt_hash(schema, few_shot=few_shot, use_mapper=use_mapper),

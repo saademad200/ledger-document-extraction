@@ -47,6 +47,18 @@ it should have stopped on.
 | `--no-fast-path` | off | Always run both readings, even when a native-text document's first read anchors exactly and validates cleanly. |
 | `--dpi N` | `200` | Rendering resolution for pages without a text layer. |
 
+### How `claude_cli` calls are isolated
+
+Each call runs in an empty folder Ledger owns: `cli-context` in Ledger's data folder, which is
+`$LEDGER_DATA_DIR` if set, `$CLAUDE_PLUGIN_DATA` inside a Claude Code plugin, and otherwise
+`$XDG_DATA_HOME/ledger` (default `~/.local/share/ledger`) on Linux,
+`~/Library/Application Support/ledger` on macOS and `%LOCALAPPDATA%\ledger` on Windows. The
+folder is created with mode 0700. A call refuses to start if the folder holds anything: empty
+it and run again. The CLI receives only the variables in `ledger.backends.CLI_ENV_ALLOWLIST`
+plus `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`, and runs with `--setting-sources ""`.
+`python scripts/check_cli_isolation.py` checks this against the real CLI with one short call;
+`--compare` adds one call made the 0.1.1 way.
+
 ---
 
 ## `ledger extract`

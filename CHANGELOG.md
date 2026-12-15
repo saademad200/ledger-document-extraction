@@ -4,6 +4,59 @@ All notable changes to Ledger. Any change to the normalisation spec or the split
 recorded here with the old and new hash, because those two things decide whether two accuracy
 numbers are comparable at all.
 
+## [0.1.2] — 2026-12-15
+
+### 2026-12-15 — each Claude CLI call is isolated from the operator's Claude Code context
+
+No normalisation-spec or split change: spec hash `75fa10e0ebd5e84c`, split manifest hashes
+`ac7945e836a5a719` (hard-photos) and `a3e00f16920a80fe` (CORD). No published number changes.
+
+**Fixed (context isolation).** Ledger 0.1.1 let the Claude CLI add the operator's own Claude
+Code context to every call (see the 0.1.1 limit). Each call now runs with
+`--setting-sources ""` and `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`, receives only the environment
+variables in `ledger.backends.CLI_ENV_ALLOWLIST` (each listed with its reason), and runs in an
+empty folder Ledger owns: `cli-context` in Ledger's data folder (`LEDGER_DATA_DIR`, else
+`CLAUDE_PLUGIN_DATA` inside a plugin, else the platform's per-user data folder), never the
+working folder. The folder is created with mode 0700, and a call refuses to start if the folder
+holds anything. Checked with `scripts/check_cli_isolation.py` against Claude Code 2.1.347 on a
+subscription, from a project folder holding a `CLAUDE.md`, a `CLAUDE.local.md` and
+`.claude/settings.json`, with `CLAUDE_CODE_FOO` set. Ledger's call took 578 input tokens, and
+its echo held none of the project files, no line of the user's `~/.claude/CLAUDE.md`, no
+memory index and no settings notice. The same call made the 0.1.1 way took 1,084 input tokens,
+and its echo held the project's canary, the user's `CLAUDE.md` and a settings notice. Sign-in
+needed only `PATH` and `HOME`.
+
+**Still added, and not removable on a subscription:** the account email, the date, a line
+naming the model, and environment details (the isolation folder's path, the platform, the
+shell, the OS version). `--bare` would remove more, and it breaks subscription sign-in.
+
+**Correction to 0.1.1.** The 0.1.1 notes say a `CLAUDE.md` in the working folder was not
+loaded. That was the result of the first tests on 2026-12-15. After the CLI was reinstalled
+later that day, still reporting 2.1.347, a `CLAUDE.md` and a `CLAUDE.local.md` in the working
+folder were both loaded. Neither file is in the repository, in its history or in its parent
+folders, so what is known about the published calibration calls is unchanged.
+
+**Changed (cache).** The transcript cache key includes `context_isolation` when it is not zero,
+so an isolated call is never answered from a transcript recorded without isolation. Keys
+written before are unchanged, and their entries stay readable. Replaying a run recorded before
+0.1.2 needs Ledger 0.1.1 (`git checkout v0.1.1`).
+
+**Changed (certificates).** A certificate's binding records `context_isolation` (binding
+version 2). The engine refuses a certificate calibrated before isolation, with that reason on
+every result, and the HTTP service stops advertising it. Both published certificates,
+`certs/invoice.v1.json` (`d664766642dfacab`) and `certs/cord_receipt.v2.json`
+(`d971d2778216da3b`), are refused: they were calibrated before Ledger isolated its calls. When
+those calls were recorded, the Claude Code memory index did not exist and `~/.claude/CLAUDE.md`
+was empty, but not everything the August CLI added was recorded. They are left unchanged,
+because editing them would change their ids. Until they are recalibrated nothing auto-accepts:
+`make demo`, and anything else that uses them, sends every field to review.
+
+**Added.** `tests/test_cli_isolation.py` (19 tests, run in CI's harness-integrity job): the
+exact command, environment and folder; a fake CLI run from a project folder with planted
+context and session variables, which receives none of them; the cache separation; the
+folder's location, mode and emptiness check; and the refusal. `scripts/check_cli_isolation.py`
+runs the check against the real CLI. It uses quota, so CI does not run it.
+
 ## [0.1.1] — 2026-12-15
 
 The first tagged release. Version 0.1.0 was never tagged or released, so every entry below,
@@ -54,7 +107,8 @@ subscription: the CLI adds the account email, the date, a line naming the model,
 environment details (the working folder's path and git status, the platform, the shell and the
 OS version) to every call. It also adds the user's `~/.claude/CLAUDE.md`, notices from the
 user's settings, and the user's Claude Code memory index when the working folder has one. A
-`CLAUDE.md` in the working folder was not loaded. The calibration calls behind both published
+`CLAUDE.md` in the working folder was not loaded (in the first tests that day; corrected in
+0.1.2). The calibration calls behind both published
 certificates were recorded on 2026-08-25 and 2026-08-26, before the repository's memory folder
 held any file and while `~/.claude/CLAUDE.md` was empty. The cache does not record what else
 that version of the CLI added.

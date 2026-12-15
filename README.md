@@ -27,6 +27,13 @@ ledger extract invoice.pdf --schema configs/invoice.json --certificate certs/inv
 *Example output. `✓` is auto-accepted under the certificate, `?` goes to a human, and every
 line carries its confidence, its page and how the value was found on that page.*
 
+> **In 0.1.2 nothing auto-accepts until the next calibration.** Ledger 0.1.2 refuses both
+> published certificates because they were calibrated before Ledger isolated its calls. When
+> those calls were recorded, the Claude Code memory index did not exist and
+> `~/.claude/CLAUDE.md` was empty, but not everything the August CLI added was recorded. Every
+> field goes to review, with the reason on the output, until the certificates are recalibrated;
+> `make demo` does the same. The results below come from the same August runs.
+
 ## Results
 
 Held-out test documents, scored against a free OCR + rules baseline (RapidOCR with a
@@ -207,12 +214,14 @@ result also records which model the backend reported serving each call. On the C
 that is the canonical model name rather than a dated snapshot, so a change behind the same
 name is a job for drift monitoring (`ledger drift`), not for this check.
 
-The binding covers what Ledger sends, not what the Claude CLI adds to each call, and 0.1.1 does
-not keep the additions out. The CLI adds the account email, the date and environment details
-(folder path, git status, OS, shell) to every call. It also adds the user's
-`~/.claude/CLAUDE.md`, notices from the user's settings, and the Claude Code memory index for
-the working folder when one exists. A `CLAUDE.md` in the working folder is not loaded. Measured
-with Claude Code 2.1.347; the CHANGELOG has the details.
+The binding covers what Ledger sends. Ledger also keeps the operator's own Claude Code context
+out of each call: every call runs with no settings sources, with auto-memory off, with an
+allowlisted environment and in an empty folder Ledger owns, so the user's `~/.claude/CLAUDE.md`,
+the working folder's `CLAUDE.md` and `CLAUDE.local.md`, settings notices and the memory index
+stay out. `scripts/check_cli_isolation.py` checks this against the real CLI. The CLI still adds
+the account email, the date and environment details (the isolation folder's path, OS, shell)
+to every call; on a subscription these cannot be removed. Measured with Claude Code 2.1.347;
+D-38 has the details.
 
 Certification also **refuses rather than degrades** when any health gate fails, each gate
 corresponding to a documented way these guarantees silently break:

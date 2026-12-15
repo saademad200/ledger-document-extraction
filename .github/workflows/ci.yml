@@ -116,6 +116,12 @@ jobs:
         run: |
           .venv/bin/python -m pytest tests/test_binding.py -q
 
+      # Each Claude CLI call runs isolated from the operator's Claude Code context (D-38):
+      # the exact command and environment, an empty folder Ledger owns, a separate cache key.
+      - name: A call carries none of the operator's Claude Code context
+        run: |
+          .venv/bin/python -m pytest tests/test_cli_isolation.py -q
+
   packaging:
     name: wheel installs outside the repo
     runs-on: ubuntu-latest

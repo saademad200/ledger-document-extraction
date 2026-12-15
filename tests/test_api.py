@@ -99,6 +99,25 @@ class TestRegistry:
         registry = SchemaRegistry(config_dir, certs)
         assert registry.describe()[0]["certified"] is False
 
+    def test_a_certificate_from_before_context_isolation_is_not_advertised(
+        self, config_dir: Path, tmp_path: Path
+    ) -> None:
+        """Calibrated before Ledger isolated its CLI calls (D-38): refused by the engine on
+        every request, so /schemas must not advertise it either."""
+        import json
+
+        from ledger.api import SchemaRegistry
+
+        certs = tmp_path / "certs"
+        certs.mkdir()
+        publish_test_certificate(certs, 0.5)
+        assert SchemaRegistry(config_dir, certs).describe()[0]["certified"] is True  # control
+        path = certs / "invoice.v1.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        del data["binding"]["context_isolation"]
+        path.write_text(json.dumps(data), encoding="utf-8")
+        assert SchemaRegistry(config_dir, certs).describe()[0]["certified"] is False
+
     def test_a_corrupt_certificate_leaves_the_schema_uncalibrated(
         self, config_dir: Path, tmp_path: Path
     ) -> None:

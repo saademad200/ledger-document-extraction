@@ -35,6 +35,23 @@ settings.register_profile(
 settings.register_profile("dev", max_examples=1000, deadline=None)
 settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "ci"))
 
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _ledger_data_dir_is_temporary(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Iterator[None]:
+    """No test writes into the real per-user data folder (the CLI isolation folder lives
+    there): every run gets a fresh one."""
+    previous = os.environ.get("LEDGER_DATA_DIR")
+    os.environ["LEDGER_DATA_DIR"] = str(tmp_path_factory.mktemp("ledger-data"))
+    yield
+    if previous is None:
+        os.environ.pop("LEDGER_DATA_DIR", None)
+    else:
+        os.environ["LEDGER_DATA_DIR"] = previous
+
+
 INVOICE_LINES = [
     "ACME SUPPLIES LTD",
     "Invoice No: INV-2026-0871",

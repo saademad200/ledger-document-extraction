@@ -275,7 +275,18 @@ class LedgerEngine:
                 "re-run the benchmark with --publish-certs"
             )
         else:
-            differences = binding_differences(cert.binding, self.configuration)
+            if "context_isolation" not in cert.binding:
+                problems.append(
+                    "it was calibrated before Ledger isolated its Claude CLI calls from the "
+                    "operator's own Claude Code context, so its calibration calls may have "
+                    "carried context this engine keeps out. Recalibrate under this version: "
+                    "re-run the benchmark with --publish-certs"
+                )
+            differences = [
+                d for d in binding_differences(cert.binding, self.configuration)
+                if "context_isolation" in cert.binding
+                or not d.startswith(("binding_version:", "context_isolation:"))
+            ]
             if differences:
                 problems.append(
                     "it was calibrated under a different extraction configuration ("
