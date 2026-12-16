@@ -54,9 +54,12 @@ LIMIT_AS_ANSWER = "".join(json.dumps(e) + "\n" for e in [
     {"type": "result", "subtype": "success", "is_error": False, "result": LIMIT,
      "usage": NO_TOKENS},
 ])
+OTHER_ERROR_EVENT = json.dumps({"type": "result", "subtype": "success", "is_error": True,
+                                "result": "API Error: overloaded", "usage": NO_TOKENS}) + "\n"
 FAILURES = {  # stdout, stderr, return code
     "limit": (LIMIT_EVENT, "", 1),
     "limit_rc0": (LIMIT_EVENT, "", 0),
+    "other_error": (OTHER_ERROR_EVENT, "", 1),
     "limit_stderr": ("", LIMIT + "\n", 1),
     "limit_as_answer": (LIMIT_AS_ANSWER, "", 0),
 }
@@ -143,12 +146,24 @@ class TestTheUsageLimit:
         assert replay.cached is True and replay.structured == {"total": "1"}
         assert n_calls(record) == 2
 
-    def test_the_wording_alone_with_a_zero_exit_is_an_ordinary_error(
+    def test_a_refusal_flagged_as_an_error_with_a_zero_exit_is_still_the_limit(
+        self, tmp_path: Path
+    ) -> None:
+        """With the error flag set, the text is the CLI's error, not a reading: the flag and
+        the message are enough, whatever the return code. Nothing retries it."""
+        script, record = scripted_cli(tmp_path, answers=0, then="limit_rc0")
+        backend = cli_backend(tmp_path, script)
+        with pytest.raises(UsageLimitError):
+            call(backend)
+        assert n_calls(record) == 1
+        assert backend.limit_reached is not None
+
+    def test_another_error_is_an_ordinary_non_answer(
         self, tmp_path: Path, no_backoff: None
     ) -> None:
-        """The match needs the return code and the error flag as well as the message. An
-        error that does not match all three is still a non-answer: retried, then raised."""
-        script, record = scripted_cli(tmp_path, answers=0, then="limit_rc0")
+        """The match needs the message. Any other error is still a non-answer: retried,
+        then raised, and the run stops on it."""
+        script, record = scripted_cli(tmp_path, answers=0, then="other_error")
         backend = cli_backend(tmp_path, script)
         with pytest.raises(BackendError) as caught:
             call(backend)

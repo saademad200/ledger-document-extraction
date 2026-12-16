@@ -603,7 +603,10 @@ class ClaudeCLIBackend:
         result_event = _last_result_event(events)
         if result_event.get("is_error"):
             reported = str(result_event.get("result", ""))
-            if proc.returncode != 0 and _is_usage_limit(reported):
+            # With the error flag set, the text is the CLI's error, not a reading, so the flag
+            # and the message are enough whatever the return code. (With no events at all,
+            # below, the return code is the only signal besides the text.)
+            if _is_usage_limit(reported):
                 raise self._limit_reached(reported)
             raise BackendError(
                 f"claude CLI reported an error: {result_event.get('result', '')[:400]}"

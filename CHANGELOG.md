@@ -24,9 +24,9 @@ scored, because that is the extractor's own behaviour on the document. Neither p
 certificate was affected: each records a successful call for every calibration document
 (hard-photos 62 of 62, CORD 71 of 71, for each role).
 
-**Added (usage limit).** The CLI backend recognises the limit's refusal by its return code,
-its error flag and its message together ("You've hit your 5-hour limit", Claude Code
-2.1.347). It never retries it, and after one refusal the backend starts no further CLI call
+**Added (usage limit).** The CLI backend recognises the limit's refusal by its error flag and
+its message ("You've hit your 5-hour limit", Claude Code 2.1.347), and, when the CLI prints no
+events at all, by a non-zero return code and the message. It never retries it, and after one refusal the backend starts no further CLI call
 in that run. A refusal that matches only in part is still a non-answer and still stops the
 run.
 
