@@ -4,6 +4,19 @@ All notable changes to Ledger. Any change to the normalisation spec or the split
 recorded here with the old and new hash, because those two things decide whether two accuracy
 numbers are comparable at all.
 
+## [Unreleased]
+
+### 2026-12-16 — the plugin checked live on Claude Code 2.1.348
+
+No code change. `reports/plugin-live-check-2026-12-16.md` records a live run of the v0.2.0
+plugin, loaded with `--plugin-dir` into Claude Code 2.1.348 on Linux, with its data folder
+outside `~/.claude`. `/ledger-setup` found Ledger missing, `ledger_install` installed 0.2.0
+after checking the wheel's SHA-256, and `extract_document` read one generated native-text
+invoice from the train split under certificate `45823a6451c1d6bd`. All seven values matched
+gold: three auto-accepted, four in review. The plugin README's setup line now says this, and
+that the marketplace install has not been tried; `docs/RELEASING.md` keeps the marketplace
+install as an open item.
+
 ## [0.2.0] — 2026-12-16
 
 ### 2026-12-16 — the plugin's install command; release 0.2.0

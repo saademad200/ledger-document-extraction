@@ -35,3 +35,11 @@ under a certificate, change `held_out_test` in `calibration.json`, the test that
 Install the plugin from the marketplace in a Claude Code session and run `/ledger-setup` and
 one `extract_document`. Put the Claude Code version this was done on in the setup line of
 `plugin/README.md`.
+
+**Open for 0.2.0: the marketplace install.** The 0.2.0 check ran on 2026-12-16 on Claude Code
+2.1.348, with the plugin loaded from the v0.2.0 tag by `--plugin-dir`, so that the operator's
+`~/.claude` settings and plugin records stayed untouched
+([report](../reports/plugin-live-check-2026-12-16.md)). The marketplace route,
+`/plugin marketplace add` and then `/plugin install`, writes `known_marketplaces.json` and
+`installed_plugins.json`, and has not been tried for any release. Run it where those writes
+are acceptable, then update the setup line and close this item.

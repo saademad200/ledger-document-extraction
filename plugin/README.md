@@ -37,8 +37,11 @@ review, and to present review fields as unverified.
 ## Setup
 
 You need Python 3.11 or later, poppler (`pdftoppm`) and a signed-in `claude` CLI. The plugin
-passes `claude plugin validate` on Claude Code 2.1.348; no earlier version has been tried.
-Install it from this repository's marketplace:
+passes `claude plugin validate` on Claude Code 2.1.348. On that version, with the plugin loaded
+from the v0.2.0 tag by `--plugin-dir`, `/ledger-setup` installed Ledger and `extract_document`
+read one native-text invoice ([the check](../reports/plugin-live-check-2026-12-16.md)). The
+marketplace install itself has not been tried, and no other Claude Code version has. Install it
+from this repository's marketplace:
 
 ```
 /plugin marketplace add saademad200/ledger-document-extraction
