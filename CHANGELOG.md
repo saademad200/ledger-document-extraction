@@ -6,6 +6,25 @@ numbers are comparable at all.
 
 ## [Unreleased]
 
+### 2026-12-16 — `ledger_install` deletes only a venv it made; the licence holder's full name
+
+No normalisation-spec, split-policy or calibration change: spec hash `75fa10e0ebd5e84c`. No
+model call was made.
+
+**Fixed (plugin).** `ledger_install` deleted `venv/` in the plugin's data folder whenever it
+existed. That folder can be set by `LEDGER_PLUGIN_DATA`, so a `venv` that belonged to someone
+else could have been deleted. It now removes an existing `venv/` only if it is a real folder,
+not a link, holding a `ledger-install.json` that names this plugin. Anything else is refused
+with a message, and nothing is installed. The marker is written as soon as the venv is
+created, so a venv left by an install that was killed part-way is still recognised and
+replaced. Tests cover a foreign venv, a foreign marker, a linked venv, the plugin's own venv
+and a killed install.
+
+**Changed.** `LICENSE` and the package's author field name the holder in full, Syed Saad Hasan
+Emad, as `plugin/LICENSE` does. D-40 records that the plugin's display name leaves out
+"certified" until a stage-2 held-out test has run under a bundled certificate and its result is
+published.
+
 ### 2026-12-16 — a Claude Code plugin; a private, git-ignored transcript cache
 
 No normalisation-spec, split-policy or calibration change: spec hash `75fa10e0ebd5e84c`. No

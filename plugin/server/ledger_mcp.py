@@ -368,6 +368,45 @@ def _download(url: str, dest: Path, sha256: str) -> None:
     os.replace(tmp, dest)
 
 
+INSTALL_MARKER = "ledger-install.json"
+MARKER_OWNER = "ledger-extract plugin"
+
+
+def _write_marker(venv: Path, **fields: Any) -> None:
+    (venv / INSTALL_MARKER).write_text(
+        json.dumps({"installed_by": MARKER_OWNER, **fields}), encoding="utf-8")
+
+
+def _read_marker(venv: Path) -> dict[str, Any] | None:
+    """The marker this plugin wrote into a venv it made, or None. The venv must be a real
+    folder and the marker a real file naming this plugin: a link, a folder without the
+    marker, or a marker someone else wrote is not ours."""
+    marker = venv / INSTALL_MARKER
+    if venv.is_symlink() or not venv.is_dir() or marker.is_symlink() or not marker.is_file():
+        return None
+    try:
+        data = json.loads(marker.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or data.get("installed_by") != MARKER_OWNER:
+        return None
+    return data
+
+
+def _refuse_unless_ours(venv: Path) -> None:
+    if not os.path.lexists(venv) or _read_marker(venv) is not None:
+        return
+    if venv.is_symlink():
+        what = "a symbolic link"
+    elif venv.is_dir():
+        what = f"a folder with no {INSTALL_MARKER} from this plugin"
+    else:
+        what = "not a folder"
+    raise ToolError(f"{venv} already exists and is {what}, so Ledger did not make it and "
+                    "will not delete it. Nothing was installed. Move it, or set the plugin's "
+                    "data folder somewhere else, then run ledger_install again.")
+
+
 def tool_install(_args: dict[str, Any]) -> str:
     if sys.version_info[:2] < MIN_PYTHON:
         raise ToolError(f"Ledger needs Python 3.11 or later; this is {sys.version.split()[0]}. "
@@ -380,20 +419,25 @@ def tool_install(_args: dict[str, Any]) -> str:
     data = data_dir()
     data.mkdir(parents=True, exist_ok=True)
     venv = data / "venv"
-    marker = venv / "ledger-install.json"
-    if marker.exists():
-        try:
-            done = json.loads(marker.read_text(encoding="utf-8"))
-        except ValueError:
-            done = {}
-        if done.get("sha256") == sha and installed_ledger(data) == spec.get("version"):
-            return f"Ledger {spec.get('version')} is already installed in {venv}."
+    _refuse_unless_ours(venv)
+    done = _read_marker(venv) or {}
+    if done.get("state") == "installed" and done.get("sha256") == sha and \
+            installed_ledger(data) == spec.get("version"):
+        return f"Ledger {spec.get('version')} is already installed in {venv}."
     wheel = data / "downloads" / url.rsplit("/", 1)[-1]
     _download(url, wheel, sha)
-    if venv.exists():
+    _refuse_unless_ours(venv)  # again: the download took time
+    if os.path.lexists(venv):
         shutil.rmtree(venv)
+    created = _run([sys.executable, "-m", "venv", str(venv)], timeout=1800)
+    if created.returncode != 0:
+        shutil.rmtree(venv, ignore_errors=True)
+        tail = "\n".join((created.stderr or created.stdout).splitlines()[-15:])
+        raise ToolError(f"Could not create {venv}:\n{tail}\nNothing is left half-installed.")
+    # Marked before anything goes in, so an install that is killed part-way leaves a venv
+    # the next ledger_install recognises as its own and replaces.
+    _write_marker(venv, state="installing", version=spec.get("version"), sha256=sha)
     steps = [
-        [sys.executable, "-m", "venv", str(venv)],
         [str(venv_python(data)), "-m", "pip", "install", "--no-input",
          "--disable-pip-version-check", "--require-hashes", "--no-deps", "--only-binary=:all:",
          "-r", str(ROOT / "server" / spec.get("requirements", "requirements.lock"))],
@@ -407,10 +451,8 @@ def tool_install(_args: dict[str, Any]) -> str:
             tail = "\n".join((done_proc.stderr or done_proc.stdout).splitlines()[-15:])
             raise ToolError(f"Install failed at: {' '.join(cmd[:4])} ...\n{tail}\n"
                             "Nothing is left half-installed.")
-    marker.write_text(json.dumps({"version": spec.get("version"), "sha256": sha,
-                                  "installed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ",
-                                                                time.gmtime())}),
-                      encoding="utf-8")
+    _write_marker(venv, state="installed", version=spec.get("version"), sha256=sha,
+                  installed_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
     return (f"Installed Ledger {spec.get('version')} into {venv} (wheel SHA-256 {sha} "
             "checked; dependencies pinned by hash). Run ledger_check to confirm.")
 

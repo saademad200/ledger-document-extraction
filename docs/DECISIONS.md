@@ -1024,4 +1024,6 @@ that does not exist, opened with exclusive create.
 
 The listing states each bundled certificate exactly: its tier and what the tier means, α, δ,
 the corpus it was calibrated on, and that no held-out test has run under it. It states CORD
-line items as not certified. The display name leaves out "certified".
+line items as not certified. The display name leaves out "certified", and that is revisited
+only after a stage-2 held-out test has run under a bundled certificate and its result is
+published.

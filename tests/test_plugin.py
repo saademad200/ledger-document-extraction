@@ -307,6 +307,94 @@ class TestInstall:
         with pytest.raises(mcp.ToolError, match="only https"):
             mcp._download("http://example.invalid/x.whl", tmp_path / "x.whl", "0" * 64)
 
+    # The data folder can be overridden (LEDGER_PLUGIN_DATA), so data/venv may be anyone's.
+
+    def _pinned_wheel(self, mcp: ModuleType, tmp_path: Path,
+                      monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
+        """Pin a local wheel and stand in for venv and pip; returns the commands run."""
+        wheel = tmp_path / "ledger_extract-0.2.0-py3-none-any.whl"
+        wheel.write_bytes(b"the pinned bytes")
+        monkeypatch.setattr(mcp, "install_spec", lambda: {
+            "version": "0.2.0", "wheel_url": wheel.as_uri(),
+            "sha256": hashlib.sha256(b"the pinned bytes").hexdigest(),
+            "requirements": "requirements.lock"})
+        ran: list[list[str]] = []
+
+        def fake_run(cmd: list[str], **_kw: Any) -> subprocess.CompletedProcess:
+            ran.append(cmd)
+            if cmd[1:3] == ["-m", "venv"]:
+                Path(cmd[3], "bin").mkdir(parents=True)
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        monkeypatch.setattr(mcp, "_run", fake_run)
+        monkeypatch.setattr(mcp, "installed_ledger", lambda _data: None)
+        return ran
+
+    def test_a_venv_this_plugin_did_not_make_is_left_alone(
+        self, mcp: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        ran = self._pinned_wheel(mcp, tmp_path, monkeypatch)
+        theirs = tmp_path / "data" / "venv"
+        (theirs / "bin").mkdir(parents=True)
+        (theirs / "bin" / "python").write_text("someone else's")
+        with pytest.raises(mcp.ToolError, match="did not make it and will not delete it"):
+            mcp.tool_install({})
+        assert (theirs / "bin" / "python").read_text() == "someone else's"
+        assert ran == []
+
+    def test_a_marker_someone_else_wrote_does_not_make_it_ours(
+        self, mcp: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self._pinned_wheel(mcp, tmp_path, monkeypatch)
+        theirs = tmp_path / "data" / "venv"
+        theirs.mkdir(parents=True)
+        (theirs / "ledger-install.json").write_text(json.dumps({"version": "0.2.0"}))
+        with pytest.raises(mcp.ToolError, match=r"no ledger-install\.json from this plugin"):
+            mcp.tool_install({})
+        assert (theirs / "ledger-install.json").exists()
+
+    def test_a_venv_that_is_a_link_is_left_alone_even_with_our_marker(
+        self, mcp: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        ran = self._pinned_wheel(mcp, tmp_path, monkeypatch)
+        target = tmp_path / "elsewhere"
+        target.mkdir()
+        mcp._write_marker(target, state="installed", version="0.1.0", sha256="0" * 64)
+        (target / "keep.txt").write_text("keep")
+        (tmp_path / "data").mkdir()
+        (tmp_path / "data" / "venv").symlink_to(target, target_is_directory=True)
+        with pytest.raises(mcp.ToolError, match="is a symbolic link"):
+            mcp.tool_install({})
+        assert (target / "keep.txt").exists() and (tmp_path / "data" / "venv").is_symlink()
+        assert ran == []
+
+    def test_our_own_venv_is_replaced(
+        self, mcp: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        ran = self._pinned_wheel(mcp, tmp_path, monkeypatch)
+        ours = tmp_path / "data" / "venv"
+        ours.mkdir(parents=True)
+        mcp._write_marker(ours, state="installed", version="0.1.0", sha256="0" * 64)
+        (ours / "stale.txt").write_text("from the last install")
+        reply = mcp.tool_install({})
+        assert "Installed Ledger 0.2.0" in reply
+        assert not (ours / "stale.txt").exists()
+        marker = mcp._read_marker(ours)
+        assert marker is not None and marker["state"] == "installed"
+        assert marker["sha256"] == hashlib.sha256(b"the pinned bytes").hexdigest()
+        assert [c[1:3] for c in ran] == [["-m", "venv"], ["-m", "pip"], ["-m", "pip"]]
+
+    def test_an_install_killed_part_way_is_still_ours(
+        self, mcp: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The marker goes in before pip runs, so a venv left by a killed install is
+        recognised and replaced, not refused forever."""
+        self._pinned_wheel(mcp, tmp_path, monkeypatch)
+        ours = tmp_path / "data" / "venv"
+        ours.mkdir(parents=True)
+        mcp._write_marker(ours, state="installing", version="0.2.0", sha256="0" * 64)
+        assert "Installed Ledger 0.2.0" in mcp.tool_install({})
+        assert mcp._read_marker(ours)["state"] == "installed"
+
 
 # --- the cache: purge and retention ---------------------------------------------------------
 
