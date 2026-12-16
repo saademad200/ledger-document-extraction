@@ -113,8 +113,18 @@ class TestTheManifest:
         assert only["name"] == MANIFEST["name"]
         assert (REPO / only["source"]).resolve() == PLUGIN
 
+    def test_the_readme_installs_with_the_marketplace_and_plugin_names(self) -> None:
+        """`claude plugin install` takes plugin@marketplace; the marketplace is added first."""
+        market = json.loads((REPO / ".claude-plugin" / "marketplace.json").read_text("utf-8"))
+        readme = (PLUGIN / "README.md").read_text("utf-8")
+        assert "/plugin marketplace add saademad200/ledger-document-extraction\n" in readme
+        assert f"/plugin install {MANIFEST['name']}@{market['name']}\n" in readme
+        assert "--marketplace" not in readme
+
     def test_one_version_everywhere(self) -> None:
-        assert MANIFEST["version"] == INSTALL["version"] == "0.2.0"
+        import tomllib
+        project = tomllib.loads((REPO / "pyproject.toml").read_text("utf-8"))["project"]
+        assert MANIFEST["version"] == INSTALL["version"] == project["version"] == "0.2.0"
 
     def test_the_display_name_claims_no_certification(self) -> None:
         """No held-out test has run under the bundled certificates: 'certified' appears

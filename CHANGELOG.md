@@ -4,7 +4,19 @@ All notable changes to Ledger. Any change to the normalisation spec or the split
 recorded here with the old and new hash, because those two things decide whether two accuracy
 numbers are comparable at all.
 
-## [Unreleased]
+## [0.2.0] — 2026-12-16
+
+### 2026-12-16 — the plugin's install command; release 0.2.0
+
+**Fixed (plugin README).** The setup section gave `/plugin install ledger-extract --marketplace
+…`, and `claude plugin install` has no `--marketplace` option. It now gives the two steps:
+`/plugin marketplace add saademad200/ledger-document-extraction`, then
+`/plugin install ledger-extract@ledger-document-extraction`. A test ties both to the names in
+`.claude-plugin/marketplace.json`.
+
+**Release.** Version 0.2.0 in `pyproject.toml`, `ledger.api` and the plugin. The wheel is
+attached to the GitHub release and pinned by SHA-256 in `plugin/server/install.json`, in the
+order `docs/RELEASING.md` gives.
 
 ### 2026-12-16 — `ledger_install` deletes only a venv it made; the licence holder's full name
 
@@ -38,7 +50,7 @@ It has four tools: `ledger_check` (read-only), `ledger_install`, `extract_docume
 `extract-document` skill. `ledger_install` puts Ledger in the plugin's data folder. It
 downloads the wheel attached to the GitHub release, checks it against the SHA-256 the plugin
 pins, and installs dependencies from `plugin/server/requirements.lock`, each pinned by hash.
-No release is pinned yet, so install refuses for now. `extract_document` runs
+A build that pins no release refuses to install; 0.2.0 pins its own wheel. `extract_document` runs
 `ledger extract --certificate-dir` on the plugin's bundled certificates. It caches in the
 plugin's data folder, never in the user's project, and writes a result file only when given a
 path that does not exist. It warns, without refusing, when the Claude Code version differs

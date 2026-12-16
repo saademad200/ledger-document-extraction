@@ -41,7 +41,8 @@ passes `claude plugin validate` on Claude Code 2.1.348; no earlier version has b
 Install it from this repository's marketplace:
 
 ```
-/plugin install ledger-extract --marketplace saademad200/ledger-document-extraction
+/plugin marketplace add saademad200/ledger-document-extraction
+/plugin install ledger-extract@ledger-document-extraction
 ```
 
 Then run `/ledger-setup`. The install step downloads the Ledger wheel from this repository's GitHub
