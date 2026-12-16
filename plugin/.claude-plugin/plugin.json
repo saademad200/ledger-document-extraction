@@ -2,7 +2,7 @@
   "name": "ledger-extract",
   "displayName": "Ledger: document extraction with provenance",
   "icon": "./.claude-plugin/icon.png",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Extracts fields from invoices and receipts with the page and position each value came from. A field is accepted only under a current calibration certificate; every other field goes to your review with the reason.",
   "author": {
     "name": "Syed Saad Hasan Emad",
@@ -34,13 +34,13 @@
     "cache": {
       "type": "boolean",
       "title": "Cache transcripts",
-      "description": "Keep each Claude answer in the plugin's data folder, so reading the same document again makes no new call. Off: nothing is written.",
+      "description": "Keep each Claude answer, and the text OCR reads off photographed or scanned pages, in the plugin's data folder, so reading the same document again makes no new call. Off: neither is written.",
       "default": true
     },
     "retention_days": {
       "type": "number",
       "title": "Days to keep cached transcripts",
-      "description": "Cached transcripts older than this are deleted each time the plugin starts. /ledger-purge deletes them at any time.",
+      "description": "Cached transcripts and OCR results older than this are deleted each time the plugin starts. /ledger-purge deletes them at any time.",
       "default": 7,
       "min": 1,
       "max": 365

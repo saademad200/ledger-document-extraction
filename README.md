@@ -89,10 +89,13 @@ human is still needed, so it composes in a shell pipeline.
 
 `ledger extract` caches each model answer in `.ledger_cache`, in the folder it runs from, so
 reading the same document again makes no new call. An entry holds the extracted field values
-and the model's reasoning in plaintext. Ledger creates the folder owner-only, with a
-`.gitignore` holding `*`. Entries stay until you delete them:
+and the model's reasoning in plaintext. For a photographed or scanned page, the text OCR reads
+off it is kept in `.ledger_cache/ocr`. Ledger creates both folders owner-only, each with a
+`.gitignore` holding `*`. Entries of both kinds stay until you delete them:
 `ledger cache purge --cache .ledger_cache --older-than 7`, or `--all` for every entry.
-`--no-cache` turns the cache off.
+`--no-cache` turns the cache off, and then no answer and no OCR text is kept.
+Ledger 0.2.0 and earlier wrote the OCR text even with `--no-cache`; `CHANGELOG.md`, under
+0.2.1, says how to find and delete it.
 
 ```bash
 ledger validate-schema configs/invoice.json          # check a schema

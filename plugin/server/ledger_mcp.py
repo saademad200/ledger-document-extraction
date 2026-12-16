@@ -8,13 +8,18 @@ Tools
   ledger_check      read-only: what is installed, what is missing, which certificates apply
   ledger_install    installs the pinned Ledger wheel into the plugin's data folder
   extract_document  reads one document with Ledger; never overwrites a file
-  ledger_purge      deletes cached transcripts, and nothing else
+  ledger_purge      deletes cached transcripts and OCR results, and nothing else
 
 Where things live
   ${CLAUDE_PLUGIN_ROOT}  this plugin: schemas/, certs/, server/
-  ${CLAUDE_PLUGIN_DATA}  venv/ (Ledger), cache/ (transcripts), cli-context/ (the empty folder
-                         each Claude call runs in). Nothing is written to the user's project
-                         unless extract_document is asked to save a result there.
+  ${CLAUDE_PLUGIN_DATA}  venv/ (Ledger), cache/ (transcripts; cache/ocr/ the text OCR read off
+                         photographed or scanned pages), cli-context/ (the empty folder each
+                         Claude call runs in). With the cache off, no transcript or OCR text
+                         is written. Nothing is written to the user's project unless
+                         extract_document is asked to save a result there.
+                         Ledger 0.2.0 wrote OCR text to .ledger_cache/ocr/ here whatever the
+                         cache setting; ledger_check reports that folder and ledger_purge
+                         removes it.
 
 The MCP host passes the data folder and the user's settings as LEDGER_PLUGIN_DATA,
 LEDGER_PLUGIN_CACHE and LEDGER_PLUGIN_RETENTION_DAYS (see .mcp.json).
@@ -59,6 +64,13 @@ PAGE_KINDS = {"native": "native-text PDF pages", "ocr": "image pages read with O
 
 _ENTRY = re.compile(r"[0-9a-f]{64}\.json")
 _PARTIAL = re.compile(r"\.[0-9a-f]{64}\.[A-Za-z0-9_]+\.tmp")
+# OCR results: in cache/ocr/, keyed by the first 32 hex digits of the image's SHA-256.
+_OCR_ENTRY = re.compile(r"[0-9a-f]{32}\.json")
+_OCR_PARTIAL = re.compile(r"\.[0-9a-f]{32}\.[A-Za-z0-9_]+\.tmp")
+OCR_FOLDER = "ocr"
+# Where Ledger 0.2.0 wrote OCR text, relative to the data folder (it ran with the data folder as
+# its working folder and ignored the cache setting). Fixed in 0.2.1.
+LEFTOVER_OCR = (".ledger_cache", "ocr")
 
 
 class ToolError(Exception):
@@ -119,55 +131,57 @@ def schemas() -> dict[str, Path]:
 
 
 def cache_dir(data: Path) -> Path:
-    """The cache folder, checked: not a link, and inside the data folder once resolved."""
+    """The cache folder, checked: it and its ocr/ subfolder are not links, and both sit
+    inside the data folder once resolved."""
     cache = data / "cache"
-    if cache.is_symlink():
-        raise ToolError(f"Refusing: {cache} is a symbolic link. The cache must be a real "
-                        "folder inside the plugin's data folder.")
-    if cache.exists():
-        real, root = cache.resolve(), data.resolve()
-        if root not in real.parents:
-            raise ToolError(f"Refusing: {cache} resolves to {real}, outside the plugin's data "
-                            f"folder {root}.")
+    root = data.resolve()
+    for folder in (cache, cache / OCR_FOLDER):
+        if folder.is_symlink():
+            raise ToolError(f"Refusing: {folder} is a symbolic link. The cache must be a real "
+                            "folder inside the plugin's data folder.")
+        if folder.exists():
+            real = folder.resolve()
+            if root not in real.parents:
+                raise ToolError(f"Refusing: {folder} resolves to {real}, outside the plugin's "
+                                f"data folder {root}.")
     return cache
+
+
+def _count(folder: Path, entry: re.Pattern[str]) -> tuple[int, int]:
+    entries = size = 0
+    if folder.is_dir() and not folder.is_symlink():
+        for e in os.scandir(folder):
+            if entry.fullmatch(e.name) and e.is_file(follow_symlinks=False):
+                entries += 1
+                size += e.stat(follow_symlinks=False).st_size
+    return entries, size
 
 
 def cache_stats(data: Path) -> dict[str, int]:
     cache = data / "cache"
-    entries = size = 0
-    if cache.is_dir() and not cache.is_symlink():
-        for e in os.scandir(cache):
-            if _ENTRY.fullmatch(e.name) and e.is_file(follow_symlinks=False):
-                entries += 1
-                size += e.stat(follow_symlinks=False).st_size
-    return {"entries": entries, "bytes": size}
+    entries, size = _count(cache, _ENTRY)
+    ocr_entries, ocr_size = (0, 0) if cache.is_symlink() else _count(cache / OCR_FOLDER,
+                                                                      _OCR_ENTRY)
+    return {"entries": entries, "bytes": size, "ocr_entries": ocr_entries,
+            "ocr_bytes": ocr_size}
 
 
-def purge_cache(data: Path, *, older_than_days: float | None = None,
-                everything: bool = False, now: float | None = None) -> dict[str, Any]:
-    """Delete cached transcripts older than the age given, or all of them. Only regular files
-    named like a cache entry, directly in the checked cache folder; links are never followed
-    and never deleted."""
-    cache = cache_dir(data)
-    report: dict[str, Any] = {"folder": str(cache), "deleted": 0, "deleted_bytes": 0,
-                              "kept": 0, "refused_links": []}
-    if not cache.exists():
-        return report
-    real = cache.resolve()
-    cutoff = (now if now is not None else time.time()) - (older_than_days or 0) * 86400
+def _purge_entries(real: Path, names: tuple[re.Pattern[str], ...], cutoff: float,
+                   everything: bool, report: dict[str, Any], prefix: str = "") -> None:
+    """Delete regular files named like an entry, directly in the resolved folder `real`."""
     with os.scandir(real) as it:
         entries = list(it)
     for e in entries:
-        if not (_ENTRY.fullmatch(e.name) or _PARTIAL.fullmatch(e.name)):
+        if not any(n.fullmatch(e.name) for n in names):
             continue
         if e.is_symlink():
-            report["refused_links"].append(e.name)
+            report["refused_links"].append(prefix + e.name)
             continue
         if not e.is_file(follow_symlinks=False):
             continue
         path = Path(e.path)
         if path.resolve().parent != real:
-            report["refused_links"].append(e.name)
+            report["refused_links"].append(prefix + e.name)
             continue
         st = e.stat(follow_symlinks=False)
         if everything or st.st_mtime < cutoff:
@@ -179,6 +193,85 @@ def purge_cache(data: Path, *, older_than_days: float | None = None,
             report["deleted_bytes"] += st.st_size
         else:
             report["kept"] += 1
+
+
+def purge_cache(data: Path, *, older_than_days: float | None = None,
+                everything: bool = False, now: float | None = None) -> dict[str, Any]:
+    """Delete cached transcripts and OCR results older than the age given, or all of them.
+    Only regular files named like a cache entry, directly in the checked cache folder or its
+    checked ocr/ subfolder; links are never followed and never deleted."""
+    cache = cache_dir(data)
+    report: dict[str, Any] = {"folder": str(cache), "deleted": 0, "deleted_bytes": 0,
+                              "kept": 0, "refused_links": []}
+    if not cache.exists():
+        return report
+    real = cache.resolve()
+    cutoff = (now if now is not None else time.time()) - (older_than_days or 0) * 86400
+    _purge_entries(real, (_ENTRY, _PARTIAL), cutoff, everything, report)
+    ocr = real / OCR_FOLDER
+    if ocr.is_dir() and ocr.resolve().parent == real:
+        _purge_entries(ocr.resolve(), (_OCR_ENTRY, _OCR_PARTIAL), cutoff, everything, report,
+                       prefix=f"{OCR_FOLDER}/")
+    return report
+
+
+# --- the folder Ledger 0.2.0 left -----------------------------------------------------------
+
+
+def _leftover_folders(data: Path) -> tuple[Path, Path] | None:
+    """The 0.2.0 folders, checked: neither is a link, and both resolve inside the data folder
+    where they were written. None when there is nothing there to report or remove."""
+    outer = data / LEFTOVER_OCR[0]
+    inner = outer / LEFTOVER_OCR[1]
+    if not outer.exists() and not outer.is_symlink():
+        return None
+    root = data.resolve()
+    for folder in (outer, inner):
+        if folder.is_symlink():
+            raise ToolError(f"Refusing: {folder} is a symbolic link; left alone.")
+        if folder.exists() and folder.resolve().parent != (
+                root if folder is outer else outer.resolve()):
+            raise ToolError(f"Refusing: {folder} is not where Ledger 0.2.0 wrote it; left "
+                            "alone.")
+    return outer, inner
+
+
+def leftover_ocr(data: Path) -> dict[str, Any] | None:
+    """What Ledger 0.2.0 left in the data folder: OCR page text in .ledger_cache/ocr/."""
+    folders = _leftover_folders(data)
+    if folders is None:
+        return None
+    outer, inner = folders
+    entries, size = _count(inner, _OCR_ENTRY)
+    return {"folder": str(inner if inner.exists() else outer), "entries": entries,
+            "bytes": size}
+
+
+def purge_leftover_ocr(data: Path) -> dict[str, Any] | None:
+    """Remove what Ledger 0.2.0 left: every file named like an OCR result in
+    .ledger_cache/ocr/ (regular files only, never through a link), then the two folders if
+    nothing else is in them. Anything else found there is left alone and reported."""
+    folders = _leftover_folders(data)
+    if folders is None:
+        return None
+    outer, inner = folders
+    report: dict[str, Any] = {"folder": str(outer), "deleted": 0, "deleted_bytes": 0,
+                              "kept": 0, "refused_links": [], "left": []}
+    if inner.is_dir():
+        _purge_entries(inner.resolve(), (_OCR_ENTRY,), 0.0, True, report,
+                       prefix=f"{LEFTOVER_OCR[1]}/")
+    for folder in (inner, outer):
+        if not folder.is_dir():
+            continue
+        rest = sorted(e.name for e in os.scandir(folder))
+        if rest:
+            report["left"].extend(f"{folder.name}/{name}" for name in rest
+                                  if not (folder is outer and name == LEFTOVER_OCR[1]))
+            continue
+        try:
+            folder.rmdir()
+        except OSError:
+            report["left"].append(folder.name)
     return report
 
 
@@ -343,8 +436,21 @@ def tool_check(_args: dict[str, Any]) -> str:
         stats = cache_stats(data)
         lines.append(f"Data folder: {data}")
         lines.append(f"Cache: {'on' if cache_enabled() else 'off'}; {stats['entries']} "
-                     f"transcript(s), {stats['bytes']} bytes; entries older than "
+                     f"transcript(s), {stats['bytes']} bytes, and {stats['ocr_entries']} OCR "
+                     f"page result(s), {stats['ocr_bytes']} bytes; entries older than "
                      f"{retention_days():g} days are deleted when the server starts.")
+        try:
+            left = leftover_ocr(data)
+        except ToolError as exc:
+            lines.append(f"[warn] {exc}")
+        else:
+            if left is not None and left["entries"]:
+                lines.append(f"[warn] Ledger 0.2.0 left page text from OCR in {left['folder']}: "
+                             f"{left['entries']} file(s), {left['bytes']} bytes, written "
+                             "whatever the cache setting. Run /ledger-purge to delete it.")
+            elif left is not None:
+                lines.append(f"[warn] Ledger 0.2.0 left an empty folder, {left['folder']}. "
+                             "Run /ledger-purge to remove it.")
     return "\n".join(lines)
 
 
@@ -592,12 +698,24 @@ def tool_purge(args: dict[str, Any]) -> str:
         raise ToolError("Give either older_than_days or all: true.")
     if days is not None and (not isinstance(days, (int, float)) or days < 0):
         raise ToolError("older_than_days must be a number of days, 0 or more.")
-    report = purge_cache(data_dir(), older_than_days=days, everything=everything)
-    text = (f"Deleted {report['deleted']} cached transcript(s) ({report['deleted_bytes']} "
-            f"bytes) from {report['folder']}; kept {report['kept']}.")
+    data = data_dir()
+    report = purge_cache(data, older_than_days=days, everything=everything)
+    text = (f"Deleted {report['deleted']} cached transcript(s) and OCR result(s) "
+            f"({report['deleted_bytes']} bytes) from {report['folder']}; kept "
+            f"{report['kept']}.")
     if report["refused_links"]:
         text += (f" Left {len(report['refused_links'])} symbolic link(s) alone: "
                  + ", ".join(report["refused_links"]))
+    try:
+        left = purge_leftover_ocr(data)
+    except ToolError as exc:
+        return f"{text}\n{exc}"
+    if left is not None:
+        text += (f"\nRemoved the page text Ledger 0.2.0 left in {left['folder']}: "
+                 f"{left['deleted']} file(s), {left['deleted_bytes']} bytes.")
+        if left["refused_links"] or left["left"]:
+            text += (" Left alone, as not Ledger's to delete: "
+                     + ", ".join(left["refused_links"] + left["left"]))
     return text
 
 
@@ -659,8 +777,9 @@ TOOLS: list[dict[str, Any]] = [
         "name": "ledger_purge",
         "title": "Delete cached transcripts",
         "description": (
-            "Deletes Ledger's cached transcripts from the plugin's data folder: those older "
-            "than older_than_days, or all of them. Touches nothing else."),
+            "Deletes Ledger's cached transcripts and OCR results from the plugin's data "
+            "folder: those older than older_than_days, or all of them. Also removes the OCR "
+            "page text Ledger 0.2.0 left in the data folder, if any. Touches nothing else."),
         "inputSchema": {
             "type": "object",
             "properties": {

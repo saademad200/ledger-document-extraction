@@ -31,6 +31,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from ledger.cachefiles import OCR_FOLDER
 from ledger.corpus import Corpus
 from ledger.metrics import FieldOutcome, field_exact_match, per_field_prf
 from ledger.normalise import ABSENT, normalise, spec_hash, values_equal
@@ -111,7 +112,8 @@ def main() -> int:
     schema = load_schema(args.schema)
     corpus = Corpus.from_manifest(args.corpus)
     documents = corpus.split(args.split)  # type: ignore[arg-type]
-    engine = OcrEngine()
+    # The benchmark's OCR cache, where it has always been: a re-run re-reads nothing.
+    engine = OcrEngine(cache_dir=Path(".ledger_cache") / OCR_FOLDER)
 
     started = time.monotonic()
     outcomes: list[FieldOutcome] = []

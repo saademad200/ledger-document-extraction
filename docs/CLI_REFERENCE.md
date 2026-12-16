@@ -9,7 +9,7 @@ ledger extract          extract one document
 ledger bench            calibrate and measure a corpus
 ledger validate-schema  check a schema and print its JSON Schema
 ledger corpus-info      show splits and verify a corpus's integrity
-ledger cache purge      delete cached transcripts from a cache folder
+ledger cache purge      delete cached transcripts and OCR results from a cache folder
 python scripts/shadow_audit.py   judge an incumbent's posted values against the page
 ```
 
@@ -44,8 +44,8 @@ it should have stopped on.
 | `--backend {claude_cli,anthropic_sdk}` | `claude_cli` | `claude_cli` runs on a Claude subscription through the Claude Code CLI and needs no API key. `anthropic_sdk` runs on `ANTHROPIC_API_KEY` (needs the `[sdk]` extra) and adds prompt caching and the Batch API. |
 | `--hunter-model MODEL` | `claude-sonnet-5` | Model for the field-guided reading. In `extract`, the default is the model the certificate was calibrated with, and `claude-sonnet-5` without a certificate. |
 | `--mapper-model MODEL` | `claude-haiku-4-5` | Model for the document-guided cross-check. In `extract`, the default is the certificate's model, and `claude-haiku-4-5` without a certificate. |
-| `--cache DIR` | `.ledger_cache` | Content-addressed transcript cache. A re-run of an unchanged document or corpus is a cache hit and costs nothing. Ledger creates the folder owner-only (`0700`), writes each entry owner-only (`0600`), and puts a `.gitignore` holding `*` and a `CACHEDIR.TAG` in it. An existing folder gets the same treatment only when it already holds nothing but cache entries; any other folder is left as it is. |
-| `--no-cache` | off | Disable the cache. **Use this on client documents**: the cache writes extracted field values and model reasoning to disk in plaintext. |
+| `--cache DIR` | `.ledger_cache` | Content-addressed transcript cache. A re-run of an unchanged document or corpus is a cache hit and costs nothing. Ledger creates the folder owner-only (`0700`), writes each entry owner-only (`0600`), and puts a `.gitignore` holding `*` and a `CACHEDIR.TAG` in it. An existing folder gets the same treatment only when it already holds nothing but cache entries; any other folder is left as it is. The text OCR reads off a photographed or scanned page goes in the folder's `ocr` subfolder under the same rules, created only when a page needs OCR. |
+| `--no-cache` | off | Disable the cache: no transcript and no OCR result is written. **Use this on client documents**: the cache writes extracted field values, the model's reasoning and OCR page text to disk in plaintext. Up to and including 0.2.0, Ledger wrote OCR text to `.ledger_cache/ocr` in the working folder even with `--no-cache` (see the CHANGELOG for 0.2.1). |
 | `--single-pass` | off | Skip the Mapper cross-check. Cheaper, and weaker confidence. |
 | `--no-fast-path` | off | Always run both readings, even when a native-text document's first read anchors exactly and validates cleanly. |
 | `--dpi N` | `200` | Rendering resolution for pages without a text layer. |
@@ -390,10 +390,11 @@ only says whether the certificate is still talking about the documents in front 
 ledger cache purge --cache DIR (--older-than DAYS | --all) [--json]
 ```
 
-Deletes cached transcripts from `DIR` and nothing else. It refuses a `DIR` that is a symbolic
-link, never follows a link inside it, and deletes only regular files named like a cache entry
-(`<64 hex characters>.json`, or an unfinished write of one) directly in the folder. Any other
-file stays. `--cache` has no default, so the folder is always named on purpose; a benchmark's
+Deletes cached transcripts and OCR results from `DIR` and nothing else. It refuses a `DIR`
+that is a symbolic link, never follows a link inside it, and deletes only regular files named
+like a cache entry: `<64 hex characters>.json` directly in the folder, `<32 hex
+characters>.json` in its `ocr` subfolder, or an unfinished write of either. An `ocr` subfolder
+that is a symbolic link is left alone and reported. Any other file stays. `--cache` has no default, so the folder is always named on purpose; a benchmark's
 replay cache lives in the same format, and purging it means the next run pays for every call.
 
 | Flag | What it does |

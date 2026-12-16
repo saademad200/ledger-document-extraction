@@ -1,3 +1,5 @@
+Known issue: page text from OCR is written to disk even with the cache off; fixed in 0.2.1.
+
 # Ledger v0.2.0
 
 **A Claude Code plugin, and three certificates recalibrated with isolated calls.**

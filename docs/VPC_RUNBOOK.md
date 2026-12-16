@@ -64,8 +64,11 @@ confirm the posture. With no keys the service logs a loud `AUTH DISABLED` warnin
 
 Data at rest: with transcript persistence off (the default), **no client document and no
 extracted value is written to disk beyond the request** — the upload temp file and page
-renders are deleted, and the benchmark transcript cache is disabled on the service. Only
-hashes, identifiers, counts and timings ever reach logs.
+renders are deleted, the benchmark transcript cache is disabled on the service, and OCR results
+are held in memory only. Only hashes, identifiers, counts and timings ever reach logs. Up to
+and including 0.2.0, the OCR text of photographed or scanned pages was written to
+`.ledger_cache/ocr` in the service's working folder whatever the setting; 0.2.1 fixes this
+(see the CHANGELOG for how to find and delete such a folder).
 
 Admission control, per key: at most `LEDGER_MAX_CONCURRENCY` (default 4) extractions in
 flight and `LEDGER_RATE_PER_MINUTE` (default 30) admitted per minute from a token bucket.

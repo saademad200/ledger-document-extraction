@@ -32,6 +32,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from ledger.cachefiles import OCR_FOLDER, prepare_cache_folder, write_entry
+
 if TYPE_CHECKING:
     from ledger.ingest import Token
 
@@ -67,16 +69,19 @@ def ocr_available() -> bool:
 
 
 class OcrEngine:
-    """Lazy, cached wrapper around RapidOCR.
+    """Lazy wrapper around RapidOCR, with an optional cache on disk.
 
     The model loads on first use (a second or two) and each page costs roughly a second, so
-    results are cached on disk by image content hash. Re-running a benchmark must not re-OCR
-    a corpus that has not changed.
+    a benchmark keeps results on disk by image content hash: re-running it must not re-OCR a
+    corpus that has not changed. A result is the text read off the page, so it is kept only
+    when a cache folder is given, normally the `ocr` subfolder of the transcript cache
+    (`TranscriptCache.ocr_dir`, None when that cache is off). The folder is created owner-only,
+    git-ignored and tagged (`ledger.cachefiles`) when the first result is written, so a run
+    that needs no OCR leaves no folder. With no folder, nothing is written.
     """
 
-    def __init__(self, cache_dir: str | Path = ".ledger_cache/ocr") -> None:
-        self.cache_dir = Path(cache_dir)
-        self.cache_dir.mkdir(parents=True, exist_ok=True)
+    def __init__(self, cache_dir: str | Path | None = None) -> None:
+        self.cache_dir = Path(cache_dir) if cache_dir is not None else None
         self._engine: Any | None = None
 
     def _load(self) -> Any:
@@ -97,9 +102,9 @@ class OcrEngine:
 
         path = Path(image_path)
         digest = hashlib.sha256(path.read_bytes()).hexdigest()[:32]
-        cache_file = self.cache_dir / f"{digest}.json"
+        cache_file = self.cache_dir / f"{digest}.json" if self.cache_dir is not None else None
 
-        if cache_file.exists():
+        if cache_file is not None and cache_file.exists():
             data = json.loads(cache_file.read_text(encoding="utf-8"))
             return OcrResult(
                 text=data["text"],
@@ -141,16 +146,23 @@ class OcrEngine:
             n_boxes=len(boxes),
         )
 
-        cache_file.write_text(
-            json.dumps({
-                "text": result.text,
-                "tokens": [
-                    {"text": t.text, "x0": t.x0, "top": t.top, "x1": t.x1, "bottom": t.bottom}
-                    for t in result.tokens
-                ],
-                "mean_confidence": result.mean_confidence,
-                "n_boxes": result.n_boxes,
-            }),
-            encoding="utf-8",
-        )
+        if self.cache_dir is not None:
+            self._store(digest, result)
         return result
+
+    def _store(self, digest: str, result: OcrResult) -> None:
+        assert self.cache_dir is not None
+        # The transcript cache folder first, then its `ocr` subfolder: both owner-only, so
+        # page text never sits in a folder other users can list.
+        if self.cache_dir.name == OCR_FOLDER:
+            prepare_cache_folder(self.cache_dir.parent)
+        prepare_cache_folder(self.cache_dir)
+        write_entry(self.cache_dir, digest, json.dumps({
+            "text": result.text,
+            "tokens": [
+                {"text": t.text, "x0": t.x0, "top": t.top, "x1": t.x1, "bottom": t.bottom}
+                for t in result.tokens
+            ],
+            "mean_confidence": result.mean_confidence,
+            "n_boxes": result.n_boxes,
+        }))
