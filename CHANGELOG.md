@@ -6,6 +6,13 @@ numbers are comparable at all.
 
 ## [Unreleased]
 
+### 2026-12-16 — the root README's cache line and Services line
+
+No code change. Under "Use", the README now says where `ledger extract` caches (`.ledger_cache`
+in the folder it runs from), what an entry holds, that the folder is owner-only and
+git-ignored, that entries stay until `ledger cache purge` deletes them, and that `--no-cache`
+turns the cache off. A "Services" section links the author's work-with-me page.
+
 ### 2026-12-16 — the plugin's icon
 
 No change to Ledger or to the plugin's server. `plugin/.claude-plugin/icon.png` is the plugin's icon, 1024 x 1024 px,

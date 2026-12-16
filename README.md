@@ -87,6 +87,13 @@ Without `--certificate` the schema is `UNCALIBRATED`: every field routes to revi
 output says so. The exit code is `0` when the document went straight through and `2` when a
 human is still needed, so it composes in a shell pipeline.
 
+`ledger extract` caches each model answer in `.ledger_cache`, in the folder it runs from, so
+reading the same document again makes no new call. An entry holds the extracted field values
+and the model's reasoning in plaintext. Ledger creates the folder owner-only, with a
+`.gitignore` holding `*`. Entries stay until you delete them:
+`ledger cache purge --cache .ledger_cache --older-than 7`, or `--all` for every entry.
+`--no-cache` turns the cache off.
+
 ```bash
 ledger validate-schema configs/invoice.json          # check a schema
 ledger bench --corpus <manifest.json> --schema configs/invoice.json   # calibrate and measure
@@ -284,6 +291,11 @@ and multiple documents on one page.
 | [`docs/RESEARCH.md`](docs/RESEARCH.md) | landscape, the reproducible capability probes, why this approach |
 | [`docs/VPC_RUNBOOK.md`](docs/VPC_RUNBOOK.md) | running it inside your own environment |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) · [`SECURITY.md`](SECURITY.md) · [`CHANGELOG.md`](CHANGELOG.md) | how to contribute, report a vulnerability, and what changed |
+
+## Services
+
+For work on Ledger with its author, see
+[work with me](https://saademad200.github.io/work-with-me/).
 
 ## Licence
 
