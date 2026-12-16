@@ -36,8 +36,19 @@ job `benchmark-regression` compares against it with `scripts/check_regression.py
 that lowers a published number fails the build. `BASELINE_CERT.json` is that run's
 calibration certificate, used by `make demo`. It was re-issued on 2026-12-15 with the
 extraction configuration it was calibrated under (`d664766642dfacab`, the same numbers), so it
-is a copy of `certs/invoice.v1.json` and no longer of the certificate inside the report, which
-keeps the superseded id `5c5a53e5af8331a2`.
+is no longer a copy of the certificate inside the report, which keeps the superseded id
+`5c5a53e5af8331a2`. Stage 1 of the P2 pre-registration replaced `certs/invoice.v1.json` on
+2026-12-16, so `BASELINE_CERT.json` is now the same file as
+`certs/superseded/invoice.v1.d664766642dfacab.json`. It stays with `BASELINE.json`, the August
+run it belongs to, until stage 2 measures the test split under the new certificate. Ledger has
+refused it since 0.1.2, so `make demo` sends every field to review.
+
+**P2 stage 1: `p2-stage1.md`, `*-calibration-*`, `isolation-check-2026-12-16.md`**
+The three pre-registered calibration runs of 2026-12-16 (`native-invoices-calibration-0dfdbf81`,
+`hard-photos-calibration-9a575bca`, `cord-calibration-eeda3545`), which issued the certificates
+now in `certs/` and `certs/native/`, and the isolation check re-run on Claude Code 2.1.348
+before the hard-photos and CORD runs. The runs read the calibration splits only and make no
+accuracy claim. `p2-stage1.md` is the write-up.
 
 **Certificate re-issue: `reissue-2026-12-15/`**
 The two headline runs replayed from the transcript cache, with model calls blocked, to re-issue

@@ -387,8 +387,27 @@ class TestCertificatesFromBeforeIsolation:
         assert "context_isolation: calibrated 1, running 0" in " ".join(
             engine.process(invoice_pdf).warnings)
 
-    @pytest.mark.parametrize("name", ["invoice.v1.json", "cord_receipt.v2.json"])
-    def test_the_published_certificates_wait_for_recalibration(self, name: str) -> None:
-        """Left untouched (editing them would change their ids): refused on every result."""
+    @pytest.mark.parametrize(("name", "schema_file"), [
+        ("invoice.v1.json", "invoice.json"),
+        ("cord_receipt.v2.json", "cord_receipt.json"),
+        ("native/invoice.v1.json", "invoice.json"),
+    ])
+    def test_the_published_certificates_were_calibrated_with_isolation(
+        self, name: str, schema_file: str
+    ) -> None:
+        """Recalibrated in P2 stage 1 (2026-12-16): each binds the isolation its calls had, and
+        the shipped schema under the default CLI configuration matches it key for key."""
+        from ledger.binding import binding_differences
+        from ledger.schema import load_schema
+
         cert = CalibrationCertificate.load(REPO / "certs" / name)
-        assert cert.binding and "context_isolation" not in cert.binding
+        assert cert.binding is not None
+        assert cert.binding["context_isolation"] == CONTEXT_ISOLATION
+        assert cert.binding["binding_version"] == BINDING_VERSION
+        running = extraction_binding(
+            load_schema(REPO / "configs" / schema_file), backend="claude_cli",
+            hunter_model=MODEL, mapper_model="claude-haiku-4-5", few_shot=None,
+            use_mapper=True, fast_path=True, dpi=200, ocr=True, field_priors=None,
+            context_isolation=CONTEXT_ISOLATION,
+        )
+        assert binding_differences(cert.binding, running) == []

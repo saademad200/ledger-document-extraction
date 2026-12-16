@@ -5,9 +5,10 @@ the [README](../README.md); this page is the long one, including the parts that 
 
 > **The test-split figures on this page are from the August 2026 runs**, under the August
 > certificates `d664766642dfacab` and `d971d2778216da3b`, which Ledger has refused since 0.1.2.
-> On 2026-12-16, stage 1 of the P2 pre-registration recalibrated both and issued a native-text
-> certificate ([`reports/p2-stage1.md`](../reports/p2-stage1.md)). The test splits are measured
-> under the new certificates in stage 2.
+> On 2026-12-16, stage 1 of the P2 pre-registration recalibrated both corpora, replaced those
+> certificates and issued a third, for native-text invoices
+> ([`reports/p2-stage1.md`](../reports/p2-stage1.md)). Stage 2, which has not run yet, measures
+> the test splits under the new certificates.
 
 **How to read this page**
 

@@ -27,12 +27,13 @@ ledger extract invoice.pdf --schema configs/invoice.json --certificate certs/inv
 *Example output. `✓` is auto-accepted under the certificate, `?` goes to a human, and every
 line carries its confidence, its page and how the value was found on that page.*
 
-> **In 0.1.2 nothing auto-accepts until the next calibration.** Ledger 0.1.2 refuses both
-> published certificates because they were calibrated before Ledger isolated its calls. When
-> those calls were recorded, the Claude Code memory index did not exist and
-> `~/.claude/CLAUDE.md` was empty, but not everything the August CLI added was recorded. Every
-> field goes to review, with the reason on the output, until the certificates are recalibrated;
-> `make demo` does the same. The results below come from the same August runs.
+> **The certificates in `certs/` were recalibrated on 2026-12-16.** Ledger 0.1.2 refuses the
+> August certificates because they were calibrated before Ledger isolated its calls. A
+> pre-registered run on the calibration splits, with isolated calls, replaced them with Tier 1
+> certificates ([`reports/p2-stage1.md`](reports/p2-stage1.md)). The results below still come
+> from the August test runs, under the August certificates. The test splits are measured under
+> the new certificates in a second stage, which has not run yet. `make demo` still uses the
+> August certificate, so it sends every field to review, with the reason on the output.
 
 ## Results
 

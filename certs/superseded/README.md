@@ -121,3 +121,14 @@ transcript cache key of an isolated call differs from the key of the same call m
 0.1.2 the replay would make live calls. The re-issued certificates in `certs/` are refused by
 0.1.2, because they were calibrated before Ledger isolated its calls, and they are left
 unchanged until they are recalibrated.
+
+## Replaced on 2026-12-16
+
+`invoice.v1.d664766642dfacab.*` and `cord_receipt.v2.d971d2778216da3b.*` are the certificates
+`certs/` carried from 2026-12-15 to 2026-12-16, kept unchanged with their scoring models and
+drift references. Ledger 0.1.2 refuses them because they were calibrated before Ledger isolated
+its calls. On 2026-12-16 stage 1 of the P2 pre-registration recalibrated both corpora with
+isolated calls and issued `d6d94d3addcbf2d4` (`invoice.v1`) and `830e9f09a99cf6eb`
+(`cord_receipt.v2`) in their place. Unlike the re-issue above, these are new calibrations from
+live calls. The scoring models were refitted, and the thresholds moved: `invoice.v1` from 0.9592
+to 0.9545, `cord_receipt.v2` from 0.9183 to 0.9070. See `reports/p2-stage1.md`.

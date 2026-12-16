@@ -23,7 +23,10 @@ read only its calibration splits. Full write-up: `reports/p2-stage1.md`.
 
 Tier 3 was attempted first on each and declined. The isolation check was re-run on 2.1.348
 before the hard-photos and CORD runs, and passed (`reports/isolation-check-2026-12-16.md`). The
-test-split figures in `docs/RESULTS.md` are labelled as the August runs until stage 2.
+August certificates are kept unchanged in `certs/superseded/`. `tests/test_cli_isolation.py`
+now checks that each published certificate binds the current isolation level and matches the
+shipped schema under the default CLI configuration. The test-split figures in `docs/RESULTS.md`
+and `README.md` are labelled as the August runs until stage 2.
 
 ### 2026-12-16 — a call that gets no answer stops the run; a native-text certificate set
 

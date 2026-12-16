@@ -1,11 +1,11 @@
 # P2 stage 1: the three calibration splits, 2026-12-16
 
-Stage 1 of the pre-registration in
+This is stage 1 of the pre-registration in
 [`docs/preregistration/P2-native-invoices.md`](../docs/preregistration/P2-native-invoices.md).
 It ran the three pre-registered `ledger bench --calibrate-only` commands from `main` at
 `7b3e126`, one after the other, through the Claude CLI on a subscription. No API key was used.
 Each run read its corpus's calibration splits and nothing else, so this page makes no accuracy
-claim. The test splits are stage 2.
+claim.
 
 ## Decisions, as the procedure gave them
 
@@ -21,16 +21,16 @@ first and declined: p=0.157779 on native-invoices and p=0.057505 on hard-photos,
 δ=0.05, and p=0.193711 on CORD against δ=0.025. Tier 1 was issued under the pre-registered
 `--allow-tier1`. CORD's δ is split two ways because line items were attempted on the same
 split. The line-item attempt failed three gates: `tie_mass` (47 distinct scores across 92
-fields, 50 needed), `no_threshold` and `tier3_not_reachable`. Line items on CORD stay not
-certified.
+fields, 50 needed), `no_threshold` and `tier3_not_reachable`. Line items on CORD remain
+uncertified.
 
-The flags each certificate carries are in its report. Two concern native-invoices. Its design
-effect is 7.00, above the 3.0 flag line. Its confidence model kept its prior weights, because
-the fit split had no incorrect field to learn from.
+Each report lists its certificate's flags. Besides the Tier 3 refusal, native-invoices carries
+two. Its design effect, 7.00, is above the 3.0 flag line. Its confidence model kept its prior
+weights, because the fit split had no incorrect field to learn from.
 
 The two certificates in `certs/` replace the August certificates `d664766642dfacab` and
 `d971d2778216da3b`, which Ledger has refused since 0.1.2 because they were calibrated before
-it isolated its Claude calls. Those two remain in git history.
+it isolated its Claude calls. The August files are kept unchanged in `certs/superseded/`.
 
 ## Run records
 
@@ -49,28 +49,31 @@ passed ([`isolation-check-2026-12-16.md`](isolation-check-2026-12-16.md)).
 
 ## Checks on the scoring
 
-Before any zero or any error was reported, the transcripts were replayed from the cache, with
-the backend pointed at `/bin/false` so that a cache miss could not become a live call. Each
-value was then compared with its gold value.
+Before any zero or any error was reported, the transcripts of the documents below were
+replayed from the cache, with the backend pointed at `/bin/false` so that a cache miss could not
+become a live call. Each value was then compared with its gold value.
 
 - **native-invoices.** On six documents drawn at random from the threshold split, all 42 values
-  match gold character for character. The zero observed errors are not a lenient scorer.
+  match gold character for character, so on those documents the zero errors do not come from a
+  lenient scorer.
 - **hard-photos.** All five wrong fields are misreadings of the photograph. Three euro amounts
   came back with the decimal comma read as a dot (`€6.576.90` for `€6.576,90`). One invoice
   number has two wrong characters (`IN50918-01` for `IN50816/01`), and one amount has a wrong
   last digit (`£2,115.79` for `£2,115.76`).
-- **CORD.** Receipt `0148` prints only a total; the model also returned it as a subtotal, which
-  the receipt does not have. The other three wrong fields are on receipt `0047`, whose till
-  prints a raised dot before each amount (`·20,000`). The model copied the dot, and the frozen
-  normalisation spec (`75fa10e0ebd5e84c`) counts `.20,000` as different from `20,000`. The
-  amounts are otherwise right. The spec is not changed after registration: these count as
-  errors here, which makes this certificate more conservative. Whether a leading dot should
-  normalise away is a candidate for a separately registered spec change, with old and new
-  hashes in the CHANGELOG.
+- **CORD.** Receipt `0148` prints no subtotal, and the model returned 30.000, the receipt's
+  total, as one. The other three wrong fields are on receipt `0047`, whose till prints a raised
+  dot before each amount (`·20,000`). The model copied the dot, and the frozen normalisation
+  spec (`75fa10e0ebd5e84c`) counts `.20,000` as different from `20,000`. The amounts are
+  otherwise right. The spec does not change after registration, so these count as errors here,
+  and counting them can only raise the observed risk. Whether a leading dot should normalise
+  away is a candidate for a separately registered spec change, with old and new hashes in the
+  CHANGELOG.
 
-## What comes next
+## Next
 
-Stage 2 measures the test splits under these certificates, replays calibration from the cache
-(each threshold must equal stage 1's), and runs the ZUGFeRD transfer check. Until then, the
-test-split figures in [`docs/RESULTS.md`](../docs/RESULTS.md) are from the August runs, under
-the August certificates.
+Stage 2 runs the same three commands on the test splits. Calibration replays from the cache, so
+each threshold must equal stage 1's, and any difference is reported. Then the 41 held-out
+scenarios from the ZUGFeRD corpus run through the released engine with the certificate in
+`certs/native/`. Until stage 2 runs, the test-split figures in
+[`docs/RESULTS.md`](../docs/RESULTS.md) are from the August runs, under the August
+certificates.
