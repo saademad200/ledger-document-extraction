@@ -44,7 +44,13 @@ from pathlib import Path
 from typing import Any
 
 from ledger.api import SchemaRegistry
-from ledger.backends import ClaudeCLIBackend, TranscriptCache, UsageLimitError, get_backend
+from ledger.backends import (
+    ClaudeCLIBackend,
+    TranscriptCache,
+    UsageLimitError,
+    get_backend,
+    ocr_cache_dir,
+)
 from ledger.bench import BenchStopped
 from ledger.calibrate import binomial_cdf
 from ledger.corpus import Corpus, Document
@@ -101,7 +107,7 @@ def read_scenario(
     hunter_model: str,
     mapper_model: str,
 ) -> ScenarioResult:
-    with Ingestor() as ing:
+    with Ingestor(ocr_cache_dir=ocr_cache_dir(backend)) as ing:
         ingested = ing.ingest(doc.path)
         chosen = registry.certificate_set(schema.id, ingested)
         cert = chosen.certificates.get(schema.id)

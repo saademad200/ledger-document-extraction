@@ -34,13 +34,13 @@
     "cache": {
       "type": "boolean",
       "title": "Cache transcripts",
-      "description": "Keep each Claude answer in the plugin's data folder, so reading the same document again makes no new call. Off: nothing is written.",
+      "description": "Keep each Claude answer, and the text OCR reads off photographed or scanned pages, in the plugin's data folder, so reading the same document again makes no new call. Off: neither is written.",
       "default": true
     },
     "retention_days": {
       "type": "number",
       "title": "Days to keep cached transcripts",
-      "description": "Cached transcripts older than this are deleted each time the plugin starts. /ledger-purge deletes them at any time.",
+      "description": "Cached transcripts and OCR results older than this are deleted each time the plugin starts. /ledger-purge deletes them at any time.",
       "default": 7,
       "min": 1,
       "max": 365

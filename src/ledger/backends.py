@@ -56,7 +56,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
-from ledger.cachefiles import prepare_cache_folder, write_entry
+from ledger.cachefiles import OCR_FOLDER, prepare_cache_folder, write_entry
 
 __all__ = [
     "CLI_ENV_ALLOWLIST",
@@ -74,6 +74,7 @@ __all__ = [
     "image_block",
     "isolated_env",
     "ledger_data_dir",
+    "ocr_cache_dir",
     "prepare_context_dir",
     "text_block",
 ]
@@ -324,6 +325,19 @@ class TranscriptCache:
         if not self.enabled or not self.root.exists():
             return {"entries": 0}
         return {"entries": len(list(self.root.glob("*.json")))}
+
+    @property
+    def ocr_dir(self) -> Path | None:
+        """Where OCR results are kept beside these transcripts; None when the cache is off,
+        so the text read off a page is then never written to disk."""
+        return self.root / OCR_FOLDER if self.enabled else None
+
+
+def ocr_cache_dir(backend: object) -> Path | None:
+    """The OCR folder for documents read with `backend`: its transcript cache's `ocr`
+    subfolder, or None (results kept in memory only) when it has no cache or it is off."""
+    cache = getattr(backend, "cache", None)
+    return cache.ocr_dir if isinstance(cache, TranscriptCache) else None
 
 
 # --- isolation from the operator's Claude Code context -----------------------------------

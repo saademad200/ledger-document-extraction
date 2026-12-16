@@ -95,6 +95,16 @@ def entry(folder: Path, n: int, *, age_days: float = 0) -> Path:
     return path
 
 
+def ocr_entry(folder: Path, n: int, *, age_days: float = 0) -> Path:
+    """An OCR result: named by 32 hex digits of the image's SHA-256."""
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{n:032x}.json"
+    path.write_text('{"text": "page text"}', encoding="utf-8")
+    then = time.time() - age_days * 86400
+    os.utime(path, (then, then))
+    return path
+
+
 # --- the manifest and what ships with it ----------------------------------------------------
 
 
@@ -493,6 +503,109 @@ class TestPurge:
             with pytest.raises(mcp.ToolError):
                 mcp.tool_purge(bad)
 
+    def test_ocr_results_go_by_age_with_the_transcripts(
+        self, mcp: ModuleType, tmp_path: Path
+    ) -> None:
+        ocr = tmp_path / "data" / "cache" / "ocr"
+        old, new = ocr_entry(ocr, 1, age_days=10), ocr_entry(ocr, 2, age_days=1)
+        (ocr / "notes.txt").write_text("keep")
+        report = mcp.purge_cache(tmp_path / "data", older_than_days=7)
+        assert (report["deleted"], report["kept"]) == (1, 1)
+        assert not old.exists() and new.exists() and (ocr / "notes.txt").exists()
+
+    def test_an_ocr_folder_that_is_a_link_is_refused(
+        self, mcp: ModuleType, tmp_path: Path
+    ) -> None:
+        victim = ocr_entry(tmp_path / "elsewhere", 1, age_days=30)
+        cache = tmp_path / "data" / "cache"
+        cache.mkdir(parents=True)
+        (cache / "ocr").symlink_to(tmp_path / "elsewhere", target_is_directory=True)
+        with pytest.raises(mcp.ToolError, match="symbolic link"):
+            mcp.tool_purge({"all": True})
+        with pytest.raises(mcp.ToolError, match="symbolic link"):
+            mcp.cache_dir(tmp_path / "data")  # so extract_document refuses it too
+        assert victim.exists()
+
+    def test_check_counts_ocr_results(self, mcp: ModuleType, tmp_path: Path) -> None:
+        entry(tmp_path / "data" / "cache", 1)
+        ocr_entry(tmp_path / "data" / "cache" / "ocr", 1)
+        assert "1 transcript(s), 2 bytes, and 1 OCR page result(s)" in mcp.tool_check({})
+
+
+class TestTheFolderLedger020Left:
+    """0.2.0 ran with the data folder as its working folder and wrote OCR page text to
+    .ledger_cache/ocr/ there, whatever the cache setting. ledger_check reports it, and
+    ledger_purge removes it; nothing outside the data folder is ever touched."""
+
+    def leftover(self, tmp_path: Path, n: int = 2) -> Path:
+        folder = tmp_path / "data" / ".ledger_cache" / "ocr"
+        folder.mkdir(parents=True)
+        for i in range(n):
+            ocr_entry(folder, i)
+        return folder
+
+    def test_check_reports_it_and_changes_nothing(
+        self, mcp: ModuleType, tmp_path: Path
+    ) -> None:
+        folder = self.leftover(tmp_path)
+        reply = mcp.tool_check({})
+        assert f"Ledger 0.2.0 left page text from OCR in {folder}: 2 file(s)" in reply
+        assert "/ledger-purge" in reply
+        assert len(list(folder.iterdir())) == 2
+
+    def test_check_says_nothing_when_there_is_none(
+        self, mcp: ModuleType, tmp_path: Path
+    ) -> None:
+        (tmp_path / "data").mkdir()
+        assert "Ledger 0.2.0 left" not in mcp.tool_check({})
+
+    def test_an_empty_folder_is_reported_as_empty(
+        self, mcp: ModuleType, tmp_path: Path
+    ) -> None:
+        self.leftover(tmp_path, n=0)
+        assert "left an empty folder" in mcp.tool_check({})
+
+    def test_purge_removes_it_whatever_the_age_given(
+        self, mcp: ModuleType, tmp_path: Path
+    ) -> None:
+        self.leftover(tmp_path)
+        recent = entry(tmp_path / "data" / "cache", 1, age_days=1)
+        reply = mcp.tool_purge({"older_than_days": 30})
+        assert "Removed the page text Ledger 0.2.0 left" in reply and "2 file(s)" in reply
+        assert not (tmp_path / "data" / ".ledger_cache").exists()
+        assert recent.exists()  # the age still governs the cache itself
+
+    def test_anything_else_in_it_is_left_alone(
+        self, mcp: ModuleType, tmp_path: Path
+    ) -> None:
+        folder = self.leftover(tmp_path)
+        (folder / "notes.txt").write_text("mine")
+        reply = mcp.tool_purge({"all": True})
+        assert (folder / "notes.txt").read_text() == "mine"
+        assert [p.name for p in folder.iterdir()] == ["notes.txt"]
+        assert "ocr/notes.txt" in reply
+
+    def test_a_link_in_its_place_is_refused_and_not_followed(
+        self, mcp: ModuleType, tmp_path: Path
+    ) -> None:
+        victim = ocr_entry(tmp_path / "elsewhere" / "ocr", 1)
+        (tmp_path / "data").mkdir()
+        (tmp_path / "data" / ".ledger_cache").symlink_to(tmp_path / "elsewhere",
+                                                         target_is_directory=True)
+        assert "symbolic link" in mcp.tool_check({})
+        assert "symbolic link" in mcp.tool_purge({"all": True})
+        assert victim.exists()
+
+    def test_a_link_inside_it_is_neither_followed_nor_deleted(
+        self, mcp: ModuleType, tmp_path: Path
+    ) -> None:
+        victim = tmp_path / "precious.json"
+        victim.write_text("mine")
+        folder = self.leftover(tmp_path, n=0)
+        (folder / f"{7:032x}.json").symlink_to(victim)
+        mcp.tool_purge({"all": True})
+        assert victim.read_text() == "mine"
+
 
 class TestRetention:
     def test_old_transcripts_go_when_the_server_starts(self, tmp_path: Path) -> None:
@@ -503,6 +616,22 @@ class TestRetention:
         while old.exists() and time.time() < deadline:
             time.sleep(0.1)
         assert not old.exists() and new.exists()
+
+    def test_old_ocr_results_go_too(self, mcp: ModuleType, tmp_path: Path) -> None:
+        ocr = tmp_path / "data" / "cache" / "ocr"
+        old, new = ocr_entry(ocr, 1, age_days=8), ocr_entry(ocr, 2, age_days=6)
+        mcp.apply_retention()
+        assert not old.exists() and new.exists()
+
+    def test_retention_leaves_the_0_2_0_folder_to_purge(
+        self, mcp: ModuleType, tmp_path: Path
+    ) -> None:
+        """Only ledger_purge removes it, when asked: nothing is deleted automatically
+        outside the cache folder."""
+        entry(tmp_path / "data" / "cache", 1)
+        left = ocr_entry(tmp_path / "data" / ".ledger_cache" / "ocr", 1, age_days=30)
+        mcp.apply_retention()
+        assert left.exists()
 
     def test_the_setting_is_honoured(self, mcp: ModuleType, tmp_path: Path,
                                      monkeypatch: pytest.MonkeyPatch) -> None:

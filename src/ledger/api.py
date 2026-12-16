@@ -482,7 +482,7 @@ def build_app(
         def read(path: str, doc_id: str) -> DocumentResult:
             # Ingest first: which certificate set reads the document depends on its pages,
             # decided by the same evidence test the engine applies (`evidence_gap`).
-            with Ingestor() as ing:
+            with Ingestor(ocr_cache_dir=cache.ocr_dir) as ing:
                 ingested = ing.ingest(path)
                 chosen = registry.certificate_set(schema_id, ingested)
                 engine = LedgerEngine(

@@ -6,6 +6,65 @@ numbers are comparable at all.
 
 ## [Unreleased]
 
+## [0.2.1] — 2026-12-16
+
+### Privacy fix: OCR page text was written to disk whatever the cache setting
+
+Every release up to and including 0.2.0 wrote the text OCR read off a photographed or scanned
+page, with each word's position on the page, to `.ledger_cache/ocr/` in the folder Ledger ran
+from: one file per page image, named `<32 hex characters>.json`. It did so whatever `--cache`
+or `--no-cache` said, and in the HTTP service with transcript persistence off. The folder was
+created on every read, even of a native-text PDF, so an empty one is common. Files and folders
+took their permissions from the umask, so under a common umask such as 002 they were readable
+by other users (`-rw-rw-r--`, `drwxrwxr-x`). The folder held no `.gitignore`, so it could be
+committed when Ledger ran inside a repository, and `ledger cache purge` did not delete it.
+
+The plugin runs Ledger from its data folder. There, 0.2.0 wrote the text to
+`.ledger_cache/ocr/` in `~/.claude/plugins/data/…` with the `cache` setting off, and neither
+retention nor `/ledger-purge` deleted it.
+
+Since 0.2.1, OCR results are kept only in the transcript cache's `ocr` subfolder,
+`<cache>/ocr`, and only when a page needs OCR. Ledger creates the folder owner-only (`0700`,
+entries `0600`), with a `.gitignore` holding `*` and a `CACHEDIR.TAG`. With `--no-cache`, or
+with persistence off in the service, OCR results stay in memory and nothing is written.
+`ledger cache purge` deletes them under the same age rule as transcripts. In the plugin,
+retention and `/ledger-purge` cover them, `ledger_check` reports a folder 0.2.0 left in the
+plugin's data folder, and `ledger_purge` deletes it. Ledger never deletes anything outside
+the plugin's data folder on its own.
+
+**If you ran the Ledger CLI or service, 0.2.0 or earlier**, look for a `.ledger_cache/ocr`
+folder in each folder you ran it from:
+
+```bash
+find ~ -type d -path '*/.ledger_cache/ocr' 2>/dev/null
+```
+
+Each `.json` file in it holds the text of one page image. Delete the folder, and the
+`.ledger_cache` folder above it if nothing else is in it. If Ledger ran inside a git
+repository, check that the folder was never committed:
+`git log --all --oneline -- ':(glob)**/.ledger_cache/**'` prints nothing when it was not.
+
+No extraction result or certificate changes: OCR reads the same text whether or not it is
+kept. To check this, the hard-photos calibration was run again from its cached transcripts,
+with every page OCR'd afresh by 0.2.1 and no `claude` CLI on the path, so no live call could be
+made. All 124 calls came from the cache. The 210 calibration outcomes (document, field, score
+and whether it was correct) are identical to those in the stage-1 report, and so is the
+threshold, 0.9545402759305851. The 62 OCR files it wrote are byte-identical to the files 0.2.0
+wrote for the same images.
+
+For code that uses Ledger as a library: `Ingestor` and `OcrEngine` now keep OCR results in
+memory unless given a folder (`ocr_cache_dir`, `cache_dir`). `TranscriptCache.ocr_dir` and
+`ledger.backends.ocr_cache_dir(backend)` name the folder that follows a cache. The benchmark
+keeps its OCR results where it always has, in `.ledger_cache/ocr` under the default `--cache`.
+The research scripts follow their transcript cache, and `scripts/ocr_baseline.py` keeps
+`.ledger_cache/ocr`. `scripts/shadow_audit.py` makes no model call and has no transcript
+cache, so it now keeps OCR results in memory.
+
+**Corrected.** The plugin's `cache` setting said "Off: nothing is written", and the plugin
+README said the same. `docs/CLI_REFERENCE.md`, `docs/API_REFERENCE.md`, `SECURITY.md` and
+`docs/VPC_RUNBOOK.md` described the cache without the OCR text. Each now says what 0.2.1
+writes, and where earlier releases differed.
+
 ### 2026-12-16 — the plugin's icon
 
 No change to Ledger or to the plugin's server. `plugin/.claude-plugin/icon.png` is the plugin's icon, 1024 x 1024 px,

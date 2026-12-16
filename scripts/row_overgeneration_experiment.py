@@ -23,7 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from ledger.backends import ClaudeCLIBackend, TranscriptCache
+from ledger.backends import ClaudeCLIBackend, TranscriptCache, ocr_cache_dir
 from ledger.corpus import Corpus, Document
 from ledger.engine import LedgerEngine
 from ledger.ingest import Ingestor
@@ -50,7 +50,7 @@ def run(
     def one(doc: Document) -> dict[str, Any] | None:
         nonlocal done
         try:
-            with Ingestor() as ing:
+            with Ingestor(ocr_cache_dir=ocr_cache_dir(engine.backend)) as ing:
                 ingested = ing.ingest(doc.path)
                 result = engine.process_ingested(ingested, doc_id=doc.doc_id)
         except Exception as exc:

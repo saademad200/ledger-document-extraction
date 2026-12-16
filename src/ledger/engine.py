@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ledger.anchor import Anchor, anchor_value, match_quality, spatial_coherence
+from ledger.backends import ocr_cache_dir
 from ledger.binding import binding_differences, extraction_binding
 from ledger.confidence import AgreementPattern, ConfidenceModel, Signals, agreement_pattern
 from ledger.extract import Extraction, Strategy, extract
@@ -419,7 +420,8 @@ class LedgerEngine:
         return self.certificate.threshold if self.certificate else None
 
     def process(self, path: str | Path, *, doc_id: str | None = None) -> DocumentResult:
-        with Ingestor(dpi=self.dpi, ocr=self.ocr) as ing:
+        with Ingestor(dpi=self.dpi, ocr=self.ocr,
+                      ocr_cache_dir=ocr_cache_dir(self.backend)) as ing:
             ingested = ing.ingest(path)
             return self.process_ingested(ingested, doc_id=doc_id)
 

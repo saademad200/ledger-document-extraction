@@ -27,9 +27,9 @@ only when that set's certificate covers every page, and under the default set ot
 | `extract_document` | Reads one document. Returns each field's value, page, position and decision: accepted under a certificate, or for your review with the reason. Saves the full result only when you give a path, and never overwrites a file. |
 | `ledger_check` | Reports what is installed and what is missing. Changes nothing. |
 | `ledger_install` | Installs the pinned Ledger release into the plugin's own data folder. |
-| `ledger_purge` | Deletes cached transcripts, and nothing else. |
+| `ledger_purge` | Deletes cached transcripts and OCR results, and any OCR text Ledger 0.2.0 left. Nothing else. |
 | `/ledger-setup` | Runs the check, and offers the install if something is missing. |
-| `/ledger-purge [days]` | Deletes cached transcripts: all of them, or those older than `days`. |
+| `/ledger-purge [days]` | Deletes cached transcripts and OCR results: all of them, or those older than `days`. |
 
 The `extract-document` skill tells Claude to keep accepted fields apart from fields for
 review, and to present review fields as unverified.
@@ -83,11 +83,16 @@ script's header.*
 Ledger's own code opens no network connection while it reads a document: a test fails if a
 module on that path imports a network library. Only setup downloads anything.
 
-Ledger caches each answer, so reading the same document again makes no new call. The cache
-sits in the plugin's data folder (`~/.claude/plugins/data/…`), in a folder that is owner-only
-and git-ignored. Entries older than 7 days are deleted each time the plugin starts; the
-`retention_days` setting changes this. With the `cache` setting off, nothing is written.
-`/ledger-purge` deletes the cache at any time.
+Ledger caches each answer, and the text OCR reads off photographed or scanned pages, so
+reading the same document again makes no new call. The cache sits in the plugin's data folder
+(`~/.claude/plugins/data/…`), in a folder that is owner-only and git-ignored. Entries older
+than 7 days are deleted each time the plugin starts; the `retention_days` setting changes
+this. With the `cache` setting off, neither is written. `/ledger-purge` deletes the cache at
+any time.
+
+Ledger 0.2.0 wrote the OCR text to `.ledger_cache/ocr/` in the data folder whatever the
+`cache` setting, with the default file permissions rather than owner-only, and never deleted
+it. `/ledger-setup` reports that folder if it is there, and `/ledger-purge` deletes it.
 
 ## Limits
 

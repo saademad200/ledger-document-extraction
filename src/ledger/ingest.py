@@ -226,6 +226,7 @@ class Ingestor:
         max_pages: int = MAX_PAGES,
         max_pixels: int = MAX_RENDER_PIXELS,
         discard_renders_after_ocr: bool = False,
+        ocr_cache_dir: str | Path | None = None,
     ) -> None:
         self.dpi = dpi
         self.max_pages = max_pages
@@ -240,6 +241,9 @@ class Ingestor:
         # On by default: without a text layer the anchor cannot run, and the primary
         # hallucination defence is silently unavailable on exactly the hardest documents.
         self.use_ocr = ocr
+        # Where OCR results are kept: the transcript cache's `ocr` folder when that cache is
+        # on (`ledger.backends.ocr_cache_dir`), else None, and then nothing is written.
+        self.ocr_cache_dir = Path(ocr_cache_dir) if ocr_cache_dir is not None else None
         self._ocr_engine: Any | None = None
         self._render_dir = Path(render_dir) if render_dir else None
         self._owns_render_dir = render_dir is None
@@ -264,7 +268,7 @@ class Ingestor:
 
             if not ocr_available():
                 return None
-            self._ocr_engine = OcrEngine()
+            self._ocr_engine = OcrEngine(cache_dir=self.ocr_cache_dir)
         return self._ocr_engine
 
     def _apply_ocr(self, pages: list[PageEvidence], warnings: list[str]) -> None:
@@ -273,10 +277,10 @@ class Ingestor:
         Only pages that have no text of their own are touched: a native text layer is
         strictly better evidence than OCR and must never be overwritten by it.
         """
-        engine = self.ocr_engine
         targets = [p for p in pages if not p.has_text and p.image_path is not None]
         if not targets:
             return
+        engine = self.ocr_engine
         if engine is None:
             warnings.append(
                 f"{len(targets)} page(s) have no text layer and OCR is unavailable: values "

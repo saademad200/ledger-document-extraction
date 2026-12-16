@@ -22,7 +22,7 @@ from typing import Any
 
 from ledger.backends import ClaudeCLIBackend, TranscriptCache, get_backend
 from ledger.bench import BenchRunner, BenchStopped
-from ledger.cachefiles import purge
+from ledger.cachefiles import OCR_FOLDER, purge
 from ledger.calibrate import CalibrationCertificate
 from ledger.certsets import CertificateSet, choose_set, load_sets
 from ledger.confidence import ConfidenceModel
@@ -89,7 +89,8 @@ def cmd_extract(args: argparse.Namespace) -> int:
             raise FileNotFoundError(f"no certificate folder at {args.certificate_dir}")
         default, native = CertificateSet(), CertificateSet()
         load_sets(default, native, args.certificate_dir, schema.id)
-        with Ingestor(dpi=args.dpi) as ing:
+        ocr_dir = None if args.no_cache else Path(args.cache) / OCR_FOLDER
+        with Ingestor(dpi=args.dpi, ocr_cache_dir=ocr_dir) as ing:
             ingested = ing.ingest(args.document)
             chosen = choose_set(default, native, schema.id, ingested)
             certificate = chosen.certificates.get(schema.id)
@@ -576,7 +577,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_cache = sub.add_parser("cache", help="manage a transcript cache folder")
     cache_sub = p_cache.add_subparsers(dest="cache_command", required=True)
     p_purge = cache_sub.add_parser(
-        "purge", help="delete cached transcripts; nothing else in the folder is touched")
+        "purge", help="delete cached transcripts and OCR results; nothing else is touched")
     p_purge.add_argument("--cache", type=Path, required=True,
                          help="the cache folder (named on purpose: no default)")
     age = p_purge.add_mutually_exclusive_group(required=True)

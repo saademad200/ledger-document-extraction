@@ -48,8 +48,11 @@ architecture and is not claimed.
 document and no extracted value is written to disk beyond the request. The upload is a
 temporary file deleted when the request ends; page renders live inside a context-managed
 directory that is removed the same way; the benchmark's transcript cache is disabled on the
-service. `LEDGER_PERSIST_TRANSCRIPTS=1` turns the cache on and is an explicit acceptance of
-the retention and encryption obligation that comes with it.
+service, and OCR results are held in memory only. `LEDGER_PERSIST_TRANSCRIPTS=1` turns the
+cache on and is an explicit acceptance of the retention and encryption obligation that comes
+with it. Up to and including 0.2.0 this statement did not hold for photographed or scanned
+pages: their OCR text was written to `.ledger_cache/ocr` in the working folder whatever the
+setting. 0.2.1 fixes it; the CHANGELOG says how to find and delete such a folder.
 
 **What is logged.** Only identifiers, hashes, counts and timings. The per-request audit log
 carries a correlation id, a non-reversible key id (`sha256(key)[:8]`), the schema id, the

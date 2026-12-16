@@ -29,7 +29,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
-from ledger.backends import ClaudeCLIBackend, TranscriptCache
+from ledger.backends import ClaudeCLIBackend, TranscriptCache, ocr_cache_dir
 from ledger.calibrate import calibrate
 from ledger.corpus import Corpus
 from ledger.engine import LedgerEngine, field_outcomes_from
@@ -59,7 +59,7 @@ def score_corpus(
     docs = corpus.split(split)  # type: ignore[arg-type]
     if max_docs is not None:
         docs = docs[:max_docs]
-    with Ingestor() as ing:
+    with Ingestor(ocr_cache_dir=ocr_cache_dir(engine.backend)) as ing:
         for i, doc in enumerate(docs, start=1):
             print(f"  scoring {i}/{len(docs)} {doc.doc_id}", flush=True)
             try:

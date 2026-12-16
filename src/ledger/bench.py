@@ -27,7 +27,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from ledger.backends import UsageLimitError
+from ledger.backends import UsageLimitError, ocr_cache_dir
 from ledger.calibrate import CalibrationCertificate, GateFailure, calibrate
 from ledger.confidence import ConfidenceModel, Signals
 from ledger.corpus import Corpus, Document
@@ -440,7 +440,8 @@ class BenchRunner:
             # A fresh Ingestor per worker: it owns a temp directory for rendered pages, and
             # sharing one across threads would race on that directory.
             try:
-                with Ingestor(dpi=self.dpi, ocr=self.ocr) as ing:
+                with Ingestor(dpi=self.dpi, ocr=self.ocr,
+                              ocr_cache_dir=ocr_cache_dir(engine.backend)) as ing:
                     ingested = ing.ingest(doc.path)
                     result = engine.process_ingested(ingested, doc_id=doc.doc_id)
             except Exception as exc:
