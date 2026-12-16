@@ -55,13 +55,19 @@ belongs to the account or organisation you submit from.
 
 Checked 2026-12-16:
 
-1. Release 0.2.2 is merged into `main` (9ba2457), and its release check passed.
-2. `stable` is at `v0.2.2` (9ba2457).
+1. Release 0.2.3 is merged into `main` (3a1152f), and its release check passed.
+2. `stable` is at `v0.2.3` (3a1152f).
 3. Each link in `plugin.json`, read from `stable`, answers HTTP 200:
    - <https://github.com/saademad200/ledger-document-extraction/tree/stable/plugin>
    - <https://github.com/saademad200/ledger-document-extraction/blob/stable/plugin/README.md>
    - <https://github.com/saademad200/ledger-document-extraction/blob/stable/plugin/PRIVACY.md>
    - <https://github.com/saademad200/ledger-document-extraction/issues>
+
+   The eight links from the plugin's README and privacy page to the rest of the repository
+   also answer HTTP 200: the two live-check reports, `scripts/check_cli_isolation.py`
+   (linked from both), `src/ledger/backends.py` at lines 570–582 and at line 357, the front
+   page and the issues page. On `stable`, those lines of `backends.py` hold what the privacy
+   page cites.
 4. `claude plugin validate ./plugin --profile directory` passes on 2.1.348. It notes that "the
    directory also runs a safety scan and a policy review that this command does not".
 5. The plugin folder on `stable` holds 26 files, none of them a disallowed type. The largest
