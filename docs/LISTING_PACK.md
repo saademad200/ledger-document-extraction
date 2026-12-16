@@ -4,25 +4,73 @@ What the submission needs, the evidence for each checklist item, and a draft ans
 step of the developer portal. The founder submits; nothing here is submitted for them.
 
 Prepared 2026-12-16 for release 0.2.2, from the directory's
-[submission steps](https://claude.com/docs/plugins/submit) and
-[pre-submission checklist](https://claude.com/docs/plugins/pre-submission-checklist). Both
-pages can change; read them again before submitting.
+[submission steps](https://claude.com/docs/plugins/submit),
+[pre-submission checklist](https://claude.com/docs/plugins/pre-submission-checklist),
+[publishing page](https://claude.com/docs/directory/publish) and
+[submission status page](https://claude.com/docs/directory/submission-status). These pages
+can change; read them again before submitting.
 
-## Before submitting
+## Founder hand-off
 
-1. Release 0.2.2 is merged and its release check has passed (`docs/RELEASING.md`).
-2. `stable` has been moved to `v0.2.2`.
-3. Each link in `plugin.json` answers HTTP 200:
+The repository side is done (below). What is left happens in the
+[developer portal](https://claude.ai/directory/manage), and only you can do it.
+
+**You need** a paid Claude plan (Pro, Max, Ultra, Team or Enterprise; on Team or Enterprise,
+an Owner submits) and the `saademad200` GitHub account connected on claude.ai. The listing
+belongs to the account or organisation you submit from.
+
+**The steps, in order:**
+
+1. Select **Submit new**, then **Plugin bundle**.
+2. **Source.** In **Repository**, paste
+   `https://github.com/saademad200/ledger-document-extraction/tree/stable/plugin`. The portal
+   fills in **Plugin path** and **Branch or tag** from that link; check that they read
+   `plugin` and `stable`, then select **Validate**. The repository and folder can't be
+   changed after you submit. If Validate reports a blocking finding, stop there: the
+   directory reads `stable`, so the fix goes out as a patch release.
+3. **Listing details.** Nothing to type: it shows the name and description from `plugin.json`
+   and the README. Note whether the demo image appears and whether the README's links to
+   `../reports/…` work, because the directory reads only the plugin folder.
+4. **Data handling.** Use the draft answers below, and give your own answer on under-18.
+5. **Compliance.** Enter your contact email, then read and select the four acknowledgements.
+   **Auto-publish passing versions** is your choice; with it off, a version that passes
+   waits for you to select **Publish**.
+6. **Review and submit.** Under **How new versions reach the directory**, the default,
+   **GitHub push webhook**, needs GitHub admin access on the repository to set up.
+   **Scheduled check only** needs no setup, and **Check for new commits** forces a scan after
+   a release. Then select **Submit for review**.
+7. **After.** Review time isn't fixed. Only **Published** means people can install the plugin;
+   **Approved** does not. To reach Anthropic about the submission, use **Get help** or
+   **Contact Anthropic** in the plugin's menu, or email directory@anthropic.com, "where
+   replies can be delayed".
+
+**The three answers only you can give:**
+
+- **Under 18:** whether the plugin is intended for people under 18.
+- **Contact email:** an address where Anthropic can reach you about the submission. It is not
+  recorded in this repository.
+- **The four acknowledgements:** their text is on none of the directory pages read for this
+  pack (submit, publish, submission status). Read each one in the portal before you select it.
+
+## Done on the repository side
+
+Checked 2026-12-16:
+
+1. Release 0.2.2 is merged into `main` (9ba2457), and its release check passed.
+2. `stable` is at `v0.2.2` (9ba2457).
+3. Each link in `plugin.json`, read from `stable`, answers HTTP 200:
    - <https://github.com/saademad200/ledger-document-extraction/tree/stable/plugin>
    - <https://github.com/saademad200/ledger-document-extraction/blob/stable/plugin/README.md>
    - <https://github.com/saademad200/ledger-document-extraction/blob/stable/plugin/PRIVACY.md>
    - <https://github.com/saademad200/ledger-document-extraction/issues>
-4. `claude plugin validate ./plugin --profile directory` passes. It does on 2.1.348, and it
-   notes that "the directory also runs a safety scan and a policy review that this command
-   does not".
+4. `claude plugin validate ./plugin --profile directory` passes on 2.1.348. It notes that "the
+   directory also runs a safety scan and a policy review that this command does not".
+5. The plugin folder on `stable` holds 26 files, none of them a disallowed type. The largest
+   that is not an image is 69,912 bytes; the demo image is 391,343 bytes.
 
 The icon is final. The validator says it "may become the listing icon only once: the first
-time the plugin is saved or submitted in the developer portal".
+time the plugin is saved or submitted in the developer portal". None of the directory pages
+read for this pack mentions it.
 
 ## What the directory reads
 
@@ -66,12 +114,10 @@ whether it's intended for people under 18".
   anywhere.
 - *How long.* Cached entries are deleted when the plugin starts, once they are older than 7
   days; the `retention_days` setting changes this, and `/ledger-purge` deletes them at any
-  time. With the `cache` setting off, nothing is kept.
+  time. With the `cache` setting off, no answer and no OCR text is kept.
 - *Under 18.* [For the founder to answer.]
 
-**Compliance.** A contact email and four acknowledgements. Their text was not on the page
-read; the founder reads them in the portal. The contact email is the founder's choice and is
-not recorded in this repository.
+**Compliance.** A contact email and four acknowledgements, both for the founder (above).
 
 **Listing details.** Read from `plugin.json` and the README, as above.
 
@@ -91,12 +137,14 @@ not recorded in this repository.
 ## Not verified
 
 - Whether the directory shows images in the README, and whether it resolves links that leave
-  `plugin/`, such as `../reports/…`. The demo image is inside `plugin/` for that reason.
+  `plugin/`, such as `../reports/…`. The submission page says only the plugin folder is read
+  and scanned, so those links may not work there. The demo image is inside `plugin/` for
+  that reason.
 - That a marketplace install works with the `git-subdir` source pinned to `stable`.
   The docs list `url`, `path` and `ref` for that source, and `claude plugin validate
   --strict` accepts it on 2.1.348; no install has used it.
 - Whether the directory has a category field. The docs read gave none;
   `marketplace.json` sets `"category": "productivity"`.
-- The text of the four compliance acknowledgements.
+- The text of the four compliance acknowledgements, which none of the pages read gives.
 - Whether the directory requires `termsOfServiceUrl`.
 - Any Claude Code version but 2.1.348, and any platform but Linux.
