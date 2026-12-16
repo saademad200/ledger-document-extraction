@@ -38,7 +38,7 @@ it isolated its Claude calls. The August files are kept unchanged in `certs/supe
 |---|---|---|---|---|---|---|
 | `native-invoices` | 2026-12-16 10:21:13 | 10:24:41 | 2.1.348 | hunter `claude-sonnet-5`, mapper `claude-haiku-4-5` | cal-fit 0 / 70, cal-thresh 0 / 66 | `native-invoices-calibration-0dfdbf81` |
 | `hard-photos` | 2026-12-16 10:26:42 | 10:29:18 | 2.1.348 | the same | cal-fit 0 / 64, cal-thresh 0 / 60 | `hard-photos-calibration-9a575bca` |
-| `cord` | 2026-12-16 10:29:43 | 10:38:47 | 2.1.348 | the same | cal-fit 0 / 78, cal-thresh 0 / 64 | `cord-calibration-eeda3545` |
+| `cord` | 2026-12-16 10:29:44 | 10:38:47 | 2.1.348 | the same | cal-fit 0 / 78, cal-thresh 0 / 64 | `cord-calibration-eeda3545` |
 
 No run was stopped by a non-answer or by the usage limit.
 
