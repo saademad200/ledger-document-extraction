@@ -5,7 +5,7 @@ description = "Config-driven document extraction with certified selective accept
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
-authors = [{ name = "Saad" }]
+authors = [{ name = "Syed Saad Hasan Emad" }]
 keywords = [
     "document-extraction", "invoice-extraction", "receipt-ocr", "idp", "structured-output",
     "confidence-calibration", "conformal-prediction", "selective-prediction", "provenance", "llm",
