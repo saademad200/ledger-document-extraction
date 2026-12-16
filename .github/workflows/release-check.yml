@@ -1,0 +1,29 @@
+name: release check
+
+# After a release is published: the wheel attached to it must be the file whose SHA-256 the
+# plugin pins (plugin/server/install.json), or ledger_install refuses it on every machine.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pinned-wheel:
+    name: pinned wheel matches the release asset
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@caf0cab7a618c569241d31dcd442f54681755d39 # v3.2.4
+      - name: Install
+        run: uv sync --locked --python 3.12 --extra dev
+      - name: Compare
+        env:
+          LEDGER_RELEASE_CHECK: "1"
+        run: .venv/bin/python -m pytest -q -m release tests/test_plugin.py

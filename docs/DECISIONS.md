@@ -990,3 +990,37 @@ each one replays from the transcript cache. An answer that arrived but could not
 is different: it is the extractor's behaviour on that document, the production engine meets it
 too, and it is scored.
 
+
+## D-40 · The Claude Code plugin reports the engine's refusals and adds none of its own
+
+`plugin/` packages Ledger as a Claude Code plugin, `ledger-extract`. Three choices shape it.
+
+**The server starts before anything is installed.** The MCP server uses only the Python
+standard library. Until setup has run, every tool still answers, and the ones that need Ledger
+say to run `/ledger-setup`. Setup is split in two. `ledger_check` is read-only and changes
+nothing. `ledger_install` puts Ledger in a private environment in the plugin's data folder,
+and Claude Code asks the user before it runs. It installs one file: the wheel attached to the
+GitHub release, which must match the SHA-256 the plugin pins. Dependencies come from
+`plugin/server/requirements.lock`, each pinned by hash. The pin is written at release time
+(`docs/RELEASING.md`), so a build without one refuses to install.
+
+**Certification stays in the engine.** The plugin calls `ledger extract --certificate-dir` on
+the certificates bundled with its version. The engine still refuses everything it refused
+before: a served model the certificate was not calibrated on (D-35), a configuration that
+differs from the binding (D-37), a certificate from before isolation (D-38), and a page kind
+the certificate never saw (D-39). The plugin passes each reason through and refuses nothing of
+its own. The one thing it adds is a warning when the Claude Code version differs from the one
+the certificate's calibration ran on, naming both versions. That stays a warning: the binding
+and the P2 pre-registration do not include the CLI version, so refusing on it would change the
+procedure after it was registered. Hunter and Mapper ids come from the certificate's binding
+and are not user settings, because any other id voids the certificate.
+
+**The plugin keeps to its data folder.** Transcripts are cached in `${CLAUDE_PLUGIN_DATA}/cache`
+(owner-only, git-ignored), never in the user's project. Entries older than `retention_days`
+(7 by default) are deleted when the server starts, and the `cache` setting turns caching off.
+`ledger_purge` resolves real paths, refuses a cache folder that is a link or resolves outside
+the data folder, and never follows a link inside it. A result file is written only to a path
+that does not exist, opened with exclusive create.
+
+The listing states the certificate position exactly as it is at release. While none is current,
+the display name drops "certified" and the README says that no certificate is current.
