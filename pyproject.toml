@@ -1,6 +1,6 @@
 [project]
 name = "ledger-extract"
-version = "0.2.2"
+version = "0.2.3"
 description = "Config-driven document extraction with certified selective acceptance"
 readme = "README.md"
 requires-python = ">=3.11"

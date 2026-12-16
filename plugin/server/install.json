@@ -1,7 +1,7 @@
 {
   "package": "ledger-extract",
-  "version": "0.2.2",
-  "wheel_url": "https://github.com/saademad200/ledger-document-extraction/releases/download/v0.2.2/ledger_extract-0.2.2-py3-none-any.whl",
-  "sha256": "89191efd237b2970045486a9ed241c9a12d0fd86990ffc48e5657e7c8161ba80",
+  "version": "0.2.3",
+  "wheel_url": "https://github.com/saademad200/ledger-document-extraction/releases/download/v0.2.3/ledger_extract-0.2.3-py3-none-any.whl",
+  "sha256": "bc6d5affa0acbf0b22d2c5a118d8204cdf8b981a9c2e3d5403fe67d06124dd71",
   "requirements": "requirements.lock"
 }

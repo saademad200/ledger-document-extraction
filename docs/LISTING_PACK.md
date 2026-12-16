@@ -3,7 +3,7 @@
 What the submission needs, the evidence for each checklist item, and a draft answer for each
 step of the developer portal. The founder submits; nothing here is submitted for them.
 
-Prepared 2026-12-16 for release 0.2.2, from the directory's
+Prepared 2026-12-16 for release 0.2.3, from the directory's
 [submission steps](https://claude.com/docs/plugins/submit),
 [pre-submission checklist](https://claude.com/docs/plugins/pre-submission-checklist),
 [publishing page](https://claude.com/docs/directory/publish) and
@@ -29,8 +29,7 @@ belongs to the account or organisation you submit from.
    changed after you submit. If Validate reports a blocking finding, stop there: the
    directory reads `stable`, so the fix goes out as a patch release.
 3. **Listing details.** Nothing to type: it shows the name and description from `plugin.json`
-   and the README. Note whether the demo image appears and whether the README's links to
-   `../reports/…` work, because the directory reads only the plugin folder.
+   and the README. Check that the demo image shows.
 4. **Data handling.** Use the draft answers below, and give your own answer on under-18.
 5. **Compliance.** Enter your contact email, then read and select the four acknowledgements.
    **Auto-publish passing versions** is your choice; with it off, a version that passes
@@ -86,7 +85,7 @@ read for this pack mentions it.
 
 | Item | Holds? | Evidence |
 |---|---|---|
-| A README of at least 40 words | Yes | `plugin/README.md`, 1,112 words. |
+| A README of at least 40 words | Yes | `plugin/README.md`, 1,148 words. |
 | A licence | Yes | `plugin/LICENSE` (MIT) and `"license": "MIT"` in `plugin.json`. |
 | No file over 256 KiB, images aside | Yes | The largest is `server/requirements.lock`, 69,912 bytes. |
 | Packages pinned | Yes | The wheel by SHA-256 in `server/install.json`; each dependency by hash in `server/requirements.lock`, installed with `--require-hashes`. |
@@ -136,10 +135,10 @@ whether it's intended for people under 18".
 
 ## Not verified
 
-- Whether the directory shows images in the README, and whether it resolves links that leave
-  `plugin/`, such as `../reports/…`. The submission page says only the plugin folder is read
-  and scanned, so those links may not work there. The demo image is inside `plugin/` for
-  that reason.
+- Whether the directory shows images in the README. The submission page says only the
+  plugin folder is read and scanned, so the demo image is inside `plugin/`. Since 0.2.3 no
+  link in `plugin/` leaves it: links to the rest of the repository are absolute and go
+  through `stable`, and a test keeps them that way.
 - That a marketplace install works with the `git-subdir` source pinned to `stable`.
   The docs list `url`, `path` and `ref` for that source, and `claude plugin validate
   --strict` accepts it on 2.1.348; no install has used it.

@@ -154,7 +154,7 @@ class TestTheManifest:
     def test_one_version_everywhere(self) -> None:
         import tomllib
         project = tomllib.loads((REPO / "pyproject.toml").read_text("utf-8"))["project"]
-        assert MANIFEST["version"] == INSTALL["version"] == project["version"] == "0.2.2"
+        assert MANIFEST["version"] == INSTALL["version"] == project["version"] == "0.2.3"
 
     def test_the_display_name_claims_no_certification(self) -> None:
         """No held-out test has run under the bundled certificates: 'certified' appears
@@ -961,7 +961,9 @@ OFF_THE_EXTRACTION_PATH = {"backends_sdk.py", "api.py"}
 def test_the_privacy_page_cites_the_lines_that_isolate_a_call() -> None:
     """plugin/PRIVACY.md points at these lines of backends.py; keep the pointers true."""
     page = (PLUGIN / "PRIVACY.md").read_text("utf-8")
-    assert "lines 570–582" in page and "from line 357" in page
+    # The text and the links' line anchors name the same lines.
+    assert "backends.py#L570-L582), lines 570–582" in page
+    assert "backends.py#L357), from line 357" in page
     lines = (REPO / "src" / "ledger" / "backends.py").read_text("utf-8").splitlines()
     assert lines[356].startswith("CLI_ENV_ALLOWLIST")
     call = "\n".join(lines[569:582])
@@ -969,6 +971,89 @@ def test_the_privacy_page_cites_the_lines_that_isolate_a_call() -> None:
                  '"--no-session-persistence"'):
         assert flag in call
     assert "--settings" not in "\n".join(lines).replace("--setting-sources", "")
+
+
+REPO_URL = "https://github.com/saademad200/ledger-document-extraction"
+_FENCED = re.compile(r"^(```|~~~).*?^\1", re.S | re.M)
+_CODE_SPAN = re.compile(r"`[^`\n]*`")
+_INLINE = re.compile(r"\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
+_AUTOLINK = re.compile(r"<(https?://[^>\s]+)>")
+_REFERENCE = re.compile(r"^ {0,3}\[[^\]]+\]:\s*<?([^\s>]+)>?", re.M)
+_REPO_CONTENT = re.compile(r"^/(blob|tree)/stable/([^#?]+?)/?(?:#L(\d+)(?:-L(\d+))?)?$")
+
+
+def _link_problems(md: Path, text: str) -> list[str]:
+    """Why each link in this Markdown file breaks the rule, if it does. The directory reads
+    only plugin/, so a relative link must stay inside it; a link to a file of this repository
+    must go through `stable`, which moves only to a release."""
+    text = _CODE_SPAN.sub("``", _FENCED.sub("", text))
+    targets = (_INLINE.findall(text) + _AUTOLINK.findall(text) + _REFERENCE.findall(text))
+    problems = []
+    for target in targets:
+        where = f"{md.relative_to(REPO)}: {target}"
+        if target.startswith(("#", "mailto:")):
+            continue
+        if target.startswith(REPO_URL):
+            rest = target[len(REPO_URL):]
+            if rest in ("", "/", "/issues") or rest.startswith("/issues/"):
+                continue
+            match = _REPO_CONTENT.match(rest)
+            if not match:
+                problems.append(f"{where}: a file of this repository not on /blob/stable/ "
+                                "or /tree/stable/")
+                continue
+            kind, path, first, last = match.groups()
+            local = REPO / path
+            if not (local.is_file() if kind == "blob" else local.is_dir()):
+                problems.append(f"{where}: no such {'file' if kind == 'blob' else 'folder'}")
+            elif first:
+                n = len(local.read_text("utf-8").splitlines())
+                if max(int(first), int(last or first)) > n:
+                    problems.append(f"{where}: past the file's {n} lines")
+            continue
+        if "saademad200/ledger-document-extraction" in target:
+            problems.append(f"{where}: this repository by another address")
+            continue
+        if "://" in target:
+            continue
+        local = (md.parent / target.split("#", 1)[0]).resolve()
+        if not local.is_relative_to(PLUGIN.resolve()):
+            problems.append(f"{where}: leaves plugin/")
+        elif not local.exists():
+            problems.append(f"{where}: no such file")
+    return problems
+
+
+def test_no_link_in_the_plugin_leaves_it_or_bypasses_stable() -> None:
+    """The directory reads and scans only plugin/, so a relative link out of it breaks in the
+    listing. Links to the rest of the repository are absolute and go through `stable`."""
+    pages = sorted(PLUGIN.rglob("*.md"))
+    assert PLUGIN / "README.md" in pages and PLUGIN / "PRIVACY.md" in pages
+    problems = [p for md in pages for p in _link_problems(md, md.read_text("utf-8"))]
+    assert problems == []
+
+
+def test_the_link_rule_catches_what_it_should() -> None:
+    md = PLUGIN / "README.md"
+    bad = {
+        "[a](../reports/x.md)": "leaves plugin/",
+        "![b](../design/icon/icon.svg)": "leaves plugin/",
+        "[c](missing.md)": "no such file",
+        f"[d]({REPO_URL}/blob/main/plugin/README.md)": "not on /blob/stable/",
+        f"<{REPO_URL}/tree/v0.2.2/plugin>": "not on /blob/stable/",
+        f"[e]({REPO_URL}/blob/stable/nowhere.md)": "no such file",
+        f"[f]({REPO_URL}/blob/stable/src/ledger/backends.py#L99999)": "past the file's",
+        "[g](https://raw.githubusercontent.com/saademad200/ledger-document-extraction/stable/x)":
+            "another address",
+        f"[h]: {REPO_URL}/blob/main/x.md": "not on /blob/stable/",
+    }
+    for text, why in bad.items():
+        problems = _link_problems(md, text)
+        assert len(problems) == 1 and why in problems[0], (text, problems)
+    good = (f"[a](images/demo.png) [b]({REPO_URL}) [c]({REPO_URL}/issues) [d](#limits) "
+            f"[e]({REPO_URL}/blob/stable/src/ledger/backends.py#L570-L582) "
+            f"[f]({REPO_URL}/tree/stable/plugin) `[g](../in-code.md)` [h](https://example.org)")
+    assert _link_problems(md, good) == []
 
 
 def test_ledger_reads_a_document_without_a_network_library_of_its_own() -> None:

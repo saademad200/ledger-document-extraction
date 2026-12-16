@@ -26,7 +26,7 @@ and privacy policy for your account apply to them.
 Claude Code adds your account email, the date, the model's name and environment details (the
 folder the call runs in, the platform, the shell and the OS version) to each call. This was
 measured on 2026-12-15 with Claude Code 2.1.347 on Linux, by
-[`scripts/check_cli_isolation.py`](../scripts/check_cli_isolation.py).
+[`scripts/check_cli_isolation.py`](https://github.com/saademad200/ledger-document-extraction/blob/stable/scripts/check_cli_isolation.py).
 
 ## What Ledger keeps out of a call
 
@@ -35,7 +35,7 @@ measured on 2026-12-15 with Claude Code 2.1.347 on Linux, by
   each call runs in. Measured by the same script. Ledger also sets
   `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`.
 - **Your settings files and their hooks.** Ledger passes `--setting-sources ""` and never
-  passes `--settings` ([`src/ledger/backends.py`](../src/ledger/backends.py), lines 570–582).
+  passes `--settings` ([`src/ledger/backends.py`](https://github.com/saademad200/ledger-document-extraction/blob/stable/src/ledger/backends.py#L570-L582), lines 570–582).
   On Claude Code 2.1.348, a hook in a project settings file did not run in a call made with
   Ledger's flags, while the same hook passed with `--settings` did. The same flag excludes
   your user and local settings files, as Claude Code's documentation describes it. Managed
@@ -44,7 +44,7 @@ measured on 2026-12-15 with Claude Code 2.1.347 on Linux, by
 - **Tools.** Each call runs with `--tools ""` and `--strict-mcp-config`, so the model has no
   tools and no MCP servers in it.
 - **Your environment.** Ledger passes a call only the environment variables on a fixed list
-  ([`src/ledger/backends.py`](../src/ledger/backends.py), from line 357): the path, the
+  ([`src/ledger/backends.py`](https://github.com/saademad200/ledger-document-extraction/blob/stable/src/ledger/backends.py#L357), from line 357): the path, the
   home folder, your Claude sign-in, locale, proxy and certificate settings, and a few that
   macOS and Windows need. No other variable is passed, so an `ANTHROPIC_API_KEY` in your
   environment never reaches the calls.

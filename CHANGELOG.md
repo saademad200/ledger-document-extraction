@@ -6,6 +6,28 @@ numbers are comparable at all.
 
 ## [Unreleased]
 
+## [0.2.3] — 2026-12-16
+
+### The plugin's links no longer leave `plugin/`
+
+The directory reads and scans only `plugin/`, so six relative links from the plugin's README
+and privacy page into the rest of the repository could break in the listing: the two
+live-check reports, `scripts/check_cli_isolation.py` (twice) and `src/ledger/backends.py`
+(twice). Each is now an absolute GitHub URL on `stable`, and the two into `backends.py` carry
+line anchors (`#L570-L582`, `#L357`). `stable` and its `backends.py` always come from the
+same release, and a test checks that the anchors name the lines the text cites.
+
+A new test fails if a Markdown link under `plugin/` resolves outside it, or if a link to a
+file or folder of this repository does not go through `/blob/stable/` or `/tree/stable/`.
+The repository's front page and its issues page are the two other addresses allowed. The
+test also checks that each target exists, and that a line anchor stays within its file.
+
+`docs/LISTING_PACK.md`: step 3 of the hand-off now asks only that the demo image shows.
+*Corrected:* its checklist gave the plugin README as 1,112 words; it has been 1,148 since the
+0.2.2 listing changes.
+
+Ledger's code changes only in its version number.
+
 ## [0.2.2] — 2026-12-16
 
 ### 2026-12-16 — the plugin's listing: privacy page, links, demo image, `stable` branch

@@ -42,8 +42,8 @@ You need Python 3.11 or later, poppler (`pdftoppm`) and a signed-in `claude` CLI
 passes `claude plugin validate` on Claude Code 2.1.348. On that version, with the plugin loaded
 from the v0.2.1 tag by `--plugin-dir`, `/ledger-setup` installed Ledger 0.2.1 and
 `extract_document` read the generated invoice photo shown above
-([the check](../reports/plugin-live-check-0.2.1.md)). The v0.2.0 tag passed the same check on
-a native-text invoice ([report](../reports/plugin-live-check-2026-12-16.md)). The marketplace
+([the check](https://github.com/saademad200/ledger-document-extraction/blob/stable/reports/plugin-live-check-0.2.1.md)). The v0.2.0 tag passed the same check on
+a native-text invoice ([report](https://github.com/saademad200/ledger-document-extraction/blob/stable/reports/plugin-live-check-2026-12-16.md)). The marketplace
 install itself has not been tried, and no other Claude Code version has. Install it
 from this repository's marketplace:
 
@@ -85,7 +85,7 @@ a `claude -p` run, so Claude Code keeps its own small records of it as for any s
 passes `--no-session-persistence`, so no transcript is saved.
 
 *Measured on 2026-12-15 with Claude Code 2.1.347 on Linux, by
-[`scripts/check_cli_isolation.py`](../scripts/check_cli_isolation.py). It makes a Ledger call
+[`scripts/check_cli_isolation.py`](https://github.com/saademad200/ledger-document-extraction/blob/stable/scripts/check_cli_isolation.py). It makes a Ledger call
 from a folder holding planted `CLAUDE.md`, `CLAUDE.local.md` and settings files, asks the
 model to repeat every piece of context it received, and checks the echo. The method is in the
 script's header.*
