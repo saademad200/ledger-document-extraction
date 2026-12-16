@@ -3,6 +3,12 @@
 Every figure Ledger publishes, with the report file it was read from. The short version is in
 the [README](../README.md); this page is the long one, including the parts that did not go well.
 
+> **The test-split figures on this page are from the August 2026 runs**, under the August
+> certificates `d664766642dfacab` and `d971d2778216da3b`, which Ledger has refused since 0.1.2.
+> On 2026-12-16, stage 1 of the P2 pre-registration recalibrated both and issued a native-text
+> certificate ([`reports/p2-stage1.md`](../reports/p2-stage1.md)). The test splits are measured
+> under the new certificates in stage 2.
+
 **How to read this page**
 
 - Reports live in [`reports/`](../reports/README.md). Each carries its normalisation-spec hash

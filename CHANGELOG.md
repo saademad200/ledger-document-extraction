@@ -6,6 +6,25 @@ numbers are comparable at all.
 
 ## [Unreleased]
 
+### 2026-12-16 — P2 stage 1: three certificates issued; CORD line items refused
+
+The three pre-registered calibration runs, from `main` at `7b3e126`, on Claude Code 2.1.348,
+through the CLI on a subscription. Normalisation spec `75fa10e0ebd5e84c`, unchanged. Each
+read only its calibration splits. Full write-up: `reports/p2-stage1.md`.
+
+- `native-invoices`: `certs/native/invoice.v1.json`, `45823a6451c1d6bd`, `tier1_practical` at
+  α 0.05, δ 0.05. Threshold 0.6754, coverage 1.000, observed risk 0 on 252 fields.
+- `hard-photos`: `certs/invoice.v1.json`, `d6d94d3addcbf2d4`, `tier1_practical` at α 0.05, δ
+  0.05. Threshold 0.9545, coverage 1.000, observed risk 0.024 on 210 fields. Replaces
+  `d664766642dfacab`.
+- `cord`: `certs/cord_receipt.v2.json`, `830e9f09a99cf6eb`, `tier1_practical` at α 0.05, δ
+  0.025. Threshold 0.9070, coverage 1.000, observed risk 0.021 on 192 fields. Replaces
+  `d971d2778216da3b`. Line items refused (`tie_mass`, `no_threshold`, `tier3_not_reachable`).
+
+Tier 3 was attempted first on each and declined. The isolation check was re-run on 2.1.348
+before the hard-photos and CORD runs, and passed (`reports/isolation-check-2026-12-16.md`). The
+test-split figures in `docs/RESULTS.md` are labelled as the August runs until stage 2.
+
 ### 2026-12-16 — a call that gets no answer stops the run; a native-text certificate set
 
 No normalisation-spec or split-policy change: spec hash `75fa10e0ebd5e84c`. No calibration
