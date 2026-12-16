@@ -47,7 +47,7 @@ time the plugin is saved or submitted in the developer portal".
 | Start each local MCP server by running a file in the plugin with plain arguments | Yes | `.mcp.json`: `python3 ${CLAUDE_PLUGIN_ROOT}/server/ledger_mcp.py`. |
 | `allowed-tools` limited to Read, Grep, Glob and LS | Yes | No command or skill declares `allowed-tools`. |
 | The README describes everything the plugin runs, sends or fetches | Yes | `plugin/README.md`, "How a document is read" and "Your data", and `plugin/PRIVACY.md`. |
-| `claude plugin eval` | Not run | It has not been run on this plugin. |
+| `claude plugin eval` | Not runnable | On 2.1.348 it runs the cases in a plugin's `evals/` folder, and this plugin has none. Run on a copy of the plugin with `--trust-plugin --no-publish`, it printed "No eval cases found" and exited 1, before any model call. Nothing under `~/.claude` changed. A suite would be new work: `claude plugin eval init`. |
 
 ## Draft answers for the portal
 

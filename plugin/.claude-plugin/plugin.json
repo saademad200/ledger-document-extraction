@@ -2,7 +2,7 @@
   "name": "ledger-extract",
   "displayName": "Ledger: document extraction with provenance",
   "icon": "./.claude-plugin/icon.png",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Extracts fields from invoices and receipts with the page and position each value came from. A field is accepted only under a current calibration certificate; every other field goes to your review with the reason.",
   "author": {
     "name": "Syed Saad Hasan Emad",

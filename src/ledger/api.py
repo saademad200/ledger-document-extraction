@@ -327,7 +327,7 @@ def build_app(
     app = FastAPI(
         title="Ledger",
         summary="Document extraction with certified selective acceptance",
-        version="0.2.1",
+        version="0.2.2",
     )
     app.add_middleware(HardeningMiddleware)
     gate = KeyGate(max_concurrency=max_concurrency, rate_per_minute=rate_per_minute)

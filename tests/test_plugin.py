@@ -154,7 +154,7 @@ class TestTheManifest:
     def test_one_version_everywhere(self) -> None:
         import tomllib
         project = tomllib.loads((REPO / "pyproject.toml").read_text("utf-8"))["project"]
-        assert MANIFEST["version"] == INSTALL["version"] == project["version"] == "0.2.1"
+        assert MANIFEST["version"] == INSTALL["version"] == project["version"] == "0.2.2"
 
     def test_the_display_name_claims_no_certification(self) -> None:
         """No held-out test has run under the bundled certificates: 'certified' appears

@@ -6,6 +6,8 @@ numbers are comparable at all.
 
 ## [Unreleased]
 
+## [0.2.2] — 2026-12-16
+
 ### 2026-12-16 — the plugin's listing: privacy page, links, demo image, `stable` branch
 
 **Removed.** The plugin's `redact_pii` option hid nothing with the shipped schemas, because
