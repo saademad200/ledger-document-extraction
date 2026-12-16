@@ -1,0 +1,16 @@
+{
+  "name": "ledger-document-extraction",
+  "owner": {
+    "name": "Syed Saad Hasan Emad",
+    "url": "https://github.com/saademad200"
+  },
+  "description": "Ledger: document extraction with provenance, as a Claude Code plugin.",
+  "plugins": [
+    {
+      "name": "ledger-extract",
+      "source": "./plugin",
+      "description": "Extracts fields from invoices and receipts with the page and position each value came from. A field is accepted only under a current calibration certificate; every other field goes to your review with the reason.",
+      "category": "productivity"
+    }
+  ]
+}

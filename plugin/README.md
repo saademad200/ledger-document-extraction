@@ -1,0 +1,86 @@
+# Ledger: document extraction with provenance
+
+Ledger reads invoices and receipts, as PDFs or images, and returns each field's value with
+the page and position it was read from. It accepts a field only under a current calibration
+certificate. Every other field goes to your review, with the reason.
+
+## Certificates
+
+**No certificate is current.** Ledger 0.1.2 stopped honouring its two published
+certificates because both were calibrated before Ledger isolated its Claude calls. They are
+`invoice.v1`, calibrated on generated invoice images, and `cord_receipt.v2`, calibrated on
+public CORD receipts. Until they are recalibrated, every field goes to your review.
+Native-text PDFs are read with provenance and have never been certified.
+
+## What it adds to Claude Code
+
+| Tool or command | What it does |
+|---|---|
+| `extract_document` | Reads one document. Returns each field's value, page, position and decision: accepted under a certificate, or for your review with the reason. Saves the full result only when you give a path, and never overwrites a file. |
+| `ledger_check` | Reports what is installed and what is missing. Changes nothing. |
+| `ledger_install` | Installs the pinned Ledger release into the plugin's own data folder. |
+| `ledger_purge` | Deletes cached transcripts, and nothing else. |
+| `/ledger-setup` | Runs the check, and offers the install if something is missing. |
+| `/ledger-purge [days]` | Deletes cached transcripts: all of them, or those older than `days`. |
+
+The `extract-document` skill tells Claude to keep accepted fields apart from fields for
+review, and to present review fields as unverified.
+
+## Setup
+
+You need Python 3.11 or later, poppler (`pdftoppm`) and a signed-in `claude` CLI. Install
+the plugin from this repository's marketplace (Claude Code 2.1.275 or later):
+
+```
+/plugin install ledger-extract --marketplace saademad200/ledger-document-extraction
+```
+
+Then run `/ledger-setup`. The install step downloads the Ledger wheel from this repository's GitHub
+release, checks it against the SHA-256 pinned in the plugin, and installs its dependencies
+from PyPI, each pinned by hash. Everything goes into the plugin's data folder.
+
+## How a document is read
+
+Ledger reads each document with `claude -p` calls through your own `claude` CLI, under your
+account. The calls use the models the certificate names, or `claude-sonnet-5` and
+`claude-haiku-4-5` when there is no certificate. They are separate from your Claude Code
+session, so the model you chose for the session does not change them.
+
+A field is accepted only when the certificate covers the call. Ledger checks that the models
+that served the call, the configuration and the kinds of page match the certificate. When one
+does not, the field goes to review, with the reason. If your Claude Code version differs from
+the one the certificate was calibrated with, the result carries a warning naming both
+versions. It is a warning, not a refusal, because the calibration procedure does not bind the
+CLI version.
+
+## Your data
+
+Claude Code adds your account email, the date, the model's name and environment details (the
+folder the call runs in, the platform, the shell and the OS version) to the calls Ledger makes
+through it, and sends them to Anthropic under your account. Ledger keeps out your Claude Code
+memory and settings, `~/.claude/CLAUDE.md`, and the `CLAUDE.md` and `CLAUDE.local.md` files in
+your project and in the folders above the one each call runs in.
+
+*Measured on 2026-12-15 with Claude Code 2.1.347 on Linux, by
+[`scripts/check_cli_isolation.py`](../scripts/check_cli_isolation.py). It makes a Ledger call
+from a folder holding planted `CLAUDE.md`, `CLAUDE.local.md` and settings files, asks the
+model to repeat every piece of context it received, and checks the echo. The method is in the
+script's header.*
+
+Ledger's own code opens no network connection while it reads a document: a test fails if a
+module on that path imports a network library. Only setup downloads anything.
+
+Ledger caches each answer, so reading the same document again makes no new call. The cache
+sits in the plugin's data folder (`~/.claude/plugins/data/…`), in a folder that is owner-only
+and git-ignored. Entries older than 7 days are deleted each time the plugin starts; the
+`retention_days` setting changes this. With the `cache` setting off, nothing is written.
+`/ledger-purge` deletes the cache at any time.
+
+## Limits
+
+- Two schemas: `invoice` (supplier invoices) and `cord_receipt` (till receipts).
+- Line items on CORD receipts are not certified.
+- Tested on Linux. The server needs `python3` on your PATH.
+
+MIT licence. Source, results and method:
+[github.com/saademad200/ledger-document-extraction](https://github.com/saademad200/ledger-document-extraction).

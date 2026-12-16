@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "ledger": {
+      "command": "python3",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/server/ledger_mcp.py"],
+      "env": {
+        "LEDGER_PLUGIN_DATA": "${CLAUDE_PLUGIN_DATA}",
+        "LEDGER_PLUGIN_CACHE": "${user_config.cache}",
+        "LEDGER_PLUGIN_RETENTION_DAYS": "${user_config.retention_days}"
+      }
+    }
+  }
+}

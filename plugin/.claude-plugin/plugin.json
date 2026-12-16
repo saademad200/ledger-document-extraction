@@ -1,0 +1,48 @@
+{
+  "name": "ledger-extract",
+  "displayName": "Ledger: document extraction with provenance",
+  "version": "0.2.0",
+  "description": "Extracts fields from invoices and receipts with the page and position each value came from. A field is accepted only under a current calibration certificate; every other field goes to your review with the reason.",
+  "author": {
+    "name": "Syed Saad Hasan Emad",
+    "url": "https://github.com/saademad200"
+  },
+  "homepage": "https://github.com/saademad200/ledger-document-extraction/tree/main/plugin",
+  "repository": "https://github.com/saademad200/ledger-document-extraction",
+  "license": "MIT",
+  "keywords": [
+    "document-extraction",
+    "invoice",
+    "receipt",
+    "pdf",
+    "provenance",
+    "calibration",
+    "human-review"
+  ],
+  "network": {
+    "hosts": [
+      "github.com",
+      "release-assets.githubusercontent.com",
+      "objects.githubusercontent.com",
+      "pypi.org",
+      "files.pythonhosted.org",
+      "api.anthropic.com"
+    ]
+  },
+  "userConfig": {
+    "cache": {
+      "type": "boolean",
+      "title": "Cache transcripts",
+      "description": "Keep each Claude answer in the plugin's data folder, so reading the same document again makes no new call. Off: nothing is written.",
+      "default": true
+    },
+    "retention_days": {
+      "type": "number",
+      "title": "Days to keep cached transcripts",
+      "description": "Cached transcripts older than this are deleted each time the plugin starts. /ledger-purge deletes them at any time.",
+      "default": 7,
+      "min": 1,
+      "max": 365
+    }
+  }
+}

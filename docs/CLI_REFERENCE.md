@@ -9,10 +9,12 @@ ledger extract          extract one document
 ledger bench            calibrate and measure a corpus
 ledger validate-schema  check a schema and print its JSON Schema
 ledger corpus-info      show splits and verify a corpus's integrity
+ledger cache purge      delete cached transcripts from a cache folder
 python scripts/shadow_audit.py   judge an incumbent's posted values against the page
 ```
 
 `ledger --help` and `ledger <command> --help` print the same flags with the same defaults.
+`ledger --version` prints the installed version.
 
 ---
 
@@ -40,9 +42,9 @@ it should have stopped on.
 | Flag | Default | What it does |
 |---|---|---|
 | `--backend {claude_cli,anthropic_sdk}` | `claude_cli` | `claude_cli` runs on a Claude subscription through the Claude Code CLI and needs no API key. `anthropic_sdk` runs on `ANTHROPIC_API_KEY` (needs the `[sdk]` extra) and adds prompt caching and the Batch API. |
-| `--hunter-model MODEL` | `claude-sonnet-5` | Model for the field-guided reading. |
-| `--mapper-model MODEL` | `claude-haiku-4-5` | Model for the document-guided cross-check. |
-| `--cache DIR` | `.ledger_cache` | Content-addressed transcript cache. A re-run of an unchanged document or corpus is a cache hit and costs nothing. |
+| `--hunter-model MODEL` | `claude-sonnet-5` | Model for the field-guided reading. In `extract`, the default is the model the certificate was calibrated with, and `claude-sonnet-5` without a certificate. |
+| `--mapper-model MODEL` | `claude-haiku-4-5` | Model for the document-guided cross-check. In `extract`, the default is the certificate's model, and `claude-haiku-4-5` without a certificate. |
+| `--cache DIR` | `.ledger_cache` | Content-addressed transcript cache. A re-run of an unchanged document or corpus is a cache hit and costs nothing. Ledger creates the folder owner-only (`0700`), writes each entry owner-only (`0600`), and puts a `.gitignore` holding `*` and a `CACHEDIR.TAG` in it. An existing folder gets the same treatment only when it already holds nothing but cache entries; any other folder is left as it is. |
 | `--no-cache` | off | Disable the cache. **Use this on client documents**: the cache writes extracted field values and model reasoning to disk in plaintext. |
 | `--single-pass` | off | Skip the Mapper cross-check. Cheaper, and weaker confidence. |
 | `--no-fast-path` | off | Always run both readings, even when a native-text document's first read anchors exactly and validates cleanly. |
@@ -66,8 +68,9 @@ against the real CLI with two short calls; `--compare` adds one call made the 0.
 ## `ledger extract`
 
 ```bash
-ledger extract DOCUMENT --schema SCHEMA.json [--certificate CERT.json] [--model-file MODEL.json]
-                        [--out PATH] [--json] [--redact-pii] [shared flags]
+ledger extract DOCUMENT --schema SCHEMA.json [--certificate CERT.json | --certificate-dir DIR]
+                        [--model-file MODEL.json] [--out PATH] [--json] [--redact-pii]
+                        [shared flags]
 ```
 
 Extracts one document (`.pdf`, or an image: `.png .jpg .jpeg .gif .webp .tif .tiff .bmp`)
@@ -78,6 +81,7 @@ against one schema.
 | `DOCUMENT` | The file to extract. |
 | `--schema PATH` | Required. A schema file, for example `configs/invoice.json`. |
 | `--certificate PATH` | A calibration certificate for this schema, for example `certs/invoice.v1.json`. **Without one the schema is `UNCALIBRATED` and nothing is auto-accepted**; the output says so on every result. |
+| `--certificate-dir DIR` | A certificate folder, read as the HTTP service reads it: the document is read under the native-text set (`DIR/native/`) when that set's certificate covers every page kind of the document, and otherwise under `DIR`'s own set. The choice uses `engine.evidence_gap`, the function the engine's evidence check uses, so a mixed document is never read under the native set (D-39). The certificate's scoring model is the `.model.json` beside it. stderr names the certificate applied, or says there is none. Not with `--certificate`. |
 | `--model-file PATH` | A fitted confidence model (`<schema_id>.model.json` from a benchmark run). Defaults to the `.model.json` beside `--certificate` when one exists. A certificate is admitted only when its model hash equals this model's; otherwise the run is `UNCALIBRATED` and says why. |
 | `--json` | Print the full `DocumentResult` as JSON instead of the human table. |
 | `--out PATH` | Also save the result as JSON. |
@@ -378,3 +382,23 @@ so a pipeline cannot ignore the verdict. PSI/KS are distribution-free heuristics
 conventional thresholds, stated as such — the guarantee lives in the certificate; the monitor
 only says whether the certificate is still talking about the documents in front of it (D-33).
 
+---
+
+## `ledger cache purge`
+
+```bash
+ledger cache purge --cache DIR (--older-than DAYS | --all) [--json]
+```
+
+Deletes cached transcripts from `DIR` and nothing else. It refuses a `DIR` that is a symbolic
+link, never follows a link inside it, and deletes only regular files named like a cache entry
+(`<64 hex characters>.json`, or an unfinished write of one) directly in the folder. Any other
+file stays. `--cache` has no default, so the folder is always named on purpose; a benchmark's
+replay cache lives in the same format, and purging it means the next run pays for every call.
+
+| Flag | What it does |
+|---|---|
+| `--cache DIR` | Required. The cache folder. |
+| `--older-than DAYS` | Delete entries last written more than `DAYS` days ago. |
+| `--all` | Delete every entry. |
+| `--json` | Print `{folder, deleted, deleted_bytes, kept, refused_links}`. |

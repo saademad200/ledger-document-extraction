@@ -393,7 +393,7 @@ def test_a_refusal_mid_calibration_publishes_nothing_and_the_rerun_resumes(
     assert snapshot(certs) == before
     assert not reports.exists() or not any(reports.iterdir())
     assert n_calls(record) == 4  # three answered, one refused, then no call at all
-    answered = snapshot(cache)
+    answered = {k: v for k, v in snapshot(cache).items() if k.endswith(".json")}
     assert len(answered) == 3
 
     scripted_cli(tmp_path / "fake", answers=10**6)  # the limit has reset

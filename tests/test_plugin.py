@@ -1,0 +1,614 @@
+"""The Claude Code plugin (plugin/): its manifest, its MCP server, and what the server may
+touch.
+
+The server is standard library only and runs as its own process, so most tests talk to it
+over stdio exactly as Claude Code does. The end-to-end tests give it a stand-in `claude` and
+point its private environment at the one these tests run in: no model is called.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import json
+import os
+import re
+import stat
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+import pytest
+from tests.conftest import INVOICE_LINES, TRUTH
+
+REPO = Path(__file__).resolve().parents[1]
+PLUGIN = REPO / "plugin"
+SERVER = PLUGIN / "server" / "ledger_mcp.py"
+MANIFEST = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text("utf-8"))
+MARKETPLACE = json.loads((REPO / ".claude-plugin" / "marketplace.json").read_text("utf-8"))
+INSTALL = json.loads((PLUGIN / "server" / "install.json").read_text("utf-8"))
+ENTRY = "0" * 63 + "{}.json"
+
+
+def load_server() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("ledger_mcp_under_test", SERVER)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture
+def mcp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    monkeypatch.setenv("LEDGER_PLUGIN_DATA", str(tmp_path / "data"))
+    for name in ("CLAUDE_PLUGIN_DATA", "LEDGER_PLUGIN_CACHE", "LEDGER_PLUGIN_RETENTION_DAYS"):
+        monkeypatch.delenv(name, raising=False)
+    return load_server()
+
+
+def session(messages: list[dict[str, Any]], *, env: dict[str, str], cwd: Path,
+            timeout: float = 300) -> dict[Any, dict[str, Any]]:
+    """Send `messages` to a fresh server, close its input, and collect replies by id."""
+    proc = subprocess.run(
+        [sys.executable, str(SERVER)],
+        input="".join(json.dumps(m) + "\n" for m in messages),
+        capture_output=True, text=True, timeout=timeout, env=env, cwd=cwd,
+    )
+    assert proc.returncode == 0, proc.stderr
+    replies = [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
+    return {r.get("id"): r for r in replies}
+
+
+def server_env(data: Path, **extra: str) -> dict[str, str]:
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("LEDGER_PLUGIN_",
+                                                                    "CLAUDE_PLUGIN_"))}
+    env["LEDGER_PLUGIN_DATA"] = str(data)
+    env.update(extra)
+    return env
+
+
+def initialize(version: str = "2025-06-18") -> dict[str, Any]:
+    return {"jsonrpc": "2.0", "id": "init", "method": "initialize",
+            "params": {"protocolVersion": version, "capabilities": {},
+                       "clientInfo": {"name": "test", "version": "0"}}}
+
+
+def tool(msg_id: Any, name: str, **arguments: Any) -> dict[str, Any]:
+    return {"jsonrpc": "2.0", "id": msg_id, "method": "tools/call",
+            "params": {"name": name, "arguments": arguments}}
+
+
+def text(reply: dict[str, Any]) -> str:
+    return str(reply["result"]["content"][0]["text"])
+
+
+def entry(folder: Path, n: int, *, age_days: float = 0) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / ENTRY.format(n)
+    path.write_text("{}", encoding="utf-8")
+    then = time.time() - age_days * 86400
+    os.utime(path, (then, then))
+    return path
+
+
+# --- the manifest and what ships with it ----------------------------------------------------
+
+
+class TestTheManifest:
+    def test_the_name_is_distinct_and_passes_the_reserved_name_rules(self) -> None:
+        name = MANIFEST["name"]
+        assert name == "ledger-extract"
+        assert re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", name)
+        assert not name.lower().startswith(("claude-", "anthropic-", "anthropics-",
+                                            "cc-plugin-"))
+        assert not re.search(r"\b(claude|anthropic|anthropics)\b", name.replace("-", " "))
+
+    def test_the_marketplace_lists_this_plugin_from_its_folder(self) -> None:
+        assert MARKETPLACE["name"] == "ledger-document-extraction"
+        (only,) = MARKETPLACE["plugins"]
+        assert only["name"] == MANIFEST["name"]
+        assert (REPO / only["source"]).resolve() == PLUGIN
+
+    def test_one_version_everywhere(self) -> None:
+        assert MANIFEST["version"] == INSTALL["version"] == "0.2.0"
+
+    def test_the_display_name_claims_no_certification(self) -> None:
+        """While no certificate is current, 'certified' appears nowhere in the name."""
+        assert "certif" not in MANIFEST["displayName"].lower()
+
+    def test_the_listing_says_no_certificate_is_current_while_none_ships(self) -> None:
+        shipped = [p for p in (PLUGIN / "certs").rglob("*.json")]
+        readme = (PLUGIN / "README.md").read_text("utf-8")
+        if not shipped:
+            assert "No certificate is current" in readme
+            assert "No certificate is current" in (PLUGIN / "certs" / "README.md").read_text()
+
+    def test_the_bundled_schemas_are_the_repository_configs_byte_for_byte(self) -> None:
+        """A certificate is bound to its schema's hash: a copy that drifted would be refused
+        everywhere, silently."""
+        bundled = sorted(p.name for p in (PLUGIN / "schemas").glob("*.json"))
+        assert bundled == sorted(p.name for p in (REPO / "configs").glob("*.json"))
+        for name in bundled:
+            assert (PLUGIN / "schemas" / name).read_bytes() == \
+                (REPO / "configs" / name).read_bytes()
+
+    def test_every_dependency_in_the_install_lock_is_pinned_by_hash(self) -> None:
+        lines = (PLUGIN / "server" / "requirements.lock").read_text("utf-8")
+        blocks = re.split(r"\n(?=[a-z0-9])", lines.strip())
+        reqs = [b for b in blocks if re.match(r"[a-z0-9]", b)]
+        assert reqs
+        for block in reqs:
+            assert "==" in block.split()[0], block.splitlines()[0]
+            assert "--hash=sha256:" in block, block.splitlines()[0]
+
+    def test_the_install_pin_is_whole_or_absent(self) -> None:
+        url, sha = INSTALL["wheel_url"], INSTALL["sha256"]
+        assert (url is None) == (sha is None)
+        if url is not None:
+            assert re.fullmatch(r"[0-9a-f]{64}", sha)
+            assert url.startswith("https://github.com/saademad200/ledger-document-extraction/"
+                                  f"releases/download/v{INSTALL['version']}/")
+
+    def test_the_mcp_config_passes_the_data_folder_and_settings(self) -> None:
+        config = json.loads((PLUGIN / ".mcp.json").read_text("utf-8"))["mcpServers"]["ledger"]
+        assert config["args"] == ["${CLAUDE_PLUGIN_ROOT}/server/ledger_mcp.py"]
+        assert config["env"] == {
+            "LEDGER_PLUGIN_DATA": "${CLAUDE_PLUGIN_DATA}",
+            "LEDGER_PLUGIN_CACHE": "${user_config.cache}",
+            "LEDGER_PLUGIN_RETENTION_DAYS": "${user_config.retention_days}",
+        }
+        assert set(MANIFEST["userConfig"]) == {"cache", "retention_days"}
+
+
+# --- the protocol ---------------------------------------------------------------------------
+
+
+class TestTheProtocol:
+    def test_handshake_tool_list_and_annotations(self, tmp_path: Path) -> None:
+        replies = session([
+            initialize(),
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+            {"jsonrpc": "2.0", "id": 3, "method": "ping"},
+        ], env=server_env(tmp_path / "data"), cwd=tmp_path)
+        init = replies["init"]["result"]
+        assert init["protocolVersion"] == "2025-06-18"
+        assert init["serverInfo"]["version"] == MANIFEST["version"]
+        assert "tools" in init["capabilities"]
+        tools = {t["name"]: t["annotations"] for t in replies[2]["result"]["tools"]}
+        assert set(tools) == {"ledger_check", "ledger_install", "extract_document",
+                              "ledger_purge"}
+        assert tools["ledger_check"]["readOnlyHint"] is True
+        for name in ("ledger_install", "extract_document", "ledger_purge"):
+            assert tools[name]["readOnlyHint"] is False
+        assert tools["ledger_purge"]["destructiveHint"] is True
+        assert tools["extract_document"]["destructiveHint"] is False
+        assert tools["extract_document"]["openWorldHint"] is True
+        assert replies[3]["result"] == {}
+        assert None not in replies  # the notification got no reply
+
+    def test_an_unknown_protocol_version_gets_the_newest_one(self, tmp_path: Path) -> None:
+        replies = session([initialize("1999-01-01")], env=server_env(tmp_path / "d"),
+                          cwd=tmp_path)
+        assert replies["init"]["result"]["protocolVersion"] == "2025-11-25"
+
+    def test_errors_are_answered_not_fatal(self, tmp_path: Path) -> None:
+        proc = subprocess.run(
+            [sys.executable, str(SERVER)],
+            input="not json\n" + json.dumps({"jsonrpc": "2.0", "id": 9, "method": "nope"})
+            + "\n" + json.dumps(tool(10, "no_such_tool")) + "\n",
+            capture_output=True, text=True, timeout=60, env=server_env(tmp_path / "d"),
+        )
+        replies = [json.loads(x) for x in proc.stdout.splitlines()]
+        assert [r["error"]["code"] for r in replies] == [-32700, -32601, -32602]
+
+
+# --- before setup ---------------------------------------------------------------------------
+
+
+class TestBeforeSetup:
+    def test_every_tool_answers_and_points_to_setup(self, tmp_path: Path) -> None:
+        doc = tmp_path / "a.pdf"
+        doc.write_bytes(b"%PDF-1.4")
+        replies = session([initialize(), tool(1, "ledger_check"),
+                           tool(2, "extract_document", path=str(doc)),
+                           tool(3, "ledger_purge", all=True)],
+                          env=server_env(tmp_path / "data"), cwd=tmp_path)
+        check = text(replies[1])
+        assert replies[1]["result"]["isError"] is False
+        assert "[missing] Ledger is not installed" in check
+        assert "No certificate is current" in check
+        assert replies[2]["result"]["isError"] is True
+        assert "/ledger-setup" in text(replies[2])
+        assert replies[3]["result"]["isError"] is False
+
+    def test_check_changes_nothing(self, tmp_path: Path) -> None:
+        data = tmp_path / "data"
+        session([initialize(), tool(1, "ledger_check")], env=server_env(data), cwd=tmp_path)
+        assert not data.exists()
+
+    def test_install_refuses_while_no_release_is_pinned(self, mcp: ModuleType) -> None:
+        if INSTALL["sha256"] is not None:
+            pytest.skip("a release is pinned")
+        with pytest.raises(mcp.ToolError, match="pins no Ledger release"):
+            mcp.tool_install({})
+
+
+class TestInstall:
+    def test_a_wheel_whose_hash_differs_is_not_installed(
+        self, mcp: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        wheel = tmp_path / "ledger_extract-0.2.0-py3-none-any.whl"
+        wheel.write_bytes(b"not the pinned bytes")
+        monkeypatch.setattr(mcp, "install_spec", lambda: {
+            "version": "0.2.0", "wheel_url": wheel.as_uri(), "sha256": "0" * 64,
+            "requirements": "requirements.lock"})
+        with pytest.raises(mcp.ToolError, match="not the pinned"):
+            mcp.tool_install({})
+        data = tmp_path / "data"
+        assert not (data / "venv").exists()
+        assert not any((data / "downloads").iterdir())  # no partial download is left
+
+    def test_only_https_downloads(self, mcp: ModuleType, tmp_path: Path) -> None:
+        with pytest.raises(mcp.ToolError, match="only https"):
+            mcp._download("http://example.invalid/x.whl", tmp_path / "x.whl", "0" * 64)
+
+
+# --- the cache: purge and retention ---------------------------------------------------------
+
+
+class TestPurge:
+    def test_by_age_deletes_old_entries_only_and_nothing_else(
+        self, mcp: ModuleType, tmp_path: Path
+    ) -> None:
+        cache = tmp_path / "data" / "cache"
+        old, new = entry(cache, 1, age_days=10), entry(cache, 2, age_days=1)
+        others = [cache / "notes.txt", cache / "README.json", cache / ".gitignore"]
+        for p in others:
+            p.write_text("keep", encoding="utf-8")
+        report = mcp.purge_cache(tmp_path / "data", older_than_days=7)
+        assert (report["deleted"], report["kept"]) == (1, 1)
+        assert not old.exists() and new.exists()
+        assert all(p.exists() for p in others)
+
+    def test_all(self, mcp: ModuleType, tmp_path: Path) -> None:
+        cache = tmp_path / "data" / "cache"
+        for n in range(3):
+            entry(cache, n)
+        (cache / "keep.txt").write_text("x")
+        reply = mcp.tool_purge({"all": True})
+        assert "Deleted 3" in reply
+        assert [p.name for p in cache.iterdir()] == ["keep.txt"]
+
+    def test_a_cache_folder_that_is_a_link_is_refused(
+        self, mcp: ModuleType, tmp_path: Path
+    ) -> None:
+        elsewhere = tmp_path / "elsewhere"
+        victim = entry(elsewhere, 1, age_days=30)
+        (tmp_path / "data").mkdir()
+        (tmp_path / "data" / "cache").symlink_to(elsewhere, target_is_directory=True)
+        with pytest.raises(mcp.ToolError, match="symbolic link"):
+            mcp.tool_purge({"all": True})
+        assert victim.exists()
+
+    def test_a_cache_folder_outside_the_data_folder_is_refused(
+        self, mcp: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The resolved folder must sit inside the resolved data folder, whatever the
+        reason it does not (here a bind-mount-like stand-in: resolve() pointed away)."""
+        victim = entry(tmp_path / "elsewhere", 1, age_days=30)
+        entry(tmp_path / "data" / "cache", 2)
+        real_resolve = Path.resolve
+
+        def resolve(self: Path, strict: bool = False) -> Path:
+            if self.name == "cache":
+                return (tmp_path / "elsewhere").resolve()
+            return real_resolve(self, strict=strict)
+
+        monkeypatch.setattr(Path, "resolve", resolve)
+        with pytest.raises(mcp.ToolError, match="outside the plugin's data folder"):
+            mcp.tool_purge({"all": True})
+        assert victim.exists()
+
+    def test_a_link_inside_the_cache_is_neither_followed_nor_deleted(
+        self, mcp: ModuleType, tmp_path: Path
+    ) -> None:
+        victim = tmp_path / "precious.json"
+        victim.write_text("mine")
+        cache = tmp_path / "data" / "cache"
+        cache.mkdir(parents=True)
+        link = cache / ENTRY.format(7)
+        link.symlink_to(victim)
+        report = mcp.purge_cache(tmp_path / "data", everything=True)
+        assert report["refused_links"] == [link.name]
+        assert victim.read_text() == "mine" and link.is_symlink()
+
+    def test_the_arguments_are_one_or_the_other(self, mcp: ModuleType) -> None:
+        for bad in ({}, {"all": True, "older_than_days": 3}, {"older_than_days": -1}):
+            with pytest.raises(mcp.ToolError):
+                mcp.tool_purge(bad)
+
+
+class TestRetention:
+    def test_old_transcripts_go_when_the_server_starts(self, tmp_path: Path) -> None:
+        cache = tmp_path / "data" / "cache"
+        old, new = entry(cache, 1, age_days=8), entry(cache, 2, age_days=6)
+        session([initialize()], env=server_env(tmp_path / "data"), cwd=tmp_path)
+        deadline = time.time() + 10
+        while old.exists() and time.time() < deadline:
+            time.sleep(0.1)
+        assert not old.exists() and new.exists()
+
+    def test_the_setting_is_honoured(self, mcp: ModuleType, tmp_path: Path,
+                                     monkeypatch: pytest.MonkeyPatch) -> None:
+        cache = tmp_path / "data" / "cache"
+        mid = entry(cache, 1, age_days=4)
+        monkeypatch.setenv("LEDGER_PLUGIN_RETENTION_DAYS", "3")
+        mcp.apply_retention()
+        assert not mid.exists()
+
+    @pytest.mark.parametrize("value, days", [
+        ("${user_config.retention_days}", 7), ("", 7), ("0", 7), ("abc", 7), ("30", 30),
+    ])
+    def test_unset_or_invalid_retention_means_seven_days(
+        self, mcp: ModuleType, monkeypatch: pytest.MonkeyPatch, value: str, days: float
+    ) -> None:
+        monkeypatch.setenv("LEDGER_PLUGIN_RETENTION_DAYS", value)
+        assert mcp.retention_days() == days
+
+    @pytest.mark.parametrize("value, on", [
+        ("${user_config.cache}", True), ("true", True), ("false", False), ("0", False),
+    ])
+    def test_the_cache_switch(self, mcp: ModuleType, monkeypatch: pytest.MonkeyPatch,
+                              value: str, on: bool) -> None:
+        monkeypatch.setenv("LEDGER_PLUGIN_CACHE", value)
+        assert mcp.cache_enabled() is on
+
+
+# --- certificates and the Claude Code version -----------------------------------------------
+
+
+def _certificate(cid: str, schema: str, mix: dict[str, int]) -> dict[str, Any]:
+    return {"certificate_id": cid, "schema_id": schema, "tier": "tier1_practical",
+            "alpha": 0.02, "delta": 0.05, "evidence_mix": mix, "corpus_name": "c"}
+
+
+class TestCertificates:
+    def test_none_bundled_reads_as_none_current(self, mcp: ModuleType) -> None:
+        if mcp.bundled_certificates():
+            pytest.skip("certificates ship with this build")
+        assert mcp.certificate_lines() == [mcp.NO_CERTIFICATE]
+
+    def test_both_sets_are_listed(self, mcp: ModuleType, tmp_path: Path,
+                                  monkeypatch: pytest.MonkeyPatch) -> None:
+        (tmp_path / "certs" / "native").mkdir(parents=True)
+        (tmp_path / "certs" / "invoice.v1.json").write_text(
+            json.dumps(_certificate("aaaa", "invoice.v1", {"ocr": 30})))
+        (tmp_path / "certs" / "invoice.v1.model.json").write_text("{}")
+        (tmp_path / "certs" / "native" / "invoice.v1.json").write_text(
+            json.dumps(_certificate("bbbb", "invoice.v1", {"native": 74})))
+        monkeypatch.setattr(mcp, "ROOT", tmp_path)
+        found = {(c["set"], c["certificate_id"]) for c in mcp.bundled_certificates()}
+        assert found == {("default", "aaaa"), ("native", "bbbb")}
+
+    def _result(self, version: str) -> dict[str, Any]:
+        return {"doc_id": "d", "schema_id": "invoice.v1", "n_pages": 1, "calibrated": True,
+                "certificate_id": "aaaa",
+                "models": {"hunter": {"requested": "m", "reported": "m",
+                                      "backend_version": version}},
+                "fields": [], "warnings": []}
+
+    def test_a_different_claude_code_version_is_a_warning_with_both_versions(
+        self, mcp: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        (tmp_path / "certs").mkdir()
+        (tmp_path / "certs" / "calibration.json").write_text(
+            json.dumps({"aaaa": {"claude_code_versions": ["2.1.347"]}}))
+        monkeypatch.setattr(mcp, "ROOT", tmp_path)
+        warned = mcp.summarise(self._result("2.1.348"), "aaaa", None)
+        assert "calibrated with Claude Code 2.1.347; this call ran on 2.1.348" in warned
+        assert "warning, not a refusal" in warned
+        assert "Warning" not in mcp.summarise(self._result("2.1.347"), "aaaa", None)
+
+
+# --- end to end, with a stand-in claude -----------------------------------------------------
+
+
+def fake_claude(folder: Path) -> tuple[Path, Path]:
+    """A `claude` that answers every reading with the invoice's true values, as the model it
+    was asked for, and records each call."""
+    record = folder / "calls.txt"
+    script = folder / "bin" / "claude"
+    script.parent.mkdir(parents=True)
+    answer = json.dumps(TRUTH)
+    script.write_text(
+        f"#!{sys.executable} -I\n"
+        "import json, sys\n"
+        "argv = sys.argv[1:]\n"
+        "if '--version' in argv:\n"
+        "    print('9.9.9 (Claude Code)'); sys.exit(0)\n"
+        "sys.stdin.read()\n"
+        f"open({str(record)!r}, 'a').write('call\\n')\n"
+        "model = argv[argv.index('--model') + 1] if '--model' in argv else 'x'\n"
+        f"answer = json.loads({answer!r})\n"
+        "usage = {'input_tokens': 1, 'output_tokens': 1, 'cache_creation_input_tokens': 0,\n"
+        "         'cache_read_input_tokens': 0}\n"
+        "for e in [\n"
+        "    {'type': 'system', 'subtype': 'init', 'model': model,\n"
+        "     'claude_code_version': '9.9.9'},\n"
+        "    {'type': 'assistant', 'message': {'model': model, 'content': [\n"
+        "        {'type': 'text', 'text': json.dumps(answer)}]}},\n"
+        "    {'type': 'result', 'subtype': 'success', 'is_error': False, 'usage': usage,\n"
+        "     'total_cost_usd': 0.0, 'modelUsage': {model: {}}, 'structured_output': answer},\n"
+        "]:\n"
+        "    print(json.dumps(e))\n",
+        encoding="utf-8",
+    )
+    script.chmod(0o755)
+    return script, record
+
+
+def invoice_pdf(path: Path) -> Path:
+    from reportlab.pdfgen import canvas
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    c = canvas.Canvas(str(path), pagesize=(595, 400), invariant=1)
+    c.setFont("Helvetica", 12)
+    for j, line in enumerate(INVOICE_LINES):
+        c.drawString(40, 360 - j * 40, line)
+    c.save()
+    return path
+
+
+@pytest.fixture
+def installed(tmp_path: Path) -> dict[str, Any]:
+    """A data folder whose `venv` is the environment these tests run in, a stand-in claude on
+    PATH, an invoice, and an empty project folder for the server to run in."""
+    if sys.prefix == sys.base_prefix:
+        pytest.skip("needs the tests to run inside a virtual environment")
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "venv").symlink_to(Path(sys.prefix), target_is_directory=True)
+    script, record = fake_claude(tmp_path / "fake")
+    project = tmp_path / "project"
+    project.mkdir()
+    doc = invoice_pdf(tmp_path / "docs" / "invoice.pdf")
+    env = server_env(data, PATH=f"{script.parent}{os.pathsep}{os.environ.get('PATH', '')}")
+    return {"data": data, "record": record, "project": project, "doc": doc, "env": env}
+
+
+def n_calls(record: Path) -> int:
+    return len(record.read_text().splitlines()) if record.exists() else 0
+
+
+class TestExtractEndToEnd:
+    def test_a_document_is_read_with_provenance_and_everything_goes_to_review(
+        self, installed: dict[str, Any]
+    ) -> None:
+        replies = session([initialize(), tool(1, "extract_document",
+                                              path=str(installed["doc"]))],
+                          env=installed["env"], cwd=installed["project"])
+        result = replies[1]["result"]
+        summary = text(replies[1])
+        assert result["isError"] is False, summary
+        assert "No certificate is current" in summary
+        assert "Accepted under the certificate (0)" in summary
+        assert "For your review (" in summary and "not verified" in summary
+        assert "invoice_number: \"INV-2026-0871\" (page 1" in summary
+        assert "hunter asked claude-sonnet-5, served claude-sonnet-5" in summary
+        structured = result["structuredContent"]
+        assert structured["calibrated"] is False
+        assert all(f["decision"] != "auto_accept" for f in structured["fields"])
+        assert n_calls(installed["record"]) >= 1
+        assert list(installed["project"].iterdir()) == []  # nothing in the user's folder
+
+    def test_the_cache_is_private_git_ignored_and_replays(
+        self, installed: dict[str, Any]
+    ) -> None:
+        msgs = [initialize(), tool(1, "extract_document", path=str(installed["doc"]))]
+        session(msgs, env=installed["env"], cwd=installed["project"])
+        first = n_calls(installed["record"])
+        cache = installed["data"] / "cache"
+        assert stat.S_IMODE(cache.stat().st_mode) == 0o700
+        assert (cache / ".gitignore").read_text() == "*\n"
+        assert (cache / "CACHEDIR.TAG").read_text().startswith(
+            "Signature: 8a477f597d28d172789f06886806bc55")
+        entries = list(cache.glob("*.json"))
+        assert entries
+        assert {stat.S_IMODE(p.stat().st_mode) for p in entries} == {0o600}
+        session(msgs, env=installed["env"], cwd=installed["project"])
+        assert n_calls(installed["record"]) == first  # the second reading replayed
+
+    def test_with_the_cache_off_nothing_is_written(self, installed: dict[str, Any]) -> None:
+        env = {**installed["env"], "LEDGER_PLUGIN_CACHE": "false"}
+        replies = session([initialize(), tool(1, "extract_document",
+                                              path=str(installed["doc"]))],
+                          env=env, cwd=installed["project"])
+        assert replies[1]["result"]["isError"] is False
+        assert not (installed["data"] / "cache").exists()
+
+    def test_a_saved_result_is_new_owner_only_and_never_overwritten(
+        self, installed: dict[str, Any]
+    ) -> None:
+        out = installed["project"] / "result.json"
+        msgs = [initialize(), tool(1, "extract_document", path=str(installed["doc"]),
+                                   out=str(out))]
+        replies = session(msgs, env=installed["env"], cwd=installed["project"])
+        assert replies[1]["result"]["isError"] is False
+        saved = out.read_bytes()
+        assert json.loads(saved)["schema_id"] == "invoice.v1"
+        assert stat.S_IMODE(out.stat().st_mode) == 0o600
+        again = session(msgs, env=installed["env"], cwd=installed["project"])
+        assert again[1]["result"]["isError"] is True
+        assert "never overwrites" in text(again[1])
+        assert out.read_bytes() == saved
+
+    def test_an_unknown_schema_or_missing_file_is_refused_before_any_call(
+        self, installed: dict[str, Any]
+    ) -> None:
+        replies = session([initialize(),
+                           tool(1, "extract_document", path=str(installed["doc"]),
+                                schema="passport"),
+                           tool(2, "extract_document", path="/no/such/file.pdf")],
+                          env=installed["env"], cwd=installed["project"])
+        assert "Unknown schema" in text(replies[1])
+        assert "No file at" in text(replies[2])
+        assert n_calls(installed["record"]) == 0
+
+    def test_check_reports_the_installed_ledger_and_the_cli(
+        self, installed: dict[str, Any]
+    ) -> None:
+        replies = session([initialize(), tool(1, "ledger_check")],
+                          env=installed["env"], cwd=installed["project"])
+        report = text(replies[1])
+        assert "Claude Code 9.9.9" in report
+        assert re.search(r"\[(ok|warn)\] Ledger", report)
+
+
+# --- the release pin ------------------------------------------------------------------------
+
+
+@pytest.mark.release
+@pytest.mark.skipif(not os.environ.get("LEDGER_RELEASE_CHECK"),
+                    reason="downloads the release asset; set LEDGER_RELEASE_CHECK=1")
+def test_the_pinned_hash_matches_the_wheel_attached_to_the_release() -> None:
+    """Fails if the wheel attached to the GitHub release is not the file whose hash the
+    plugin pins: install would refuse it on every machine."""
+    if INSTALL["sha256"] is None:
+        pytest.skip("no release is pinned yet")
+    with urllib.request.urlopen(INSTALL["wheel_url"], timeout=120) as resp:
+        digest = hashlib.sha256(resp.read()).hexdigest()
+    assert digest == INSTALL["sha256"]
+
+
+# --- what the plugin's README claims about the network --------------------------------------
+
+NETWORK_MODULES = {"socket", "ssl", "urllib", "http", "requests", "httpx", "aiohttp",
+                   "anthropic", "websocket", "websockets"}
+# Not on the path that reads a document in the plugin: the API-key backend and the HTTP
+# service. Each is used only when chosen explicitly.
+OFF_THE_EXTRACTION_PATH = {"backends_sdk.py", "api.py"}
+
+
+def test_ledger_reads_a_document_without_a_network_library_of_its_own() -> None:
+    """plugin/README.md says Ledger's own code opens no network connection while it reads a
+    document. Its only outbound path is the claude CLI it starts as a subprocess."""
+    import ast
+
+    offenders = []
+    for path in sorted((REPO / "src" / "ledger").glob("*.py")):
+        if path.name in OFF_THE_EXTRACTION_PATH:
+            continue
+        for node in ast.walk(ast.parse(path.read_text("utf-8"))):
+            names = []
+            if isinstance(node, ast.Import):
+                names = [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+                names = [node.module]
+            offenders += [f"{path.name}: {n}" for n in names
+                          if n.split(".")[0] in NETWORK_MODULES]
+    assert offenders == []

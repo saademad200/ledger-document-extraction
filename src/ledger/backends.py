@@ -56,6 +56,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
+from ledger.cachefiles import prepare_cache_folder, write_entry
+
 __all__ = [
     "CLI_ENV_ALLOWLIST",
     "CONTEXT_ISOLATION",
@@ -248,7 +250,8 @@ class TranscriptCache:
         self.root = Path(root)
         self.enabled = enabled
         if enabled:
-            self.root.mkdir(parents=True, exist_ok=True)
+            # Owner-only, git-ignored and tagged as a cache (`ledger.cachefiles`).
+            prepare_cache_folder(self.root)
 
     @staticmethod
     def key(
@@ -315,9 +318,7 @@ class TranscriptCache:
     def put(self, key: str, result: BackendResult) -> None:
         if not self.enabled:
             return
-        (self.root / f"{key}.json").write_text(
-            json.dumps(result.as_dict(), indent=2), encoding="utf-8"
-        )
+        write_entry(self.root, key, json.dumps(result.as_dict(), indent=2))
 
     def stats(self) -> dict[str, int]:
         if not self.enabled or not self.root.exists():

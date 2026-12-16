@@ -6,6 +6,51 @@ numbers are comparable at all.
 
 ## [Unreleased]
 
+### 2026-12-16 — a Claude Code plugin; a private, git-ignored transcript cache
+
+No normalisation-spec, split-policy or calibration change: spec hash `75fa10e0ebd5e84c`. No
+model call was made.
+
+**Added (plugin).** `plugin/` is a Claude Code plugin, `ledger-extract`, listed by
+`.claude-plugin/marketplace.json` as the `ledger-document-extraction` marketplace. Its MCP
+server uses only the Python standard library, so it answers before anything is installed.
+It has four tools: `ledger_check` (read-only), `ledger_install`, `extract_document` and
+`ledger_purge`, plus the `/ledger-setup` and `/ledger-purge` commands and an
+`extract-document` skill. `ledger_install` puts Ledger in the plugin's data folder. It
+downloads the wheel attached to the GitHub release, checks it against the SHA-256 the plugin
+pins, and installs dependencies from `plugin/server/requirements.lock`, each pinned by hash.
+No release is pinned yet, so install refuses for now. `extract_document` runs
+`ledger extract --certificate-dir` on the plugin's bundled certificates. It caches in the
+plugin's data folder, never in the user's project, and writes a result file only when given a
+path that does not exist. It warns, without refusing, when the Claude Code version differs
+from the one a certificate's calibration ran on. No certificate is bundled: the two published
+certificates are refused (0.1.2), and the native-text set is not yet calibrated.
+`claude plugin validate --strict` passes for the plugin and the marketplace.
+
+**Added (CLI).** `ledger extract --certificate-dir DIR` chooses between the folder's default
+and native-text sets exactly as the HTTP service does. The choice moved from `ledger.api` into
+`ledger.certsets` unchanged, and both now call it. In `extract`, the Hunter and Mapper default
+to the models the certificate was calibrated with; a model id given on the command line still
+wins. `ledger cache purge` and `ledger --version` are new.
+
+**Changed (cache).** The transcript cache folder is created owner-only (`0700`), each entry is
+written owner-only (`0600`) in a single replace, and the folder gets a `.gitignore` holding
+`*` and a `CACHEDIR.TAG`. A cached transcript holds what the model read off a document. The
+September 2026 audit rated it a P0 launch blocker that the cache kept extracted values in
+plaintext and never purged them; this repository's `.gitignore` covered its own cache, but a
+cache in a user's folder got the user's default permissions and no `.gitignore`. An existing
+folder is tightened and marked only when it holds nothing but cache
+entries, so `--cache .` cannot git-ignore a project.
+
+**Tests.** `tests/test_plugin.py` drives the server over stdio as Claude Code does: the
+handshake and tool annotations, every tool before setup, a wheel whose hash differs, purge
+limits (a cache folder that is a link or resolves outside the data folder is refused, and a
+link inside is never followed), retention at start-up, and extraction end to end with a
+stand-in `claude`. It also checks that Ledger's own code imports no network library on the
+path that reads a document. `tests/test_cachefiles.py` covers the cache folder and
+`ledger cache purge`. A `release`-marked test compares the pinned hash with the wheel attached
+to the release; it runs only with `LEDGER_RELEASE_CHECK=1`.
+
 ### 2026-12-16 — P2 stage 1: three certificates issued; CORD line items refused
 
 The three pre-registered calibration runs, from `main` at `7b3e126`, on Claude Code 2.1.348,
@@ -27,6 +72,7 @@ August certificates are kept unchanged in `certs/superseded/`. `tests/test_cli_i
 now checks that each published certificate binds the current isolation level and matches the
 shipped schema under the default CLI configuration. The test-split figures in `docs/RESULTS.md`
 and `README.md` are labelled as the August runs until stage 2.
+
 
 ### 2026-12-16 — a call that gets no answer stops the run; a native-text certificate set
 

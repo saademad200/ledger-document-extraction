@@ -4,6 +4,7 @@
     ledger bench    --corpus data/corpora/x/manifest.json --schema configs/invoice.json
     ledger validate-schema configs/invoice.json
     ledger corpus-info data/corpora/x/manifest.json
+    ledger cache purge --cache .ledger_cache --older-than 7
 
 Exit codes matter for CI: `bench` exits non-zero when a release-blocking kill criterion
 trips, so a regression fails the build instead of being read past in a log, and exits 4 when
@@ -21,10 +22,13 @@ from typing import Any
 
 from ledger.backends import ClaudeCLIBackend, TranscriptCache, get_backend
 from ledger.bench import BenchRunner, BenchStopped
+from ledger.cachefiles import purge
 from ledger.calibrate import CalibrationCertificate
+from ledger.certsets import CertificateSet, choose_set, load_sets
 from ledger.confidence import ConfidenceModel
 from ledger.corpus import Corpus
 from ledger.engine import NATIVE_SET_DIR, Decision, LedgerEngine, native_only
+from ledger.ingest import Ingestor
 from ledger.report import BenchReport
 from ledger.schema import load_schema
 
@@ -44,33 +48,73 @@ def _backend(args: argparse.Namespace) -> Any:
 # --- extract ------------------------------------------------------------------------------
 
 
+def _models(
+    args: argparse.Namespace, certificate: CalibrationCertificate | None
+) -> tuple[str, str]:
+    """The Hunter and Mapper ids: as given, else the ones the certificate was calibrated
+    with, else the defaults. Any other id voids the certificate (the engine refuses it), so
+    an extraction under a certificate uses its models unless told otherwise."""
+    binding = (certificate.binding if certificate is not None else None) or {}
+    hunter = args.hunter_model or binding.get("hunter_model") or DEFAULT_HUNTER
+    mapper = args.mapper_model or binding.get("mapper_model") or DEFAULT_MAPPER
+    return str(hunter), str(mapper)
+
+
 def cmd_extract(args: argparse.Namespace) -> int:
     schema = load_schema(args.schema)
-    certificate = (
-        CalibrationCertificate.load(args.certificate) if args.certificate else None
-    )
-    model_file = args.model_file
-    if model_file is None and args.certificate:
-        # The fitted model is published beside its certificate as <id>.model.json. A
-        # certificate applied to any other scoring function guarantees nothing, and the
-        # engine refuses it -- so pick the sibling up by default.
-        sibling = args.certificate.with_name(args.certificate.stem + ".model.json")
-        model_file = sibling if sibling.exists() else None
-    model = ConfidenceModel.load(model_file) if model_file else None
+    if args.certificate and args.certificate_dir:
+        raise ValueError("give --certificate or --certificate-dir, not both")
 
-    engine = LedgerEngine(
-        schema,
-        _backend(args),
-        certificate=certificate,
-        confidence_model=model,
-        hunter_model=args.hunter_model,
-        mapper_model=args.mapper_model,
-        use_mapper=not args.single_pass,
-        fast_path=not args.no_fast_path,
-        dpi=args.dpi,
-    )
+    def engine_for(certificate: CalibrationCertificate | None,
+                   model: ConfidenceModel | None,
+                   table_certificate: CalibrationCertificate | None = None) -> LedgerEngine:
+        hunter, mapper = _models(args, certificate)
+        return LedgerEngine(
+            schema,
+            _backend(args),
+            certificate=certificate,
+            table_certificate=table_certificate,
+            confidence_model=model,
+            hunter_model=hunter,
+            mapper_model=mapper,
+            use_mapper=not args.single_pass,
+            fast_path=not args.no_fast_path,
+            dpi=args.dpi,
+        )
 
-    result = engine.process(args.document)
+    if args.certificate_dir:
+        # The folder's default set or its native set, chosen by the same evidence test the
+        # engine applies, exactly as the HTTP service chooses (ledger.certsets, D-39).
+        if not args.certificate_dir.is_dir():
+            raise FileNotFoundError(f"no certificate folder at {args.certificate_dir}")
+        default, native = CertificateSet(), CertificateSet()
+        load_sets(default, native, args.certificate_dir, schema.id)
+        with Ingestor(dpi=args.dpi) as ing:
+            ingested = ing.ingest(args.document)
+            chosen = choose_set(default, native, schema.id, ingested)
+            certificate = chosen.certificates.get(schema.id)
+            if certificate is None:
+                label = "none: UNCALIBRATED, every field goes to review"
+            else:
+                which = "native-text" if chosen is native else "default"
+                label = f"{certificate.certificate_id} from the {which} set"
+            print(f"certificate: {label}", file=sys.stderr)
+            engine = engine_for(certificate, chosen.models.get(schema.id),
+                                chosen.table_certificates.get(schema.id))
+            result = engine.process_ingested(ingested)
+    else:
+        certificate = (
+            CalibrationCertificate.load(args.certificate) if args.certificate else None
+        )
+        model_file = args.model_file
+        if model_file is None and args.certificate:
+            # The fitted model is published beside its certificate as <id>.model.json. A
+            # certificate applied to any other scoring function guarantees nothing, and the
+            # engine refuses it -- so pick the sibling up by default.
+            sibling = args.certificate.with_name(args.certificate.stem + ".model.json")
+            model_file = sibling if sibling.exists() else None
+        model = ConfidenceModel.load(model_file) if model_file else None
+        result = engine_for(certificate, model).process(args.document)
 
     redact = schema.pii_field_names() if args.redact_pii else None
 
@@ -414,9 +458,31 @@ def cmd_corpus_info(args: argparse.Namespace) -> int:
 # --- parser -------------------------------------------------------------------------------
 
 
+def _version() -> str:
+    from importlib.metadata import PackageNotFoundError, version
+    try:
+        return version("ledger-extract")
+    except PackageNotFoundError:  # pragma: no cover - running from a bare source tree
+        return "unknown"
+
+
+def cmd_cache_purge(args: argparse.Namespace) -> int:
+    report = purge(args.cache, older_than_days=args.older_than, everything=args.all)
+    if args.json:
+        print(json.dumps(report.as_dict(), indent=2))
+        return 0
+    print(f"{report.folder}: deleted {report.deleted} cached transcript(s) "
+          f"({report.deleted_bytes} bytes), kept {report.kept}")
+    if report.refused_links:
+        print(f"left {len(report.refused_links)} symbolic link(s) alone: "
+              + ", ".join(report.refused_links), file=sys.stderr)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="ledger", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--version", action="version", version=f"ledger {_version()}")
     sub = ap.add_subparsers(dest="command", required=True)
 
     def common(p: argparse.ArgumentParser) -> None:
@@ -438,6 +504,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_extract.add_argument("--certificate", type=Path,
                            help="without one the schema is UNCALIBRATED and nothing is "
                                 "auto-accepted")
+    p_extract.add_argument("--certificate-dir", type=Path,
+                           help="a certificate folder: the document is read under its "
+                                "native-text set (native/) when that set's certificate "
+                                "covers every page, else under the folder's own set")
     p_extract.add_argument("--model-file", type=Path, help="fitted confidence model")
     p_extract.add_argument("--out", type=Path)
     p_extract.add_argument("--json", action="store_true")
@@ -445,7 +515,9 @@ def build_parser() -> argparse.ArgumentParser:
                            help="hide values of fields flagged `pii` in the JSON output and "
                                 "the saved file (redacted-export mode)")
     common(p_extract)
-    p_extract.set_defaults(func=cmd_extract)
+    # Unset means "the certificate's own models" (see _models), so a model id is only ever
+    # overridden on purpose.
+    p_extract.set_defaults(func=cmd_extract, hunter_model=None, mapper_model=None)
 
     p_bench = sub.add_parser("bench", help="calibrate and measure a corpus")
     p_bench.add_argument("--corpus", type=Path, required=True, help="manifest.json")
@@ -500,6 +572,19 @@ def build_parser() -> argparse.ArgumentParser:
                               "of them -- the batch to judge")
     p_drift.add_argument("--json", action="store_true")
     p_drift.set_defaults(func=cmd_drift)
+
+    p_cache = sub.add_parser("cache", help="manage a transcript cache folder")
+    cache_sub = p_cache.add_subparsers(dest="cache_command", required=True)
+    p_purge = cache_sub.add_parser(
+        "purge", help="delete cached transcripts; nothing else in the folder is touched")
+    p_purge.add_argument("--cache", type=Path, required=True,
+                         help="the cache folder (named on purpose: no default)")
+    age = p_purge.add_mutually_exclusive_group(required=True)
+    age.add_argument("--older-than", type=float, metavar="DAYS",
+                     help="delete entries last written more than DAYS days ago")
+    age.add_argument("--all", action="store_true", help="delete every entry")
+    p_purge.add_argument("--json", action="store_true")
+    p_purge.set_defaults(func=cmd_cache_purge)
 
     return ap
 
