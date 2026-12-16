@@ -6,11 +6,19 @@ certificate. Every other field goes to your review, with the reason.
 
 ## Certificates
 
-**No certificate is current.** Ledger 0.1.2 stopped honouring its two published
-certificates because both were calibrated before Ledger isolated its Claude calls. They are
-`invoice.v1`, calibrated on generated invoice images, and `cord_receipt.v2`, calibrated on
-public CORD receipts. Until they are recalibrated, every field goes to your review.
-Native-text PDFs are read with provenance and have never been certified.
+Three certificates ship with this version. Each is Tier 1: an expected-error bound, not a PAC
+guarantee. At most α of the fields it accepts are expected to be wrong. All three were
+calibrated on 2026-12-16 with Claude Code 2.1.348, and no held-out test has run under them yet.
+
+| Schema | Certificate | Calibrated on | α | δ |
+|---|---|---|---|---|
+| `invoice` | `45823a6451c1d6bd`, native set | Generated native-text PDF invoices | 0.05 | 0.05 |
+| `invoice` | `d6d94d3addcbf2d4` | Generated invoice images, rotated, blurred and compressed | 0.05 | 0.05 |
+| `cord_receipt` | `830e9f09a99cf6eb` | Public CORD-v2 receipts | 0.05 | 0.025 |
+
+Line items on CORD receipts are not certified. Ledger reads a document under the native set
+only when that set's certificate covers every page, and under the default set otherwise.
+[`certs/README.md`](certs/README.md) gives each certificate's threshold and calibration figures.
 
 ## What it adds to Claude Code
 
@@ -28,8 +36,9 @@ review, and to present review fields as unverified.
 
 ## Setup
 
-You need Python 3.11 or later, poppler (`pdftoppm`) and a signed-in `claude` CLI. Install
-the plugin from this repository's marketplace (Claude Code 2.1.275 or later):
+You need Python 3.11 or later, poppler (`pdftoppm`) and a signed-in `claude` CLI. The plugin
+passes `claude plugin validate` on Claude Code 2.1.348; no earlier version has been tried.
+Install it from this repository's marketplace:
 
 ```
 /plugin install ledger-extract --marketplace saademad200/ledger-document-extraction

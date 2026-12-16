@@ -1022,5 +1022,6 @@ and are not user settings, because any other id voids the certificate.
 the data folder, and never follows a link inside it. A result file is written only to a path
 that does not exist, opened with exclusive create.
 
-The listing states the certificate position exactly as it is at release. While none is current,
-the display name drops "certified" and the README says that no certificate is current.
+The listing states each bundled certificate exactly: its tier and what the tier means, α, δ,
+the corpus it was calibrated on, and that no held-out test has run under it. It states CORD
+line items as not certified. The display name leaves out "certified".

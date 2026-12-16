@@ -1,0 +1,33 @@
+{
+  "45823a6451c1d6bd": {
+    "corpus": "native-invoices",
+    "report": "reports/native-invoices-calibration-0dfdbf81.json",
+    "calibrated_from": "2026-12-16T10:21:13+00:00",
+    "calibrated_to": "2026-12-16T10:24:41+00:00",
+    "claude_code_versions": [
+      "claude-code 2.1.348"
+    ],
+    "held_out_test": "not yet run"
+  },
+  "d6d94d3addcbf2d4": {
+    "corpus": "hard-photos",
+    "report": "reports/hard-photos-calibration-9a575bca.json",
+    "calibrated_from": "2026-12-16T10:26:42+00:00",
+    "calibrated_to": "2026-12-16T10:29:18+00:00",
+    "claude_code_versions": [
+      "claude-code 2.1.348"
+    ],
+    "held_out_test": "not yet run"
+  },
+  "830e9f09a99cf6eb": {
+    "corpus": "cord",
+    "report": "reports/cord-calibration-eeda3545.json",
+    "calibrated_from": "2026-12-16T10:29:44+00:00",
+    "calibrated_to": "2026-12-16T10:38:47+00:00",
+    "claude_code_versions": [
+      "claude-code 2.1.348"
+    ],
+    "held_out_test": "not yet run",
+    "line_items": "not certified"
+  }
+}

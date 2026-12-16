@@ -44,9 +44,18 @@ MIN_PYTHON = (3, 11)
 DEFAULT_RETENTION_DAYS = 7
 EXTRACT_TIMEOUT_S = 30 * 60
 NO_CERTIFICATE = (
-    "No certificate is current. Every field goes to your review, with the page and position "
-    "it was read from."
+    "No certificate ships with this plugin version. Every field goes to your review, with the "
+    "page and position it was read from."
 )
+NOT_APPLIED = (
+    "none applied. Every field goes to your review, with the page and position it was read "
+    "from. Any reason Ledger gave is in the warnings below."
+)
+TIER_MEANING = {
+    "tier1_practical": "an expected-error bound, not a PAC guarantee",
+    "tier3_rigorous": "a finite-sample PAC bound",
+}
+PAGE_KINDS = {"native": "native-text PDF pages", "ocr": "image pages read with OCR"}
 
 _ENTRY = re.compile(r"[0-9a-f]{64}\.json")
 _PARTIAL = re.compile(r"\.[0-9a-f]{64}\.[A-Za-z0-9_]+\.tmp")
@@ -210,9 +219,9 @@ def bundled_certificates() -> list[dict[str, Any]]:
     return found
 
 
-def calibrated_cli_versions() -> dict[str, list[str]]:
-    """certificate_id -> the Claude Code versions its calibration ran on, as the run record
-    published with it says (certs/calibration.json)."""
+def calibration_records() -> dict[str, dict[str, Any]]:
+    """certificate_id -> what the run that issued it recorded, and what has been measured
+    since (certs/calibration.json, written from the calibration reports)."""
     path = ROOT / "certs" / "calibration.json"
     if not path.exists():
         return {}
@@ -220,20 +229,49 @@ def calibrated_cli_versions() -> dict[str, list[str]]:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    return {k: list(v.get("claude_code_versions", [])) for k, v in data.items()
-            if isinstance(v, dict)}
+    if not isinstance(data, dict):
+        return {}
+    return {k: v for k, v in data.items() if isinstance(v, dict)}
+
+
+def bare_version(text: str | None) -> str | None:
+    """'claude-code 2.1.348' and '2.1.348' are the same version."""
+    m = re.search(r"\d+\.\d+\.\d+", text or "")
+    return m.group(0) if m else None
+
+
+def calibrated_cli_versions() -> dict[str, list[str]]:
+    """certificate_id -> the Claude Code versions its calibration ran on, as bare numbers."""
+    out = {}
+    for cert_id, rec in calibration_records().items():
+        versions = {bare_version(str(v)) for v in rec.get("claude_code_versions") or []}
+        out[cert_id] = sorted(v for v in versions if v)
+    return out
+
+
+def describe_certificate(c: dict[str, Any]) -> str:
+    """One certificate, stated exactly: its tier and what the tier means, alpha and delta, the
+    corpus and kind of page it was calibrated on, and what has not been measured."""
+    rec = calibration_records().get(str(c.get("certificate_id")), {})
+    tier = c.get("tier")
+    meaning = TIER_MEANING.get(str(tier))
+    pages = " and ".join(PAGE_KINDS.get(k, str(k)) for k in sorted(c.get("evidence_mix") or {}))
+    parts = [f"{c['set']} set", f"{tier}, {meaning}" if meaning else str(tier),
+             f"alpha {c['alpha']}, delta {c['delta']}"]
+    corpus = rec.get("corpus") or c.get("corpus_name")
+    parts.append(f"calibrated on {corpus}" + (f" ({pages})" if pages else ""))
+    if rec.get("held_out_test"):
+        parts.append(f"held-out test {rec['held_out_test']}")
+    if rec.get("line_items"):
+        parts.append(f"line items {rec['line_items']}")
+    return f"{c['schema_id']}: {c['certificate_id']} (" + "; ".join(parts) + ")"
 
 
 def certificate_lines() -> list[str]:
     certs = bundled_certificates()
     if not certs:
         return [NO_CERTIFICATE]
-    lines = []
-    for c in certs:
-        lines.append(f"{c['schema_id']}: {c['certificate_id']} ({c['set']} set, "
-                     f"{c['tier']}, alpha {c['alpha']}, delta {c['delta']}, "
-                     f"evidence {c['evidence_mix']})")
-    return lines
+    return [describe_certificate(c) for c in certs]
 
 
 # --- running things -------------------------------------------------------------------------
@@ -398,10 +436,13 @@ def summarise(result: dict[str, Any], certificate_line: str, running: str | None
     review = [f for f in fields if f.get("decision") != "auto_accept"]
     out = [f"{result.get('doc_id')}: schema {result.get('schema_id')}, "
            f"{result.get('n_pages')} page(s)"]
-    if result.get("calibrated") and result.get("certificate_id"):
-        out.append(f"Certificate: {certificate_line or result['certificate_id']}")
+    cert_id = result.get("certificate_id")
+    if result.get("calibrated") and cert_id:
+        shipped = [c for c in bundled_certificates() if c["certificate_id"] == cert_id]
+        stated = describe_certificate(shipped[0]) if shipped else (certificate_line or cert_id)
+        out.append(f"Certificate: {stated}")
     else:
-        out.append("Certificate: none applied. " + NO_CERTIFICATE)
+        out.append("Certificate: " + NOT_APPLIED)
     models = result.get("models") or {}
     served = []
     for role in ("hunter", "mapper"):
@@ -413,10 +454,11 @@ def summarise(result: dict[str, Any], certificate_line: str, running: str | None
     if served:
         out.append("Models: " + "; ".join(served))
     hunter = models.get("hunter") or {}
-    ran_on = hunter.get("backend_version") or running
+    reported = hunter.get("backend_version") or running
+    ran_on = bare_version(reported) or reported
     if ran_on:
         out.append(f"Claude Code: {ran_on}")
-    calibrated = calibrated_cli_versions().get(result.get("certificate_id") or "", [])
+    calibrated = calibrated_cli_versions().get(cert_id or "", [])
     if result.get("calibrated") and ran_on and calibrated and ran_on not in calibrated:
         out.append(f"Warning: the certificate was calibrated with Claude Code "
                    f"{', '.join(calibrated)}; this call ran on {ran_on}. The calibration "

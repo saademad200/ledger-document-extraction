@@ -23,8 +23,13 @@ No release is pinned yet, so install refuses for now. `extract_document` runs
 `ledger extract --certificate-dir` on the plugin's bundled certificates. It caches in the
 plugin's data folder, never in the user's project, and writes a result file only when given a
 path that does not exist. It warns, without refusing, when the Claude Code version differs
-from the one a certificate's calibration ran on. No certificate is bundled: the two published
-certificates are refused (0.1.2), and the native-text set is not yet calibrated.
+from the one a certificate's calibration ran on, comparing bare version numbers
+(`claude-code 2.1.348` and `2.1.348` are the same). It bundles the three certificates P2
+stage 1 issued on 2026-12-16, as byte copies of `certs/` and `certs/native/`. Beside them,
+`plugin/certs/calibration.json` names each one's calibration report, copies its run record,
+and states that no held-out test has run under it. Every certificate line the plugin prints names the
+tier and what it means, α, δ and the corpus, and says the held-out test has not run. Tests fail
+if a bundled file differs from the repository's, or if a record differs from its report.
 `claude plugin validate --strict` passes for the plugin and the marketplace.
 
 **Added (CLI).** `ledger extract --certificate-dir DIR` chooses between the folder's default

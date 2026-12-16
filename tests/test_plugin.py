@@ -117,15 +117,63 @@ class TestTheManifest:
         assert MANIFEST["version"] == INSTALL["version"] == "0.2.0"
 
     def test_the_display_name_claims_no_certification(self) -> None:
-        """While no certificate is current, 'certified' appears nowhere in the name."""
+        """No held-out test has run under the bundled certificates: 'certified' appears
+        nowhere in the name."""
         assert "certif" not in MANIFEST["displayName"].lower()
 
-    def test_the_listing_says_no_certificate_is_current_while_none_ships(self) -> None:
-        shipped = [p for p in (PLUGIN / "certs").rglob("*.json")]
-        readme = (PLUGIN / "README.md").read_text("utf-8")
-        if not shipped:
-            assert "No certificate is current" in readme
-            assert "No certificate is current" in (PLUGIN / "certs" / "README.md").read_text()
+    def test_the_bundled_certificates_are_the_repository_files_byte_for_byte(self) -> None:
+        """The plugin ships exactly the published certificates, default and native set, with
+        their scoring models and drift references, and nothing else."""
+        def files(root: Path) -> set[str]:
+            return {str(p.relative_to(root)) for folder in (root, root / "native")
+                    if folder.is_dir() for p in folder.glob("*.json")
+                    if p.name != "calibration.json"}
+        bundled = files(PLUGIN / "certs")
+        assert bundled == files(REPO / "certs")
+        assert {"invoice.v1.json", "cord_receipt.v2.json", "native/invoice.v1.json"} <= bundled
+        for name in bundled:
+            assert (PLUGIN / "certs" / name).read_bytes() == \
+                (REPO / "certs" / name).read_bytes(), name
+
+    def test_each_certificate_record_is_its_calibration_report(self) -> None:
+        """certs/calibration.json repeats what the calibration report recorded; nothing in it
+        is typed by hand except what has not been measured."""
+        records = json.loads((PLUGIN / "certs" / "calibration.json").read_text("utf-8"))
+        shipped = {}
+        for path in [*(PLUGIN / "certs").glob("*.json"), *(PLUGIN / "certs" / "native").glob(
+                "*.json")]:
+            if path.name.endswith((".model.json", ".scores.json")):
+                continue
+            data = json.loads(path.read_text("utf-8"))
+            if "certificate_id" in data:
+                shipped[data["certificate_id"]] = data
+        assert set(records) == set(shipped)
+        for cert_id, rec in records.items():
+            report = json.loads((REPO / rec["report"]).read_text("utf-8"))
+            assert report["certificate_id"] == cert_id
+            run = report["run_record"]
+            assert rec["claude_code_versions"] == run["backend_versions"]
+            assert (rec["calibrated_from"], rec["calibrated_to"]) == \
+                (run["started_at"], run["finished_at"])
+            assert rec["corpus"] == shipped[cert_id]["corpus_name"] == report["corpus"]
+            assert rec["held_out_test"] == "not yet run"
+            if shipped[cert_id]["schema_id"] == "cord_receipt.v2":
+                assert rec["line_items"] == "not certified"
+                assert report["line_item_certificate_id"] is None
+
+    def test_the_listing_states_each_certificate(self) -> None:
+        def prose(path: Path) -> str:  # line breaks are not part of a phrase
+            return " ".join(path.read_text("utf-8").split())
+        readme = prose(PLUGIN / "README.md")
+        certs_readme = prose(PLUGIN / "certs" / "README.md")
+        records = json.loads((PLUGIN / "certs" / "calibration.json").read_text("utf-8"))
+        for page in (readme, certs_readme):
+            for cert_id in records:
+                assert cert_id in page
+            assert "not a PAC guarantee" in page
+            assert "not certified" in page
+        assert certs_readme.lower().count("held-out test not yet run") == len(records)
+        assert "2.1.275" not in readme and "2.1.348" in readme
 
     def test_the_bundled_schemas_are_the_repository_configs_byte_for_byte(self) -> None:
         """A certificate is bound to its schema's hash: a copy that drifted would be refused
@@ -221,7 +269,9 @@ class TestBeforeSetup:
         check = text(replies[1])
         assert replies[1]["result"]["isError"] is False
         assert "[missing] Ledger is not installed" in check
-        assert "No certificate is current" in check
+        for cert_id in ("45823a6451c1d6bd", "d6d94d3addcbf2d4", "830e9f09a99cf6eb"):
+            assert cert_id in check
+        assert "held-out test not yet run" in check
         assert replies[2]["result"]["isError"] is True
         assert "/ledger-setup" in text(replies[2])
         assert replies[3]["result"]["isError"] is False
@@ -378,10 +428,33 @@ def _certificate(cid: str, schema: str, mix: dict[str, int]) -> dict[str, Any]:
 
 
 class TestCertificates:
-    def test_none_bundled_reads_as_none_current(self, mcp: ModuleType) -> None:
-        if mcp.bundled_certificates():
-            pytest.skip("certificates ship with this build")
+    def test_none_bundled_says_so(self, mcp: ModuleType, tmp_path: Path,
+                                  monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(mcp, "ROOT", tmp_path)
         assert mcp.certificate_lines() == [mcp.NO_CERTIFICATE]
+
+    def test_each_bundled_certificate_is_stated_exactly(self, mcp: ModuleType) -> None:
+        lines = {line.split(" (")[0]: line for line in mcp.certificate_lines()}
+        assert lines.keys() == {"invoice.v1: d6d94d3addcbf2d4", "invoice.v1: 45823a6451c1d6bd",
+                                "cord_receipt.v2: 830e9f09a99cf6eb"}
+        native = lines["invoice.v1: 45823a6451c1d6bd"]
+        assert "native set; tier1_practical, an expected-error bound, not a PAC guarantee; " \
+            "alpha 0.05, delta 0.05; calibrated on native-invoices (native-text PDF pages); " \
+            "held-out test not yet run" in native
+        cord = lines["cord_receipt.v2: 830e9f09a99cf6eb"]
+        assert "alpha 0.05, delta 0.025" in cord and "calibrated on cord (image pages" in cord
+        assert cord.endswith("held-out test not yet run; line items not certified)")
+        assert "line items" not in lines["invoice.v1: d6d94d3addcbf2d4"]
+
+    def test_a_result_with_no_certificate_applied_says_everything_goes_to_review(
+        self, mcp: ModuleType
+    ) -> None:
+        result = {"doc_id": "d", "schema_id": "invoice.v1", "n_pages": 1, "calibrated": False,
+                  "certificate_id": None, "models": {}, "fields": [],
+                  "warnings": ["certificate refused: example reason"]}
+        summary = mcp.summarise(result, "", None)
+        assert "Certificate: none applied. Every field goes to your review" in summary
+        assert "Warning: certificate refused: example reason" in summary
 
     def test_both_sets_are_listed(self, mcp: ModuleType, tmp_path: Path,
                                   monkeypatch: pytest.MonkeyPatch) -> None:
@@ -413,6 +486,20 @@ class TestCertificates:
         assert "calibrated with Claude Code 2.1.347; this call ran on 2.1.348" in warned
         assert "warning, not a refusal" in warned
         assert "Warning" not in mcp.summarise(self._result("2.1.347"), "aaaa", None)
+
+    def test_the_engine_s_version_format_matches_the_run_record_s(
+        self, mcp: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The CLI backend reports 'claude-code 2.1.348', and so does the run record: the
+        same version, so no warning, and a different one is named as a bare number."""
+        (tmp_path / "certs").mkdir()
+        (tmp_path / "certs" / "calibration.json").write_text(
+            json.dumps({"aaaa": {"claude_code_versions": ["claude-code 2.1.348"]}}))
+        monkeypatch.setattr(mcp, "ROOT", tmp_path)
+        same = mcp.summarise(self._result("claude-code 2.1.348"), "aaaa", None)
+        assert "Warning" not in same and "Claude Code: 2.1.348" in same
+        warned = mcp.summarise(self._result("claude-code 2.1.349"), "aaaa", None)
+        assert "calibrated with Claude Code 2.1.348; this call ran on 2.1.349" in warned
 
 
 # --- end to end, with a stand-in claude -----------------------------------------------------
@@ -486,23 +573,30 @@ def n_calls(record: Path) -> int:
 
 
 class TestExtractEndToEnd:
-    def test_a_document_is_read_with_provenance_and_everything_goes_to_review(
+    def test_a_native_invoice_is_read_under_the_bundled_native_certificate(
         self, installed: dict[str, Any]
     ) -> None:
+        """The engine picks the native set for a native-text PDF and decides each field under
+        it; the plugin states the certificate exactly and adds only the version warning (the
+        stand-in CLI reports 9.9.9)."""
         replies = session([initialize(), tool(1, "extract_document",
                                               path=str(installed["doc"]))],
                           env=installed["env"], cwd=installed["project"])
         result = replies[1]["result"]
         summary = text(replies[1])
         assert result["isError"] is False, summary
-        assert "No certificate is current" in summary
-        assert "Accepted under the certificate (0)" in summary
-        assert "For your review (" in summary and "not verified" in summary
+        assert "Certificate: invoice.v1: 45823a6451c1d6bd (native set; tier1_practical, an " \
+            "expected-error bound, not a PAC guarantee;" in summary
+        assert "held-out test not yet run" in summary
+        assert "calibrated with Claude Code 2.1.348; this call ran on 9.9.9" in summary
         assert "invoice_number: \"INV-2026-0871\" (page 1" in summary
         assert "hunter asked claude-sonnet-5, served claude-sonnet-5" in summary
         structured = result["structuredContent"]
-        assert structured["calibrated"] is False
-        assert all(f["decision"] != "auto_accept" for f in structured["fields"])
+        assert structured["calibrated"] is True
+        assert structured["certificate_id"] == "45823a6451c1d6bd"
+        accepted = [f for f in structured["fields"] if f["decision"] == "auto_accept"]
+        assert f"Accepted under the certificate ({len(accepted)})" in summary
+        assert all(f["confidence"] >= 0.6753536404444148 for f in accepted)
         assert n_calls(installed["record"]) >= 1
         assert list(installed["project"].iterdir()) == []  # nothing in the user's folder
 

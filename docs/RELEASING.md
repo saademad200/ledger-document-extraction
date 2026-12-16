@@ -20,3 +20,18 @@ byte for byte. Build the wheel once and never rebuild it after hashing:
 
 If the check fails, do not replace the asset with a rebuild: pin the hash of the file that is
 attached, or start again from step 2 with a new version.
+
+## The bundled certificates
+
+`plugin/certs/` holds byte copies of `certs/` and `certs/native/`, and a test fails if they
+differ. When a certificate in `certs/` is replaced, copy the new files into `plugin/certs/` in
+the same commit and rewrite its entry in `plugin/certs/calibration.json` from the new
+calibration report. When a held-out test runs
+under a certificate, change `held_out_test` in `calibration.json`, the test that expects
+`not yet run`, `plugin/README.md` and `plugin/certs/README.md` together, in one commit.
+
+## Before announcing a release
+
+Install the plugin from the marketplace in a Claude Code session and run `/ledger-setup` and
+one `extract_document`. Put the Claude Code version this was done on in the setup line of
+`plugin/README.md`.
