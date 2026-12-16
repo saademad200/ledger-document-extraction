@@ -1,0 +1,1382 @@
+{
+  "run_id": "hard-photos-calibration-9a575bca",
+  "created_at": "2026-12-16T10:29:18.491576+00:00",
+  "corpus": "hard-photos",
+  "split": "cal",
+  "schema_id": "invoice.v1",
+  "schema_version": "7671133a1d64974a",
+  "n_documents": 62,
+  "model": "claude-sonnet-5",
+  "backend": "claude_cli",
+  "sampling_control": "none",
+  "normalisation_spec_hash": "75fa10e0ebd5e84c",
+  "split_manifest_hash": "ac7945e836a5a719",
+  "certified": true,
+  "certificate": {
+    "schema_id": "invoice.v1",
+    "schema_version": "7671133a1d64974a",
+    "corpus_name": "hard-photos",
+    "alpha": 0.05,
+    "delta": 0.05,
+    "tier": "tier1_practical",
+    "threshold": 0.9545402759305851,
+    "coverage": 1.0,
+    "achieved_risk": 0.023809523809523808,
+    "n_calibration_documents": 30,
+    "n_calibration_fields": 210,
+    "n_accepted": 210,
+    "design_effect": 1.307,
+    "n_effective": 160.68,
+    "distinct_score_values": 166,
+    "tier1_threshold": 0.9545402759305851,
+    "tier1_coverage": 1.0,
+    "tier3_threshold": null,
+    "tier3_coverage": null,
+    "model": "claude-sonnet-5",
+    "backend": "claude_cli",
+    "normalisation_spec_hash": "75fa10e0ebd5e84c",
+    "split_manifest_hash": "ac7945e836a5a719",
+    "sampling_control": "none",
+    "scope": "scalar_fields",
+    "evidence_mix": {
+      "ocr": 30
+    },
+    "created_at": "2026-12-16T10:29:18.491259+00:00",
+    "flags": [
+      "Tier 3 (Learn-then-Test) was attempted first and declined on this split: p=0.057505 > delta=0.05: cannot reject risk > alpha [lambda*=0.9638682257053051, thresh accepted=196, errors=3, deff(accepted)=1.633, n_eff=120, p=0.057505 vs delta=0.05]. Tier 1 issued because the caller allowed it (--allow-tier1)."
+    ],
+    "confidence_model_hash": "edefea9adc2a590d",
+    "binding": {
+      "binding_version": 2,
+      "backend": "claude_cli",
+      "context_isolation": 1,
+      "hunter_model": "claude-sonnet-5",
+      "mapper_model": "claude-haiku-4-5",
+      "prompt_hash": "8843c8a1dbe3d5f1",
+      "use_mapper": true,
+      "fast_path": true,
+      "n_few_shot": 0,
+      "dpi": 200,
+      "ocr": true,
+      "field_priors_hash": null
+    },
+    "reported_models": {
+      "hunter": [
+        "claude-sonnet-5"
+      ],
+      "mapper": [
+        "claude-haiku-4-5"
+      ]
+    }
+  },
+  "certificate_id": "d6d94d3addcbf2d4",
+  "n_calibration_outcomes": 210,
+  "calibration_outcomes": [
+    {
+      "doc_id": "inv-0094",
+      "field": "invoice_number",
+      "confidence": 0.976822,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0094",
+      "field": "invoice_date",
+      "confidence": 0.977029,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0094",
+      "field": "supplier_name",
+      "confidence": 0.964318,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0094",
+      "field": "subtotal",
+      "confidence": 0.976662,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0094",
+      "field": "tax_amount",
+      "confidence": 0.976662,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0094",
+      "field": "total_amount",
+      "confidence": 0.976662,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0094",
+      "field": "purchase_order_number",
+      "confidence": 0.976822,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0000",
+      "field": "invoice_number",
+      "confidence": 0.972543,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0000",
+      "field": "invoice_date",
+      "confidence": 0.976635,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0000",
+      "field": "supplier_name",
+      "confidence": 0.973531,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0000",
+      "field": "subtotal",
+      "confidence": 0.971398,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0000",
+      "field": "tax_amount",
+      "confidence": 0.976262,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0000",
+      "field": "total_amount",
+      "confidence": 0.971398,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0000",
+      "field": "purchase_order_number",
+      "confidence": 0.976425,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0317",
+      "field": "invoice_number",
+      "confidence": 0.965535,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0317",
+      "field": "invoice_date",
+      "confidence": 0.965408,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0317",
+      "field": "supplier_name",
+      "confidence": 0.977337,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0317",
+      "field": "subtotal",
+      "confidence": 0.969276,
+      "correct": false
+    },
+    {
+      "doc_id": "inv-0317",
+      "field": "tax_amount",
+      "confidence": 0.976488,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0317",
+      "field": "total_amount",
+      "confidence": 0.976488,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0317",
+      "field": "purchase_order_number",
+      "confidence": 0.97057,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0049",
+      "field": "invoice_number",
+      "confidence": 0.973209,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0049",
+      "field": "invoice_date",
+      "confidence": 0.964899,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0049",
+      "field": "supplier_name",
+      "confidence": 0.976998,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0049",
+      "field": "subtotal",
+      "confidence": 0.97734,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0049",
+      "field": "tax_amount",
+      "confidence": 0.97734,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0049",
+      "field": "total_amount",
+      "confidence": 0.97734,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0049",
+      "field": "purchase_order_number",
+      "confidence": 0.970134,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0188",
+      "field": "invoice_number",
+      "confidence": 0.977227,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0188",
+      "field": "invoice_date",
+      "confidence": 0.964413,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0188",
+      "field": "supplier_name",
+      "confidence": 0.977227,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0188",
+      "field": "subtotal",
+      "confidence": 0.974357,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0188",
+      "field": "tax_amount",
+      "confidence": 0.977565,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0188",
+      "field": "total_amount",
+      "confidence": 0.977565,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0188",
+      "field": "purchase_order_number",
+      "confidence": 0.970429,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0247",
+      "field": "invoice_number",
+      "confidence": 0.973137,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0247",
+      "field": "invoice_date",
+      "confidence": 0.964806,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0247",
+      "field": "supplier_name",
+      "confidence": 0.976937,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0247",
+      "field": "subtotal",
+      "confidence": 0.976777,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0247",
+      "field": "tax_amount",
+      "confidence": 0.965013,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0247",
+      "field": "total_amount",
+      "confidence": 0.976777,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0247",
+      "field": "purchase_order_number",
+      "confidence": 0.970054,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0071",
+      "field": "invoice_number",
+      "confidence": 0.973763,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0071",
+      "field": "invoice_date",
+      "confidence": 0.977677,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0071",
+      "field": "supplier_name",
+      "confidence": 0.977476,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0071",
+      "field": "subtotal",
+      "confidence": 0.965821,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0071",
+      "field": "tax_amount",
+      "confidence": 0.97732,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0071",
+      "field": "total_amount",
+      "confidence": 0.97732,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0071",
+      "field": "purchase_order_number",
+      "confidence": 0.97075,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0036",
+      "field": "invoice_number",
+      "confidence": 0.965478,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0036",
+      "field": "invoice_date",
+      "confidence": 0.973015,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0036",
+      "field": "supplier_name",
+      "confidence": 0.977585,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0036",
+      "field": "subtotal",
+      "confidence": 0.955697,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0036",
+      "field": "tax_amount",
+      "confidence": 0.970499,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0036",
+      "field": "total_amount",
+      "confidence": 0.965984,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0036",
+      "field": "purchase_order_number",
+      "confidence": 0.965908,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0004",
+      "field": "invoice_number",
+      "confidence": 0.976704,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0004",
+      "field": "invoice_date",
+      "confidence": 0.976912,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0004",
+      "field": "supplier_name",
+      "confidence": 0.964139,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0004",
+      "field": "subtotal",
+      "confidence": 0.976543,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0004",
+      "field": "tax_amount",
+      "confidence": 0.976543,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0004",
+      "field": "total_amount",
+      "confidence": 0.976543,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0004",
+      "field": "purchase_order_number",
+      "confidence": 0.972867,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0237",
+      "field": "invoice_number",
+      "confidence": 0.965365,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0237",
+      "field": "invoice_date",
+      "confidence": 0.977427,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0237",
+      "field": "supplier_name",
+      "confidence": 0.964928,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0237",
+      "field": "subtotal",
+      "confidence": 0.972362,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0237",
+      "field": "tax_amount",
+      "confidence": 0.977066,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0237",
+      "field": "total_amount",
+      "confidence": 0.972362,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0237",
+      "field": "purchase_order_number",
+      "confidence": 0.970231,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0063",
+      "field": "invoice_number",
+      "confidence": 0.96463,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0063",
+      "field": "invoice_date",
+      "confidence": 0.976941,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0063",
+      "field": "supplier_name",
+      "confidence": 0.973818,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0063",
+      "field": "subtotal",
+      "confidence": 0.964708,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0063",
+      "field": "tax_amount",
+      "confidence": 0.964708,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0063",
+      "field": "total_amount",
+      "confidence": 0.976573,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0063",
+      "field": "purchase_order_number",
+      "confidence": 0.976733,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0250",
+      "field": "invoice_number",
+      "confidence": 0.965363,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0250",
+      "field": "invoice_date",
+      "confidence": 0.965235,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0250",
+      "field": "supplier_name",
+      "confidence": 0.977221,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0250",
+      "field": "subtotal",
+      "confidence": 0.966506,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0250",
+      "field": "tax_amount",
+      "confidence": 0.954996,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0250",
+      "field": "total_amount",
+      "confidence": 0.97435,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0250",
+      "field": "purchase_order_number",
+      "confidence": 0.970421,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0021",
+      "field": "invoice_number",
+      "confidence": 0.95454,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0021",
+      "field": "invoice_date",
+      "confidence": 0.97753,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0021",
+      "field": "supplier_name",
+      "confidence": 0.977327,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0021",
+      "field": "subtotal",
+      "confidence": 0.965598,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0021",
+      "field": "tax_amount",
+      "confidence": 0.965598,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0021",
+      "field": "total_amount",
+      "confidence": 0.97717,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0021",
+      "field": "purchase_order_number",
+      "confidence": 0.965521,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0228",
+      "field": "invoice_number",
+      "confidence": 0.965437,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0228",
+      "field": "invoice_date",
+      "confidence": 0.977759,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0228",
+      "field": "supplier_name",
+      "confidence": 0.977558,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0228",
+      "field": "subtotal",
+      "confidence": 0.965945,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0228",
+      "field": "tax_amount",
+      "confidence": 0.965945,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0228",
+      "field": "total_amount",
+      "confidence": 0.977403,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0228",
+      "field": "purchase_order_number",
+      "confidence": 0.970856,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0104",
+      "field": "invoice_number",
+      "confidence": 0.964305,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0104",
+      "field": "invoice_date",
+      "confidence": 0.97702,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0104",
+      "field": "supplier_name",
+      "confidence": 0.976813,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0104",
+      "field": "subtotal",
+      "confidence": 0.976653,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0104",
+      "field": "tax_amount",
+      "confidence": 0.976653,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0104",
+      "field": "total_amount",
+      "confidence": 0.976653,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0104",
+      "field": "purchase_order_number",
+      "confidence": 0.972994,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0280",
+      "field": "invoice_number",
+      "confidence": 0.973345,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0280",
+      "field": "invoice_date",
+      "confidence": 0.965076,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0280",
+      "field": "supplier_name",
+      "confidence": 0.977116,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0280",
+      "field": "subtotal",
+      "confidence": 0.974232,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0280",
+      "field": "tax_amount",
+      "confidence": 0.977456,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0280",
+      "field": "total_amount",
+      "confidence": 0.977456,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0280",
+      "field": "purchase_order_number",
+      "confidence": 0.977116,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0060",
+      "field": "invoice_number",
+      "confidence": 0.970823,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0060",
+      "field": "invoice_date",
+      "confidence": 0.977344,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0060",
+      "field": "supplier_name",
+      "confidence": 0.97768,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0060",
+      "field": "subtotal",
+      "confidence": 0.974954,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0060",
+      "field": "tax_amount",
+      "confidence": 0.974865,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0060",
+      "field": "total_amount",
+      "confidence": 0.978012,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0060",
+      "field": "purchase_order_number",
+      "confidence": 0.971013,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0003",
+      "field": "invoice_number",
+      "confidence": 0.976417,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0003",
+      "field": "invoice_date",
+      "confidence": 0.976628,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0003",
+      "field": "supplier_name",
+      "confidence": 0.976417,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0003",
+      "field": "subtotal",
+      "confidence": 0.964235,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0003",
+      "field": "tax_amount",
+      "confidence": 0.964235,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0003",
+      "field": "total_amount",
+      "confidence": 0.976255,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0003",
+      "field": "purchase_order_number",
+      "confidence": 0.963703,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0117",
+      "field": "invoice_number",
+      "confidence": 0.95915,
+      "correct": false
+    },
+    {
+      "doc_id": "inv-0117",
+      "field": "invoice_date",
+      "confidence": 0.959509,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0117",
+      "field": "supplier_name",
+      "confidence": 0.979675,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0117",
+      "field": "subtotal",
+      "confidence": 0.959746,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0117",
+      "field": "tax_amount",
+      "confidence": 0.969123,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0117",
+      "field": "total_amount",
+      "confidence": 0.959746,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0117",
+      "field": "purchase_order_number",
+      "confidence": 0.973588,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0093",
+      "field": "invoice_number",
+      "confidence": 0.972353,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0093",
+      "field": "invoice_date",
+      "confidence": 0.976473,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0093",
+      "field": "supplier_name",
+      "confidence": 0.973347,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0093",
+      "field": "subtotal",
+      "confidence": 0.976097,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0093",
+      "field": "tax_amount",
+      "confidence": 0.976097,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0093",
+      "field": "total_amount",
+      "confidence": 0.976097,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0093",
+      "field": "purchase_order_number",
+      "confidence": 0.969183,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0012",
+      "field": "invoice_number",
+      "confidence": 0.97656,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0012",
+      "field": "invoice_date",
+      "confidence": 0.964238,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0012",
+      "field": "supplier_name",
+      "confidence": 0.97656,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0012",
+      "field": "subtotal",
+      "confidence": 0.968233,
+      "correct": false
+    },
+    {
+      "doc_id": "inv-0012",
+      "field": "tax_amount",
+      "confidence": 0.968233,
+      "correct": false
+    },
+    {
+      "doc_id": "inv-0012",
+      "field": "total_amount",
+      "confidence": 0.975683,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0012",
+      "field": "purchase_order_number",
+      "confidence": 0.9727,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0148",
+      "field": "invoice_number",
+      "confidence": 0.964247,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0148",
+      "field": "invoice_date",
+      "confidence": 0.976983,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0148",
+      "field": "supplier_name",
+      "confidence": 0.973522,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0148",
+      "field": "subtotal",
+      "confidence": 0.976615,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0148",
+      "field": "tax_amount",
+      "confidence": 0.976615,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0148",
+      "field": "total_amount",
+      "confidence": 0.976615,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0148",
+      "field": "purchase_order_number",
+      "confidence": 0.97295,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0221",
+      "field": "invoice_number",
+      "confidence": 0.955025,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0221",
+      "field": "invoice_date",
+      "confidence": 0.977775,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0221",
+      "field": "supplier_name",
+      "confidence": 0.965462,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0221",
+      "field": "subtotal",
+      "confidence": 0.965969,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0221",
+      "field": "tax_amount",
+      "confidence": 0.97742,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0221",
+      "field": "total_amount",
+      "confidence": 0.97742,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0221",
+      "field": "purchase_order_number",
+      "confidence": 0.973877,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0199",
+      "field": "invoice_number",
+      "confidence": 0.954642,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0199",
+      "field": "invoice_date",
+      "confidence": 0.964458,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0199",
+      "field": "supplier_name",
+      "confidence": 0.977379,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0199",
+      "field": "subtotal",
+      "confidence": 0.974617,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0199",
+      "field": "tax_amount",
+      "confidence": 0.977715,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0199",
+      "field": "total_amount",
+      "confidence": 0.977715,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0199",
+      "field": "purchase_order_number",
+      "confidence": 0.977379,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0133",
+      "field": "invoice_number",
+      "confidence": 0.959199,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0133",
+      "field": "invoice_date",
+      "confidence": 0.968976,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0133",
+      "field": "supplier_name",
+      "confidence": 0.968699,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0133",
+      "field": "subtotal",
+      "confidence": 0.972456,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0133",
+      "field": "tax_amount",
+      "confidence": 0.958595,
+      "correct": false
+    },
+    {
+      "doc_id": "inv-0133",
+      "field": "total_amount",
+      "confidence": 0.958595,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0133",
+      "field": "purchase_order_number",
+      "confidence": 0.97362,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0222",
+      "field": "invoice_number",
+      "confidence": 0.973413,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0222",
+      "field": "invoice_date",
+      "confidence": 0.977378,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0222",
+      "field": "supplier_name",
+      "confidence": 0.977174,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0222",
+      "field": "subtotal",
+      "confidence": 0.977017,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0222",
+      "field": "tax_amount",
+      "confidence": 0.977017,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0222",
+      "field": "total_amount",
+      "confidence": 0.977017,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0222",
+      "field": "purchase_order_number",
+      "confidence": 0.977174,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0154",
+      "field": "invoice_number",
+      "confidence": 0.977176,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0154",
+      "field": "invoice_date",
+      "confidence": 0.965166,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0154",
+      "field": "supplier_name",
+      "confidence": 0.977176,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0154",
+      "field": "subtotal",
+      "confidence": 0.965372,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0154",
+      "field": "tax_amount",
+      "confidence": 0.977018,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0154",
+      "field": "total_amount",
+      "confidence": 0.977018,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0154",
+      "field": "purchase_order_number",
+      "confidence": 0.970363,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0240",
+      "field": "invoice_number",
+      "confidence": 0.973293,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0240",
+      "field": "invoice_date",
+      "confidence": 0.977276,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0240",
+      "field": "supplier_name",
+      "confidence": 0.977071,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0240",
+      "field": "subtotal",
+      "confidence": 0.976912,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0240",
+      "field": "tax_amount",
+      "confidence": 0.976912,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0240",
+      "field": "total_amount",
+      "confidence": 0.976912,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0240",
+      "field": "purchase_order_number",
+      "confidence": 0.977071,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0006",
+      "field": "invoice_number",
+      "confidence": 0.976265,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0006",
+      "field": "invoice_date",
+      "confidence": 0.963793,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0006",
+      "field": "supplier_name",
+      "confidence": 0.972941,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0006",
+      "field": "subtotal",
+      "confidence": 0.964006,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0006",
+      "field": "tax_amount",
+      "confidence": 0.976101,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0006",
+      "field": "total_amount",
+      "confidence": 0.976101,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0006",
+      "field": "purchase_order_number",
+      "confidence": 0.969188,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0042",
+      "field": "invoice_number",
+      "confidence": 0.976758,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0042",
+      "field": "invoice_date",
+      "confidence": 0.976966,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0042",
+      "field": "supplier_name",
+      "confidence": 0.973502,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0042",
+      "field": "subtotal",
+      "confidence": 0.964745,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0042",
+      "field": "tax_amount",
+      "confidence": 0.976598,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0042",
+      "field": "total_amount",
+      "confidence": 0.976598,
+      "correct": true
+    },
+    {
+      "doc_id": "inv-0042",
+      "field": "purchase_order_number",
+      "confidence": 0.969824,
+      "correct": true
+    }
+  ],
+  "confidence_model_hash": "edefea9adc2a590d",
+  "line_item_certificate": null,
+  "line_item_certificate_id": null,
+  "gate_failures": [],
+  "n_calibration_scores": 210,
+  "metrics": {
+    "calibration_only": true
+  },
+  "cost_usd": 1.281018,
+  "cost_per_1000_docs": 20.6616,
+  "tokens": 491231,
+  "wall_seconds": 156.2,
+  "cache_hits": 0,
+  "kill_criteria": {},
+  "notes": [
+    "Calibration only: the test split was not read, so this report makes no accuracy claim."
+  ],
+  "calibration_only": true,
+  "run_record": {
+    "started_at": "2026-12-16T10:26:42+00:00",
+    "finished_at": "2026-12-16T10:29:18+00:00",
+    "calibration_evidence_mix": {
+      "ocr": 62
+    },
+    "backend_versions": [
+      "claude-code 2.1.348"
+    ],
+    "reported_models": {
+      "hunter": [
+        "claude-sonnet-5"
+      ],
+      "mapper": [
+        "claude-haiku-4-5"
+      ]
+    },
+    "calls": {
+      "cal-fit": {
+        "cached": 0,
+        "live": 64
+      },
+      "cal-thresh": {
+        "cached": 0,
+        "live": 60
+      }
+    }
+  }
+}
