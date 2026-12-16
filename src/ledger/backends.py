@@ -46,6 +46,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -65,6 +66,7 @@ __all__ = [
     "IsolationError",
     "TranscriptCache",
     "Usage",
+    "UsageLimitError",
     "document_block",
     "get_backend",
     "image_block",
@@ -366,6 +368,25 @@ CLI_ENV_ALLOWLIST: dict[str, str] = {
 }
 
 
+class UsageLimitError(BackendError):
+    """The account's usage limit refused the call.
+
+    Never retried, and it stops a benchmark run outright. Scored as an ordinary failure, a
+    refusal would enter calibration as a wrong reading: the threshold would then describe the
+    limit, not the extractor. Stopped instead, the run resumes from the transcript cache when
+    the limit resets, and no call is made twice.
+    """
+
+
+# The CLI's wording, e.g. "You've hit your 5-hour limit · resets 9:20pm (Asia/Karachi)"
+# (Claude Code 2.1.347, 2026-12-15) and the older "Claude AI usage limit reached|<epoch>".
+_USAGE_LIMIT = re.compile(r"hit your [^.\n]{0,40}\blimit\b|usage limit", re.IGNORECASE)
+
+
+def _is_usage_limit(text: str) -> bool:
+    return bool(_USAGE_LIMIT.search(text or ""))
+
+
 class IsolationError(BackendError):
     """The folder Ledger runs the CLI in is not safe to run a call in. Never retried."""
 
@@ -463,6 +484,16 @@ class ClaudeCLIBackend:
         self.max_retries = max_retries
         # Resolved at call time, so building a backend creates nothing on disk.
         self._context_dir = Path(context_dir) if context_dir is not None else None
+        # Set by the first usage-limit refusal. Every later call that the cache cannot answer
+        # is refused here without starting the CLI, so concurrent workers stop spending calls
+        # against the limit. A new backend, as the next run builds, starts clear.
+        self.limit_reached: str | None = None
+
+    def _limit_reached(self, message: str) -> UsageLimitError:
+        self.limit_reached = message.strip()[:200]
+        return UsageLimitError(
+            f"the account's usage limit refused the call: {self.limit_reached}"
+        )
 
     @property
     def context_dir(self) -> Path:
@@ -485,14 +516,21 @@ class ClaudeCLIBackend:
         )
         if (hit := self.cache.get(key)) is not None:
             return hit
+        if self.limit_reached is not None:
+            raise UsageLimitError(
+                f"not called: the account's usage limit refused an earlier call "
+                f"({self.limit_reached})"
+            )
 
         last_error: Exception | None = None
         for attempt in range(self.max_retries + 1):
             try:
                 result = self._invoke(blocks, system=system, json_schema=json_schema,
                                       model=model)
-            except IsolationError:
-                raise  # the folder will not empty itself between attempts
+            except (IsolationError, UsageLimitError):
+                # Neither clears itself between attempts: the folder will not empty, and the
+                # limit resets in hours, not seconds. Retrying would only spend calls.
+                raise
             except BackendError as exc:
                 last_error = exc
                 if attempt < self.max_retries:
@@ -554,12 +592,19 @@ class ClaudeCLIBackend:
 
         events = _parse_stream(proc.stdout)
         if not events:
+            if proc.returncode != 0 and (
+                _is_usage_limit(proc.stdout) or _is_usage_limit(proc.stderr)
+            ):
+                raise self._limit_reached((proc.stdout or proc.stderr).strip())
             raise BackendError(
                 f"no events from claude CLI (rc={proc.returncode}): {proc.stderr[:500]}"
             )
 
         result_event = _last_result_event(events)
         if result_event.get("is_error"):
+            reported = str(result_event.get("result", ""))
+            if proc.returncode != 0 and _is_usage_limit(reported):
+                raise self._limit_reached(reported)
             raise BackendError(
                 f"claude CLI reported an error: {result_event.get('result', '')[:400]}"
             )
@@ -576,6 +621,13 @@ class ClaudeCLIBackend:
         structured = result_event.get("structured_output")
         if structured is None and json_schema is not None:
             structured = _salvage_json(text)
+        answer = text or str(result_event.get("result", ""))
+        if structured is None and _is_usage_limit(answer):
+            # Not flagged as an error, but a refusal is not a reading. Failing closed here
+            # keeps it out of every score; the retry loop and the run's stop handle the rest.
+            raise BackendError(
+                f"claude CLI returned a usage-limit message as its answer: {answer[:200]}"
+            )
 
         return BackendResult(
             structured=structured,

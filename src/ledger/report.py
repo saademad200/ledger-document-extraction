@@ -66,6 +66,13 @@ class BenchReport:
     notes: list[str] = field(default_factory=list)
     sampling_control: str = "none"
     created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
+    # True when the run calibrated and stopped: no test split was read, so the report holds
+    # the certificate or the refusal and nothing that measures accuracy.
+    calibration_only: bool = False
+    # What ran, as the calls themselves reported it: start and end (UTC), the backend versions
+    # (Claude Code's, on the CLI backend), the models reported as serving, and per split how
+    # many calls the transcript cache answered and how many were made live.
+    run_record: dict[str, Any] = field(default_factory=dict)
 
     @property
     def certified(self) -> bool:
@@ -118,6 +125,8 @@ class BenchReport:
             "cache_hits": self.cache_hits,
             "kill_criteria": self.kill_criteria,
             "notes": self.notes,
+            "calibration_only": self.calibration_only,
+            "run_record": self.run_record,
         }
 
     def save(self, directory: str | Path) -> tuple[Path, Path]:
@@ -208,7 +217,126 @@ def _render_line_items(report: BenchReport, lines: list[str]) -> None:
     )
 
 
+def _render_run_record(report: BenchReport, lines: list[str]) -> None:
+    rec = report.run_record
+    if not rec:
+        return
+    lines.append("## Run record")
+    lines.append("")
+    lines.append("| Property | Value |")
+    lines.append("|---|---|")
+    lines.append(f"| Started (UTC) | {rec.get('started_at', 'n/a')} |")
+    lines.append(f"| Finished (UTC) | {rec.get('finished_at', 'n/a')} |")
+    versions = rec.get("backend_versions") or []
+    lines.append(f"| Backend version reported | {', '.join(versions) or 'none reported'} |")
+    for role, served in sorted((rec.get("reported_models") or {}).items()):
+        lines.append(f"| Models reported serving the {role} | {', '.join(served) or 'none'} |")
+    for split, calls in (rec.get("calls") or {}).items():
+        lines.append(
+            f"| Calls, {split} | {calls.get('cached', 0)} from the cache, "
+            f"{calls.get('live', 0)} live |"
+        )
+    lines.append("")
+
+
+def _render_calibration_only(report: BenchReport) -> str:
+    """A calibration run's report: the certificate or the refusal, and what it rests on.
+
+    No accuracy figure appears, because no test document was read. The test split is
+    measured by a separate run, and its numbers belong to that run's report.
+    """
+    lines: list[str] = [
+        f"# Calibration report — {report.corpus_name} (calibration split only)",
+        "",
+        f"`{report.run_id}` · {report.created_at}",
+        "",
+        "## Result",
+        "",
+    ]
+    cert = report.certificate
+    if cert is not None:
+        bound = (
+            f"with probability ≥ {1 - cert.delta:.0%}, at most {cert.alpha:.0%} of the "
+            f"fields it auto-accepts are wrong (a finite-sample PAC bound)"
+            if cert.tier == "tier3_rigorous" else
+            f"at most {cert.alpha:.0%} of the fields it auto-accepts are expected to be "
+            f"wrong (an expectation bound, not a PAC δ-guarantee; see docs/DECISIONS.md D-29)"
+        )
+        lines.append(
+            f"**Certificate issued** (`{cert.certificate_id}`, {cert.tier}): {bound}. "
+            f"Threshold {_num(cert.threshold)}."
+        )
+    else:
+        lines.append("**Refused.** No certificate was issued for scalar fields.")
+        if report.gate_failures:
+            lines.append("")
+            lines.append("Refused because:")
+            lines.append("")
+            for g in report.gate_failures:
+                lines.append(f"- **{g.gate}** — {g.detail}")
+    lines.append("")
+    li = report.metrics.get("line_items")
+    if li:
+        line_cert = report.line_item_certificate
+        if line_cert is not None:
+            lines.append(
+                f"Line-item rows: certificate issued (`{line_cert.certificate_id}`, "
+                f"{line_cert.tier}), threshold {_num(line_cert.threshold)}."
+            )
+        else:
+            lines.append("Line-item rows: refused.")
+            for g in li.get("gate_failures", []):
+                lines.append(f"- **{g['gate']}** — {g['detail']}")
+        lines.append("")
+    lines.append(
+        "> This run read the calibration split and nothing else. It makes no accuracy claim; "
+        "the test split is measured by a separate run."
+    )
+    lines.append("")
+    if cert is not None:
+        lines.append("## Calibration health")
+        lines.append("")
+        lines.append("| Property | Value |")
+        lines.append("|---|---|")
+        lines.append(f"| Tier | {cert.tier} |")
+        lines.append(f"| α, δ | {cert.alpha}, {cert.delta} |")
+        lines.append(f"| Effective sample size | {cert.n_effective:.0f} of "
+                     f"{cert.n_calibration_fields} fields |")
+        lines.append(f"| Distinct score values | {cert.distinct_score_values} |")
+        lines.append(f"| Calibration documents | {cert.n_calibration_documents} |")
+        lines.append(f"| Evidence mix (pages) | {cert.evidence_mix} |")
+        lines.append("")
+        for flag in cert.flags:
+            lines.append(f"- ⚠️ {flag}")
+        if cert.flags:
+            lines.append("")
+    _render_run_record(report, lines)
+    lines.append("## Provenance")
+    lines.append("")
+    lines.append("| Property | Value |")
+    lines.append("|---|---|")
+    lines.append(f"| Corpus | `{report.corpus_name}` |")
+    lines.append(f"| Documents read | {report.n_documents} |")
+    lines.append(f"| Schema | `{report.schema_id}` @ `{report.schema_version}` |")
+    lines.append(f"| Model | `{report.model}` |")
+    lines.append(f"| Backend | `{report.backend}` |")
+    lines.append(f"| Normalisation spec hash | `{report.normalisation_spec_hash}` |")
+    lines.append(f"| Split manifest hash | `{report.split_manifest_hash}` |")
+    lines.append(f"| Cost this run | ${report.cost_usd:.4f} |")
+    lines.append(f"| Tokens | {report.tokens:,} |")
+    lines.append("")
+    if report.notes:
+        lines.append("## Notes")
+        lines.append("")
+        for note in report.notes:
+            lines.append(f"- {note}")
+        lines.append("")
+    return "\n".join(lines)
+
+
 def render_markdown(report: BenchReport) -> str:
+    if report.calibration_only:
+        return _render_calibration_only(report)
     m = report.metrics
     lines: list[str] = []
 
@@ -432,6 +560,7 @@ def render_markdown(report: BenchReport) -> str:
     lines.append(f"| Wall time | {report.wall_seconds:.1f}s |")
     lines.append(f"| Cache hits | {report.cache_hits} |")
     lines.append("")
+    _render_run_record(report, lines)
 
     # --- kill criteria ----------------------------------------------------------------
     if report.kill_criteria:

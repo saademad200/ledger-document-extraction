@@ -28,6 +28,7 @@ import threading
 import time
 import uuid
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -35,8 +36,15 @@ from typing import TYPE_CHECKING, Any
 from ledger.backends import TranscriptCache, get_backend
 from ledger.calibrate import CalibrationCertificate
 from ledger.confidence import ConfidenceModel
-from ledger.engine import Decision, LedgerEngine
-from ledger.ingest import DocumentRejected
+from ledger.engine import (
+    NATIVE_SET_DIR,
+    Decision,
+    DocumentResult,
+    LedgerEngine,
+    evidence_gap,
+    native_only,
+)
+from ledger.ingest import DocumentRejected, Ingestor
 from ledger.schema import DocumentSchema, load_schema
 
 # Imported at MODULE level, not inside build_app. This file uses
@@ -65,6 +73,8 @@ except ImportError:  # pragma: no cover - depends on the environment
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from fastapi import FastAPI
     from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+    from ledger.ingest import IngestResult
 
 __all__ = ["HardeningMiddleware", "KeyGate", "build_app", "create_app", "key_id"]
 
@@ -216,25 +226,46 @@ class HardeningMiddleware:
             await response(scope, receive, send_wrapped)
 
 
+@dataclass
+class CertificateSet:
+    """One folder's certificates: per schema, scalar and line-item, and the scoring model."""
+
+    certificates: dict[str, CalibrationCertificate] = field(default_factory=dict)
+    table_certificates: dict[str, CalibrationCertificate] = field(default_factory=dict)
+    models: dict[str, ConfidenceModel] = field(default_factory=dict)
+
+
 class SchemaRegistry:
     """Schemas and their certificates, loaded once at startup.
 
     A schema without a certificate is served, and serves `UNCALIBRATED`. Refusing to load it
     would push callers towards running the engine outside the service to get an answer, which
     is worse than serving an honest one.
+
+    Certificates come in two sets. The default set is `certificate_dir` itself. The native
+    set, `certificate_dir/native/`, holds certificates calibrated on documents whose every
+    page had a native text layer; it is loaded only from certificates whose own evidence mix
+    says so. A document is read under the native set only when `engine.evidence_gap` finds
+    no page kind the native certificate did not see; every other document, mixed ones
+    included, is read under the default set, whose engine then applies its own evidence
+    check. The two populations are disjoint, so each certificate's guarantee is for its own
+    population, and no document is covered by both.
     """
 
     def __init__(self, config_dir: str | Path, certificate_dir: str | Path | None = None):
         self.config_dir = Path(config_dir)
         self.certificate_dir = Path(certificate_dir) if certificate_dir else None
         self.schemas: dict[str, DocumentSchema] = {}
-        self.certificates: dict[str, CalibrationCertificate] = {}
+        self.default = CertificateSet()
+        self.native = CertificateSet()
+        # The default set's tables under their historical names.
+        self.certificates = self.default.certificates
         # Line-item certificates live in a separate file per schema (`<id>.line_items.json`)
         # and are loaded independently. A schema may have one, the other, both or neither:
         # scalars and table cells are calibrated against separate populations, so certifying
         # one says nothing about the other and the loader must not couple them.
-        self.table_certificates: dict[str, CalibrationCertificate] = {}
-        self.models: dict[str, ConfidenceModel] = {}
+        self.table_certificates = self.default.table_certificates
+        self.models = self.default.models
         self._load()
 
     def _load(self) -> None:
@@ -244,62 +275,89 @@ class SchemaRegistry:
             except Exception:  # a malformed config must not stop the others loading
                 continue
             self.schemas[schema.id] = schema
-
             if self.certificate_dir is None:
                 continue
-            cert_path = self.certificate_dir / f"{schema.id}.json"
-            if cert_path.exists():
-                # A corrupt certificate must leave the schema UNCALIBRATED, not crash
-                # startup: serving honestly is better than not serving.
-                with contextlib.suppress(Exception):
-                    self.certificates[schema.id] = CalibrationCertificate.load(cert_path)
-            table_cert_path = self.certificate_dir / f"{schema.id}.line_items.json"
-            if table_cert_path.exists():
-                with contextlib.suppress(Exception):
-                    self.table_certificates[schema.id] = CalibrationCertificate.load(
-                        table_cert_path
-                    )
-            model_path = self.certificate_dir / f"{schema.id}.model.json"
-            if model_path.exists():
-                with contextlib.suppress(Exception):
-                    self.models[schema.id] = ConfidenceModel.load(model_path)
-            if schema.id in self.certificates and schema.id not in self.models:
-                # The engine would refuse it anyway (hash check); dropping it here makes
-                # /schemas advertise the truth -- UNCALIBRATED -- instead of a certificate
-                # the service cannot honour.
-                logging.getLogger(__name__).warning(
-                    "certificate for %s has no %s beside it; the schema is served "
-                    "UNCALIBRATED. Re-run the benchmark with --publish-certs.",
-                    schema.id, model_path.name,
+            self._load_set(self.default, self.certificate_dir, schema.id, native=False)
+            native_dir = self.certificate_dir / NATIVE_SET_DIR
+            if native_dir.is_dir():
+                self._load_set(self.native, native_dir, schema.id, native=True)
+
+    @staticmethod
+    def _load_set(
+        target: CertificateSet, folder: Path, sid: str, *, native: bool
+    ) -> None:
+        log = logging.getLogger(__name__)
+        cert_path = folder / f"{sid}.json"
+        if cert_path.exists():
+            # A corrupt certificate must leave the schema UNCALIBRATED, not crash
+            # startup: serving honestly is better than not serving.
+            with contextlib.suppress(Exception):
+                target.certificates[sid] = CalibrationCertificate.load(cert_path)
+        table_cert_path = folder / f"{sid}.line_items.json"
+        if table_cert_path.exists():
+            with contextlib.suppress(Exception):
+                target.table_certificates[sid] = CalibrationCertificate.load(table_cert_path)
+        model_path = folder / f"{sid}.model.json"
+        if model_path.exists():
+            with contextlib.suppress(Exception):
+                target.models[sid] = ConfidenceModel.load(model_path)
+        if sid in target.certificates and sid not in target.models:
+            # The engine would refuse it anyway (hash check); dropping it here makes
+            # /schemas advertise the truth -- UNCALIBRATED -- instead of a certificate
+            # the service cannot honour.
+            log.warning(
+                "certificate for %s in %s has no %s beside it; it is not loaded. Re-run "
+                "the benchmark with --publish-certs.", sid, folder, model_path.name,
+            )
+            del target.certificates[sid]
+        for registry, label in ((target.certificates, "certificate"),
+                                (target.table_certificates, "line-item certificate")):
+            legacy = registry.get(sid)
+            if legacy is None:
+                continue
+            if not legacy.binding:
+                # Issued before configuration binding: the engine refuses it on every
+                # request, so advertising it on /schemas would be advertising a
+                # guarantee the service will not honour.
+                log.warning(
+                    "%s for %s predates configuration binding (models, prompts, "
+                    "switches); the schema is served UNCALIBRATED. Re-issue it with "
+                    "--publish-certs.", label, sid,
                 )
-                del self.certificates[schema.id]
-            for registry, label in ((self.certificates, "certificate"),
-                                    (self.table_certificates, "line-item certificate")):
-                legacy = registry.get(schema.id)
-                if legacy is not None and not legacy.binding:
-                    # Issued before configuration binding: the engine refuses it on every
-                    # request, so advertising it on /schemas would be advertising a
-                    # guarantee the service will not honour.
-                    logging.getLogger(__name__).warning(
-                        "%s for %s predates configuration binding (models, prompts, "
-                        "switches); the schema is served UNCALIBRATED. Re-issue it with "
-                        "--publish-certs.", label, schema.id,
-                    )
-                    del registry[schema.id]
-                elif legacy is not None and "context_isolation" not in legacy.binding:
-                    # Calibrated before the CLI calls were isolated: refused the same way.
-                    logging.getLogger(__name__).warning(
-                        "%s for %s was calibrated before Ledger isolated its Claude CLI "
-                        "calls; the schema is served UNCALIBRATED. Recalibrate with "
-                        "--publish-certs.", label, schema.id,
-                    )
-                    del registry[schema.id]
+                del registry[sid]
+            elif "context_isolation" not in legacy.binding:
+                # Calibrated before the CLI calls were isolated: refused the same way.
+                log.warning(
+                    "%s for %s was calibrated before Ledger isolated its Claude CLI "
+                    "calls; the schema is served UNCALIBRATED. Recalibrate with "
+                    "--publish-certs.", label, sid,
+                )
+                del registry[sid]
+            elif native and not native_only(legacy.evidence_mix):
+                # The native set decides which documents it reads by evidence; a
+                # certificate in it that saw other pages would claim documents it was
+                # never calibrated on.
+                log.warning(
+                    "%s for %s in %s was not calibrated on native-text pages only "
+                    "(evidence %s); it is not loaded.", label, sid, folder,
+                    dict(legacy.evidence_mix),
+                )
+                del registry[sid]
+
+    def certificate_set(self, schema_id: str, ingested: IngestResult) -> CertificateSet:
+        """The set a document is read under: native when its native certificate covers every
+        page kind of the document, else the default set."""
+        native_cert = self.native.certificates.get(schema_id)
+        if native_cert is not None and not evidence_gap(native_cert.evidence_mix, ingested):
+            return self.native
+        return self.default
 
     def describe(self) -> list[dict[str, Any]]:
         out = []
         for sid, schema in sorted(self.schemas.items()):
             cert = self.certificates.get(sid)
             tcert = self.table_certificates.get(sid)
+            ncert = self.native.certificates.get(sid)
             out.append({
                 "schema_id": sid,
                 "name": schema.name,
@@ -316,6 +374,12 @@ class SchemaRegistry:
                 # Advertised separately so a caller can see that a schema's scalar fields are
                 # certified while its line items are not -- the common case, and one that a
                 # single `certified` boolean would misrepresent.
+                "native_certificate": {
+                    "id": ncert.certificate_id, "tier": ncert.tier, "alpha": ncert.alpha,
+                    "delta": ncert.delta, "coverage": ncert.coverage,
+                    "scope": ncert.scope, "evidence_mix": dict(ncert.evidence_mix),
+                    "configuration": ncert.binding,
+                } if ncert else None,
                 "line_items_certified": tcert is not None,
                 "line_item_certificate": {
                     "id": tcert.certificate_id, "tier": tcert.tier, "alpha": tcert.alpha,
@@ -498,14 +562,21 @@ def build_app(
         entry["doc_hash"] = hashlib.sha256(payload).hexdigest()
         entry["bytes"] = len(payload)
 
-        engine = LedgerEngine(
-            schema, backend,
-            certificate=registry.certificates.get(schema_id),
-            table_certificate=registry.table_certificates.get(schema_id),
-            confidence_model=registry.models.get(schema_id),
-            hunter_model=hunter_model,
-            mapper_model=mapper_model,
-        )
+        def read(path: str, doc_id: str) -> DocumentResult:
+            # Ingest first: which certificate set reads the document depends on its pages,
+            # decided by the same evidence test the engine applies (`evidence_gap`).
+            with Ingestor() as ing:
+                ingested = ing.ingest(path)
+                chosen = registry.certificate_set(schema_id, ingested)
+                engine = LedgerEngine(
+                    schema, backend,
+                    certificate=chosen.certificates.get(schema_id),
+                    table_certificate=chosen.table_certificates.get(schema_id),
+                    confidence_model=chosen.models.get(schema_id),
+                    hunter_model=hunter_model,
+                    mapper_model=mapper_model,
+                )
+                return engine.process_ingested(ingested, doc_id=doc_id)
 
         # Written to a temp file rather than held in memory: ingestion renders pages via
         # poppler, which needs a real path. Deleted immediately afterwards. With transcript
@@ -522,7 +593,7 @@ def build_app(
             # concurrency was one.
             try:
                 result = await run_in_threadpool(
-                    engine.process, tmp.name, doc_id=file.filename or "upload"
+                    read, tmp.name, file.filename or "upload"
                 )
             except DocumentRejected as exc:
                 # `.detail` names the limit that was hit and never a path; the exception

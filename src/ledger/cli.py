@@ -6,7 +6,9 @@
     ledger corpus-info data/corpora/x/manifest.json
 
 Exit codes matter for CI: `bench` exits non-zero when a release-blocking kill criterion
-trips, so a regression fails the build instead of being read past in a log.
+trips, so a regression fails the build instead of being read past in a log, and exits 4 when
+a call got no answer (a usage-limit refusal included) and the run stopped with nothing
+written.
 """
 
 from __future__ import annotations
@@ -18,16 +20,18 @@ from pathlib import Path
 from typing import Any
 
 from ledger.backends import ClaudeCLIBackend, TranscriptCache, get_backend
-from ledger.bench import BenchRunner
+from ledger.bench import BenchRunner, BenchStopped
 from ledger.calibrate import CalibrationCertificate
 from ledger.confidence import ConfidenceModel
 from ledger.corpus import Corpus
-from ledger.engine import Decision, LedgerEngine
+from ledger.engine import NATIVE_SET_DIR, Decision, LedgerEngine, native_only
 from ledger.report import BenchReport
 from ledger.schema import load_schema
 
 DEFAULT_HUNTER = "claude-sonnet-5"
 DEFAULT_MAPPER = "claude-haiku-4-5"
+# `bench` stopped because a call got no answer; nothing was written or published.
+EXIT_STOPPED = 4
 
 
 def _backend(args: argparse.Namespace) -> Any:
@@ -140,6 +144,7 @@ def _publish_certificates(report: BenchReport, cert_dir: Path) -> list[Path]:
     `<id>.model.json` (the fitted scoring model it is bound to by hash -- without it the
     engine refuses the certificate) and `<id>.scores.json` (the drift reference).
     """
+    _check_certificate_folder(report, cert_dir)
     written: list[Path] = []
     cert_dir.mkdir(parents=True, exist_ok=True)
     sid = report.schema_id
@@ -184,6 +189,33 @@ def _publish_certificates(report: BenchReport, cert_dir: Path) -> list[Path]:
     else:
         _withdraw(line_path)
     return written
+
+
+def _check_certificate_folder(report: BenchReport, cert_dir: Path) -> None:
+    """Refuse a folder that does not match the pages the calibration read.
+
+    A folder named `native` is the native certificate set: the service reads a document
+    under it only when every page has a native text layer, so only a calibration on such
+    pages may write there. Any other folder is a default set, and a native-only calibration
+    written there would replace (or, refused, withdraw) the certificate the default set
+    serves. Either mistake is refused before a file is written or withdrawn, so a run on one
+    folder never changes the other.
+    """
+    mix = report.run_record.get("calibration_evidence_mix") or (
+        dict(report.certificate.evidence_mix) if report.certificate else {}
+    )
+    is_native_dir = cert_dir.name == NATIVE_SET_DIR
+    if is_native_dir and not native_only(mix):
+        raise SystemExit(
+            f"refusing to publish to {cert_dir}: it is the native certificate set, and this "
+            f"calibration read pages other than native text ({mix}). Nothing was written."
+        )
+    if not is_native_dir and native_only(mix):
+        raise SystemExit(
+            f"refusing to publish to {cert_dir}: this calibration read native-text pages "
+            f"only, so its certificates belong in {cert_dir / NATIVE_SET_DIR}. Nothing was "
+            f"written."
+        )
 
 
 def cmd_drift(args: argparse.Namespace) -> int:
@@ -268,7 +300,24 @@ def cmd_bench(args: argparse.Namespace) -> int:
         concurrency=args.concurrency,
     )
 
-    report = runner.run(split=args.split, out_dir=args.out)
+    try:
+        report = (
+            runner.calibrate(out_dir=args.out) if args.calibrate_only
+            else runner.run(split=args.split, out_dir=args.out)
+        )
+    except BenchStopped as exc:
+        print(file=sys.stderr)
+        if exc.usage_limit:
+            print(f"stopped: the account's usage limit refused a call ({exc.doc_id}).",
+                  file=sys.stderr)
+            print("  Run the same command after the limit resets; every answered call "
+                  "replays from the transcript cache.", file=sys.stderr)
+        else:
+            print(f"stopped: {exc.doc_id} got no answer or could not be read: {exc.cause}",
+                  file=sys.stderr)
+        print("  No report was written and no certificate was published or withdrawn.",
+              file=sys.stderr)
+        return EXIT_STOPPED
 
     if args.publish_certs:
         published = _publish_certificates(report, args.publish_certs)
@@ -283,6 +332,17 @@ def cmd_bench(args: argparse.Namespace) -> int:
     print()
     print(f"report: {Path(args.out) / (report.run_id + '.md')}")
     print()
+    if report.calibration_only:
+        if report.certified and report.certificate:
+            print(f"  {report.certificate.summary_line()}")
+        else:
+            print("  REFUSED — no certificate. Gate failures:")
+            for g in report.gate_failures:
+                print(f"    - {g}")
+        calls = report.run_record.get("calls", {})
+        for label, n in calls.items():
+            print(f"  calls {label}: {n['cached']} from the cache, {n['live']} live")
+        return 0
     m = report.metrics
     print(f"  field exact match      {m.get('field_exact_match', 0) * 100:.1f}%")
     print(f"  false-invention rate   {m.get('false_invention_rate', 0) * 100:.1f}% "
@@ -405,6 +465,11 @@ def build_parser() -> argparse.ArgumentParser:
                               "explicitly chosen, never silently substituted")
     p_bench.add_argument("--concurrency", type=int, default=4)
     p_bench.add_argument("--out", type=Path, default=Path("reports"))
+    p_bench.add_argument(
+        "--calibrate-only", action="store_true",
+        help="calibrate and stop: issue or refuse the certificates and read no test "
+             "document (--split is ignored)",
+    )
     p_bench.add_argument(
         "--publish-certs", type=Path, default=None, metavar="DIR",
         help="write the certificates this run issued into DIR, named as the service expects "

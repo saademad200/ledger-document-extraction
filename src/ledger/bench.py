@@ -16,15 +16,18 @@ survive an interruption will eventually be run in a hurry on partial data.
 
 from __future__ import annotations
 
+import threading
 import time
 import uuid
 from collections.abc import Sequence
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from ledger.backends import UsageLimitError
 from ledger.calibrate import CalibrationCertificate, GateFailure, calibrate
 from ledger.confidence import ConfidenceModel, Signals
 from ledger.corpus import Corpus, Document
@@ -217,6 +220,27 @@ def evaluate_kill_criteria(
     return out
 
 
+class BenchStopped(RuntimeError):
+    """A run stopped before every document was read: nothing from it may be published.
+
+    Raised when a document could not be processed, or when the backend gave no answer to a
+    call (a timeout, an error the CLI or the API reported, a usage-limit refusal). Scoring
+    such a document as a wrong reading would put an outage into the certificate; dropping it
+    would calibrate on whichever documents happened to succeed. The run stops instead, with
+    no report and no certificate, and a later run replays every answered call from the
+    transcript cache.
+    """
+
+    def __init__(self, doc_id: str, cause: BaseException) -> None:
+        self.doc_id = doc_id
+        self.cause = cause
+        super().__init__(f"{doc_id}: {cause}")
+
+    @property
+    def usage_limit(self) -> bool:
+        return isinstance(self.cause, UsageLimitError)
+
+
 @dataclass
 class SplitRun:
     """Raw outcomes for one split, plus what they cost."""
@@ -244,6 +268,11 @@ class SplitRun:
     reported_models: dict[str, set[str]] = dataclass_field(default_factory=dict)
     unreported_calls: dict[str, int] = dataclass_field(default_factory=dict)
     successful_calls: dict[str, int] = dataclass_field(default_factory=dict)
+    # Every model call the split made, answered from the transcript cache or made live, and
+    # the backend versions the calls reported (Claude Code's, on the CLI backend).
+    cached_calls: int = 0
+    live_calls: int = 0
+    backend_versions: set[str] = dataclass_field(default_factory=set)
 
 
 def _served_models_flags(runs: Sequence[SplitRun]) -> tuple[dict[str, list[str]], list[str]]:
@@ -280,6 +309,39 @@ def _served_models_flags(runs: Sequence[SplitRun]) -> tuple[dict[str, list[str]]
                 )
             )
     return pinned, flags
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def _run_record(started_at: str, runs: Sequence[tuple[str, SplitRun]]) -> dict[str, Any]:
+    """What ran, from the calls' own reports: dates, backend versions, served models, and
+    per split the calls the cache answered against the calls made live."""
+    versions: set[str] = set()
+    reported: dict[str, set[str]] = {}
+    for _, split_run in runs:
+        versions |= split_run.backend_versions
+        for role, ids in split_run.reported_models.items():
+            reported.setdefault(role, set()).update(ids)
+    calibration_mix: dict[str, int] = {}
+    for label, split_run in runs:
+        if label.startswith("cal-"):
+            for kind, count in split_run.evidence_mix.items():
+                calibration_mix[kind] = calibration_mix.get(kind, 0) + count
+    return {
+        "started_at": started_at,
+        "finished_at": _now(),
+        # Pages by text layer across both calibration splits. Publishing reads it to keep a
+        # native-text calibration out of the default certificate folder, and the reverse.
+        "calibration_evidence_mix": dict(sorted(calibration_mix.items())),
+        "backend_versions": sorted(versions),
+        "reported_models": {role: sorted(ids) for role, ids in sorted(reported.items())},
+        "calls": {
+            label: {"cached": split_run.cached_calls, "live": split_run.live_calls}
+            for label, split_run in runs
+        },
+    }
 
 
 class BenchRunner:
@@ -321,6 +383,8 @@ class BenchRunner:
         self.allow_tier1 = allow_tier1
         self.concurrency = max(1, concurrency)
         self.progress = progress
+        # The two calibration splits of the last `fit_and_certify`, for the run record.
+        self.calibration_runs: list[tuple[str, SplitRun]] = []
 
     # --- few-shot -----------------------------------------------------------------------
 
@@ -357,10 +421,12 @@ class BenchRunner:
             fast_path=self.fast_path,
             dpi=self.dpi,
             ocr=self.ocr,
+            raise_backend_errors=True,
         )
 
         done = 0
         total = len(documents)
+        stop = threading.Event()
 
         evidence_mix: dict[str, int] = {}
         reported_models: dict[str, set[str]] = {}
@@ -369,25 +435,40 @@ class BenchRunner:
 
         def one(doc: Document) -> tuple[Document, DocumentResult] | None:
             nonlocal done
+            if stop.is_set():
+                return None  # another document already stopped the run
             # A fresh Ingestor per worker: it owns a temp directory for rendered pages, and
             # sharing one across threads would race on that directory.
             try:
                 with Ingestor(dpi=self.dpi, ocr=self.ocr) as ing:
                     ingested = ing.ingest(doc.path)
-                    for page in ingested.pages:
-                        evidence_mix[page.text_layer] = \
-                            evidence_mix.get(page.text_layer, 0) + 1
                     result = engine.process_ingested(ingested, doc_id=doc.doc_id)
-            except Exception as exc:  # one bad file must not kill an expensive run
-                print(f"    ! {doc.doc_id}: {exc}", flush=True)
-                return None
+            except Exception as exc:
+                stop.set()
+                raise BenchStopped(doc.doc_id, exc) from exc
+            for page in ingested.pages:
+                evidence_mix[page.text_layer] = evidence_mix.get(page.text_layer, 0) + 1
             done += 1
             if self.progress:
                 print(f"  [{label} {done}/{total}] {doc.doc_id}", flush=True)
             return doc, result
 
         with ThreadPoolExecutor(max_workers=self.concurrency) as pool:
-            completed = list(pool.map(one, documents))
+            futures = [pool.submit(one, doc) for doc in documents]
+            wait(futures, return_when=FIRST_EXCEPTION)
+            if stop.is_set():
+                for future in futures:
+                    future.cancel()
+        # Leaving the pool waited for the documents already being read. The first stop in
+        # document order is the one reported; a usage-limit refusal is preferred, because
+        # it tells the operator when the run can resume.
+        stops = [
+            exc for f in futures
+            if not f.cancelled() and isinstance(exc := f.exception(), BenchStopped)
+        ]
+        if stops:
+            raise next((e for e in stops if e.usage_limit), stops[0])
+        completed = [f.result() for f in futures]
 
         outcomes: list[FieldOutcome] = []
         signals: list[Signals] = []
@@ -398,6 +479,9 @@ class BenchRunner:
         cost = 0.0
         tokens = 0
         cache_hits = 0
+        cached_calls = 0
+        live_calls = 0
+        backend_versions: set[str] = set()
 
         # Re-order by the ORIGINAL document order, not completion order. Letting results
         # arrive in a race-dependent order would make the fitted model and the chosen
@@ -412,7 +496,15 @@ class BenchRunner:
             if result.cost_usd == 0.0 and result.fields:
                 cache_hits += 1
             for role, served in result.models.items():
-                if not served or served.get("failed"):
+                if not served:
+                    continue
+                if served.get("cached"):
+                    cached_calls += 1
+                else:
+                    live_calls += 1
+                if served.get("backend_version"):
+                    backend_versions.add(str(served["backend_version"]))
+                if served.get("failed"):
                     continue
                 successful_calls[role] = successful_calls.get(role, 0) + 1
                 if served.get("reported"):
@@ -481,6 +573,9 @@ class BenchRunner:
             reported_models=reported_models,
             unreported_calls=unreported_calls,
             successful_calls=successful_calls,
+            cached_calls=cached_calls,
+            live_calls=live_calls,
+            backend_versions=backend_versions,
         )
 
     def fit_and_certify(
@@ -541,6 +636,7 @@ class BenchRunner:
         thresh_run = self._run_split(
             thresh_docs, certificate=None, confidence_model=model, label="cal-thresh"
         )
+        self.calibration_runs = [("cal-fit", fit_run), ("cal-thresh", thresh_run)]
 
         # TWO certificates, never one pooled over both field classes.
         #
@@ -641,11 +737,7 @@ class BenchRunner:
 
         return model, certificate, failures, thresh_run, line_certificate, line_failures
 
-    def run(self, *, split: str = "test", out_dir: str | Path = "reports") -> BenchReport:
-        """Full benchmark: calibrate on held-out data, then measure the requested split."""
-        started = time.monotonic()
-        run_id = f"{self.corpus.name}-{split}-{uuid.uuid4().hex[:8]}"
-
+    def _verify_corpus(self) -> None:
         problems = self.corpus.verify()
         if problems:
             raise ValueError(
@@ -653,19 +745,98 @@ class BenchRunner:
                 + "\n  ".join(problems)
             )
 
-        (model, certificate, failures, thresh_run,
-         line_certificate, line_failures) = self.fit_and_certify()
+    @staticmethod
+    def _calibration_evidence(
+        thresh_run: SplitRun,
+    ) -> tuple[list[float], list[dict[str, Any]]]:
         # The drift reference: scalar fused scores of the calibration threshold split. This is
         # the population the scalar certificate describes, so it is what a live batch must be
         # compared to (ledger.drift). Sorted so the artifact is deterministic.
-        calibration_scores = sorted(
+        scores = sorted(
             o.confidence for o in thresh_run.outcomes if o.field_class == "scalar"
         )
-        calibration_outcomes = [
+        outcomes = [
             {"doc_id": o.doc_id, "field": o.field_name, "confidence": round(o.confidence, 6),
              "correct": bool(o.correct)}
             for o in thresh_run.outcomes if o.field_class == "scalar"
         ]
+        return scores, outcomes
+
+    def calibrate(self, *, out_dir: str | Path = "reports") -> BenchReport:
+        """Calibrate and stop: issue or refuse the certificates, and read no test document.
+
+        The certificates are exactly the ones `run` would issue, because `run` calibrates by
+        this same `fit_and_certify`. Only the measurement of a split is left out, so the
+        report carries the certificate or the refusal and no accuracy figure.
+        """
+        started = time.monotonic()
+        started_at = _now()
+        run_id = f"{self.corpus.name}-calibration-{uuid.uuid4().hex[:8]}"
+        self._verify_corpus()
+
+        (model, certificate, failures, thresh_run,
+         line_certificate, line_failures) = self.fit_and_certify()
+        calibration_scores, calibration_outcomes = self._calibration_evidence(thresh_run)
+        runs = self.calibration_runs
+
+        metrics: dict[str, Any] = {"calibration_only": True}
+        if thresh_run.row_outcomes:
+            metrics["line_items"] = {
+                "certified": line_certificate is not None,
+                "certificate_id": (
+                    line_certificate.certificate_id if line_certificate else None
+                ),
+                "gate_failures": [{"gate": f.gate, "detail": f.detail}
+                                  for f in line_failures],
+            }
+        notes = [
+            "Calibration only: the test split was not read, so this report makes no "
+            "accuracy claim.",
+        ]
+        if not model.fitted:
+            notes.append(
+                "Confidence model kept its prior weights: calibration data did not contain "
+                "both correct and incorrect fields."
+            )
+        report = BenchReport(
+            run_id=run_id,
+            corpus_name=self.corpus.name,
+            schema_id=self.schema.id,
+            schema_version=self.schema.version_hash(),
+            split="cal",
+            metrics=metrics,
+            normalisation_spec_hash=spec_hash(),
+            split_manifest_hash=self.corpus.split_manifest_hash(),
+            model=self.hunter_model,
+            backend=getattr(self.backend, "name", "unknown"),
+            n_documents=sum(r.n_documents for _, r in runs),
+            certificate=certificate,
+            line_item_certificate=line_certificate,
+            calibration_scores=calibration_scores,
+            calibration_outcomes=calibration_outcomes,
+            confidence_model=model,
+            gate_failures=failures,
+            cost_usd=sum(r.cost_usd for _, r in runs),
+            tokens=sum(r.tokens for _, r in runs),
+            wall_seconds=time.monotonic() - started,
+            cache_hits=sum(r.cache_hits for _, r in runs),
+            notes=notes,
+            calibration_only=True,
+            run_record=_run_record(started_at, runs),
+        )
+        report.save(out_dir)
+        return report
+
+    def run(self, *, split: str = "test", out_dir: str | Path = "reports") -> BenchReport:
+        """Full benchmark: calibrate on held-out data, then measure the requested split."""
+        started = time.monotonic()
+        started_at = _now()
+        run_id = f"{self.corpus.name}-{split}-{uuid.uuid4().hex[:8]}"
+        self._verify_corpus()
+
+        (model, certificate, failures, thresh_run,
+         line_certificate, line_failures) = self.fit_and_certify()
+        calibration_scores, calibration_outcomes = self._calibration_evidence(thresh_run)
 
         documents = self.corpus.split(split)  # type: ignore[arg-type]
         if self.progress:
@@ -796,6 +967,7 @@ class BenchRunner:
             cache_hits=run.cache_hits,
             kill_criteria=kill,
             notes=notes,
+            run_record=_run_record(started_at, [*self.calibration_runs, (split, run)]),
         )
         report.save(out_dir)
         return report

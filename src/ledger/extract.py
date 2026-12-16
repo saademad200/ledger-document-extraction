@@ -276,12 +276,19 @@ def extract(
     strategy: Strategy = Strategy.HUNTER,
     model: str = "claude-sonnet-5",
     few_shot: list[Document] | None = None,
+    raise_backend_errors: bool = False,
 ) -> Extraction:
     """Run one strategy against one document.
 
     A failed call returns a `failed` Extraction with empty values rather than raising. That
     distinction matters downstream: a failure must never be silently scored as "the model
     correctly found nothing", which would count a crashed run as perfect absence handling.
+
+    With `raise_backend_errors`, a call the backend could not answer (a timeout, a refusal,
+    an error the CLI or the API reported) raises instead. A benchmark sets it: a non-answer
+    is not a reading of the document, and scoring it as a wrong one would put the backend's
+    outage into a certificate. An answer that arrived but did not parse is still returned as
+    a failed Extraction, because that is the extractor's own behaviour on the document.
     """
     blocks = build_blocks(ingested, schema, strategy, few_shot=few_shot)
 
@@ -293,6 +300,8 @@ def extract(
             model=model,
         )
     except BackendError as exc:
+        if raise_backend_errors:
+            raise
         return Extraction(
             strategy=strategy, values={}, model=model, backend=getattr(backend, "name", "?"),
             failed=True, error=str(exc),

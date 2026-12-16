@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from dataclasses import replace as _replace_anchor
 from datetime import UTC, datetime
@@ -34,7 +34,15 @@ if TYPE_CHECKING:
     from ledger.ingest import IngestResult
     from ledger.schema import DocumentSchema
 
-__all__ = ["Decision", "DocumentResult", "FieldResult", "LedgerEngine"]
+__all__ = [
+    "NATIVE_SET_DIR",
+    "Decision",
+    "DocumentResult",
+    "FieldResult",
+    "LedgerEngine",
+    "evidence_gap",
+    "native_only",
+]
 
 
 class Decision(StrEnum):
@@ -207,9 +215,13 @@ class LedgerEngine:
         field_priors: dict[str, float] | None = None,
         dpi: int = 200,
         ocr: bool = True,
+        raise_backend_errors: bool = False,
     ) -> None:
         self.schema = schema
         self.backend = backend
+        # Not part of the configuration a certificate binds: it changes what happens when
+        # the backend gives no answer, never how an answer is read or scored.
+        self.raise_backend_errors = raise_backend_errors
         self.model = confidence_model or ConfidenceModel()
         self.hunter_model = hunter_model
         self.mapper_model = mapper_model
@@ -340,8 +352,7 @@ class LedgerEngine:
         cert = self.certificate
         if cert is None or not cert.evidence_mix:
             return True, None
-        kinds = {p.text_layer for p in ingested.pages}
-        unseen = {k for k in kinds if cert.evidence_mix.get(k, 0) == 0}
+        unseen = evidence_gap(cert.evidence_mix, ingested)
         if not unseen:
             return True, None
         return False, (
@@ -418,6 +429,7 @@ class LedgerEngine:
         hunter = extract(
             ingested, self.schema, self.backend,
             strategy=Strategy.HUNTER, model=self.hunter_model, few_shot=self.few_shot,
+            raise_backend_errors=self.raise_backend_errors,
         )
 
         mapper: Extraction | None = None
@@ -430,6 +442,7 @@ class LedgerEngine:
                     ingested, self.schema, self.backend,
                     strategy=Strategy.MAPPER, model=self.mapper_model,
                     few_shot=self.few_shot,
+                    raise_backend_errors=self.raise_backend_errors,
                 )
 
         return self._decide(ingested, hunter, mapper, doc_id=doc_id, fast_path=took_fast_path)
@@ -846,6 +859,28 @@ def _conflict_is_a_shared_value(
         if not isinstance(theirs, Absent) and theirs == mine:
             return True
     return False
+
+
+# The native certificate set lives in this subfolder of a certificate folder.
+NATIVE_SET_DIR = "native"
+
+
+def native_only(evidence_mix: Mapping[str, int]) -> bool:
+    """Was every calibration page a native text layer? Only such a certificate may sit in
+    the native set, which reads a document only when all of its pages are native text."""
+    return {kind for kind, count in evidence_mix.items() if count > 0} == {"native"}
+
+
+def evidence_gap(evidence_mix: Mapping[str, int], ingested: IngestResult) -> set[str]:
+    """The page kinds of this document that a calibration never saw.
+
+    The one test of whether a certificate's population includes a document. The engine
+    refuses a certificate for a document with any unseen kind, and the service picks the
+    native-text certificate set for a document only when this is empty against it, so the
+    choice of set and the refusal can never disagree.
+    """
+    kinds = {p.text_layer for p in ingested.pages} or {"unavailable"}
+    return {k for k in kinds if evidence_mix.get(k, 0) == 0}
 
 
 def _served(reading: Extraction) -> dict[str, Any]:

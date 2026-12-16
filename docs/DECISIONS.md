@@ -959,3 +959,34 @@ and `~/.claude/CLAUDE.md` was empty, but not everything the August CLI added was
 exception is made for them: an exception argued from evidence costs more to keep correct than
 a few days in which every field goes to review.
 
+## D-39 · A native-text certificate set, chosen by the evidence check, and a run that stops on a non-answer
+
+Both published certificates were calibrated on OCR'd pages, and the engine refuses any page kind
+a certificate has not seen, so a native-text PDF is never auto-accepted. The P2 pre-registration
+(`docs/preregistration/P2-native-invoices.md`) calibrates a separate certificate on native-text
+invoices. Two certificates for one schema need a rule for which one reads a document.
+
+The rule is the evidence check itself. `engine.evidence_gap(evidence_mix, ingested)` returns the
+page kinds of a document that a calibration never saw; the engine refuses a certificate for a
+document when it is not empty. The service (`SchemaRegistry.certificate_set`) reads a document
+under the native set only when the gap against the native certificate is empty, and under the
+default set otherwise. The choice of set and the refusal therefore come from one function and
+cannot disagree. A document with native and OCR'd pages has a gap against both certificates
+now published or planned, so it falls to the default set and is refused there. A certificate is
+loaded into the native set only when its evidence mix is native pages alone, and publishing
+enforces the same rule from the other side: a folder named `native` takes only a native-only
+calibration, and a native-only calibration is refused anywhere else, before any file is written
+or withdrawn.
+
+Each certificate's guarantee is for its own population. The two populations are disjoint (a
+document is native-only or it is not), so no document is covered by both. The guarantee is
+per population, the structure of Mondrian (per-group) calibration, and it says nothing about a
+mixture of the two.
+
+A benchmark run now stops when a call gets no answer. Scored as a wrong reading, a timeout or a
+usage-limit refusal would put the backend's outage into the threshold; dropped, it would leave
+a calibration on whichever documents happened to succeed. Stopping loses no answered call:
+each one replays from the transcript cache. An answer that arrived but could not be parsed
+is different: it is the extractor's behaviour on that document, the production engine meets it
+too, and it is scored.
+

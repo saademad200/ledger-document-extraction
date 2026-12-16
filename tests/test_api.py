@@ -537,12 +537,13 @@ class TestGenericErrorHandling:
         # A backend failure the engine does NOT degrade gracefully (it turns a BackendError
         # into "nothing returned" and routes every field to review, which is right). This
         # is the unhandled kind: it escapes the threadpool with internal detail attached.
-        def _explode(self, path, *, doc_id=None):  # type: ignore[no-untyped-def]
+        def _explode(self, ingested, *, doc_id=None):  # type: ignore[no-untyped-def]
             raise RuntimeError(
-                f"pdftoppm failed on {path} (rc=1): Traceback /home/ops/.secret/x.py"
+                f"pdftoppm failed on {ingested.path} (rc=1): Traceback /home/ops/.secret/x.py"
             )
 
-        monkeypatch.setattr(api_module.LedgerEngine, "process", _explode)
+        # The service ingests first (to choose the certificate set), then reads.
+        monkeypatch.setattr(api_module.LedgerEngine, "process_ingested", _explode)
         c = _hardened_client(config_dir, monkeypatch)
         with caplog.at_level(logging.ERROR, logger="ledger.api"):
             r = c.post("/extract", **_pdf_upload(invoice_pdf))
@@ -563,13 +564,14 @@ class TestGenericErrorHandling:
         import ledger.api as api_module
         from ledger.ingest import PageTooLarge
 
-        def _reject(self, path, *, doc_id=None):  # type: ignore[no-untyped-def]
+        def _reject(self, path):  # type: ignore[no-untyped-def]
             raise PageTooLarge(
                 f"{path}: page 1 would rasterise to 300 gigapixels",
                 detail="a page exceeds the 50,000,000-pixel render limit",
             )
 
-        monkeypatch.setattr(api_module.LedgerEngine, "process", _reject)
+        # Ingestion is where a rejection is raised; the service ingests before it reads.
+        monkeypatch.setattr(api_module.Ingestor, "ingest", _reject)
         r = _hardened_client(config_dir, monkeypatch).post("/extract",
                                                            **_pdf_upload(invoice_pdf))
         assert r.status_code == 413

@@ -6,6 +6,49 @@ numbers are comparable at all.
 
 ## [Unreleased]
 
+### 2026-12-16 — a call that gets no answer stops the run; a native-text certificate set
+
+No normalisation-spec or split-policy change: spec hash `75fa10e0ebd5e84c`. No calibration
+arithmetic changes and no published number changes. No model call was made.
+
+**Fixed (non-answers were scored).** In `ledger bench`, every call the backend could not
+answer became a failed reading with no values, and the benchmark scored it as wrong fields:
+a timeout, empty output from the CLI, an error the CLI or the API reported (an authentication
+error or an overloaded API among them), a refused isolation folder and the subscription's usage
+limit. A limit reached partway through calibration would have entered the certificate as wrong
+readings. A document that could not be read was dropped with a printed warning, and the split
+still counted it. Now any of these stops the run (exit `4`), with no report, no certificate
+published and none withdrawn. Every answered call stays in the transcript cache, so running
+the same command again resumes. An answer that arrived but could not be parsed is still
+scored, because that is the extractor's own behaviour on the document. Neither published
+certificate was affected: each records a successful call for every calibration document
+(hard-photos 62 of 62, CORD 71 of 71, for each role).
+
+**Added (usage limit).** The CLI backend recognises the limit's refusal by its return code,
+its error flag and its message together ("You've hit your 5-hour limit", Claude Code
+2.1.347). It never retries it, and after one refusal the backend starts no further CLI call
+in that run. A refusal that matches only in part is still a non-answer and still stops the
+run.
+
+**Added (calibrate only).** `ledger bench --calibrate-only` issues or refuses the certificates
+and reads no test document. It calibrates through the same `fit_and_certify` as a full run.
+Every report now carries a run record: start and end (UTC), the backend versions the calls
+reported, the models reported as serving, and per split the calls answered from the cache
+against the calls made live.
+
+**Added (native certificate set).** `certs/native/` holds certificates calibrated on documents
+whose every page has a native text layer. The service reads a document under it only when
+`engine.evidence_gap`, the function behind the engine's own evidence check, finds no page kind
+the native certificate did not see; every other document, mixed ones included, is read under
+the default set. A certificate in `native/` is not loaded unless its evidence mix is native
+pages only. `--publish-certs` refuses a folder that does not match the pages the calibration
+read, before writing or withdrawing anything, so a run on one folder never changes the other
+(D-39).
+
+**Added.** `scripts/eval_heldout.py`, the stage-2 held-out check of the P2 pre-registration:
+the ZUGFeRD scenarios read through the service's choice of certificate set, excluded gold values
+skipped and listed by scenario, and the pre-registered transfer check.
+
 ### 2026-12-15 — pre-registration for calibrating the invoice schema on native-text PDFs
 
 No normalisation-spec or split-policy change: spec hash `75fa10e0ebd5e84c`. No published number

@@ -27,6 +27,7 @@ it should have stopped on.
 | `extract` | `2` | at least one field still needs a human |
 | `bench` | `0` | run completed with no release-blocking kill criterion tripped |
 | `bench` | `1` | a **release-blocking** kill criterion tripped (K3, K4, or K8 for the affected class) |
+| `bench` | `4` | a call got no answer (a timeout, a reported error, the usage limit) or a document could not be read; the run stopped with no report, and no certificate was published or withdrawn. Run the same command again to resume from the transcript cache |
 | `corpus-info` | `0` | corpus integrity clean |
 | `corpus-info` | `1` | integrity problems: no measurement from this corpus is valid |
 | any | `1` | a file was not found or an argument was invalid (`error: ...` on stderr) |
@@ -144,7 +145,8 @@ ledger extract invoice.pdf --schema configs/invoice.json --certificate certs/inv
 ledger bench --corpus MANIFEST.json --schema SCHEMA.json
              [--split {train,cal,test}] [--alpha A] [--delta D] [--few-shot N]
              [--tier {tier3_rigorous,tier1_practical}] [--allow-tier1]
-             [--concurrency N] [--out DIR] [--publish-certs DIR] [shared flags]
+             [--concurrency N] [--out DIR] [--publish-certs DIR] [--calibrate-only]
+             [shared flags]
 ```
 
 Calibrates on the corpus's `cal` split and measures the chosen split. **This costs model
@@ -165,7 +167,8 @@ by field.
 | `--allow-tier1` | off | Tier 3 is attempted first (Learn-then-Test, D-31); if it is unreachable, a Tier 1 certificate is issued instead, **labelled `tier1_practical` in every artifact it touches** — a weaker guarantee, explicitly chosen, never silently substituted. Because Tier 3 now succeeds on the photos corpus, this flag yields the Tier-3 certificate there; pass `--tier tier1_practical` when you want the max-coverage Tier-1 bound on purpose. CORD still falls back to Tier 1 honestly. |
 | `--concurrency N` | `4` | Parallel documents. |
 | `--out DIR` | `reports` | Where the run's report is written. |
-| `--publish-certs DIR` | unset | Write what this run certified into `DIR` under the names the HTTP service expects: `<schema_id>.json` (carrying `confidence_model_hash`), `<schema_id>.model.json` (the fitted scoring model the certificate is bound to — the engine refuses a certificate without it), `<schema_id>.scores.json` (the drift reference) and `<schema_id>.line_items.json`. **Anything this run did not re-issue is withdrawn from `DIR`** and the withdrawal is printed: a stale certificate is worse than none, because the service would keep applying it. |
+| `--calibrate-only` | off | Calibrate and stop: issue or refuse the certificates, read no test document, and write a calibration report with no accuracy figure. `--split` is ignored. The certificates are the ones a full run would issue. |
+| `--publish-certs DIR` | unset | Write what this run certified into `DIR` under the names the HTTP service expects: `<schema_id>.json` (carrying `confidence_model_hash`), `<schema_id>.model.json` (the fitted scoring model the certificate is bound to — the engine refuses a certificate without it), `<schema_id>.scores.json` (the drift reference) and `<schema_id>.line_items.json`. **Anything this run did not re-issue is withdrawn from `DIR`** and the withdrawal is printed: a stale certificate is worse than none, because the service would keep applying it. A folder named `native` is the native certificate set (D-39): only a calibration whose pages were all native text may publish there, and such a calibration may publish nowhere else. A mismatch is refused before anything is written or withdrawn. |
 
 ### What a run produces
 
