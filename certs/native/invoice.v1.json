@@ -1,0 +1,60 @@
+{
+  "schema_id": "invoice.v1",
+  "schema_version": "7671133a1d64974a",
+  "corpus_name": "native-invoices",
+  "alpha": 0.05,
+  "delta": 0.05,
+  "tier": "tier1_practical",
+  "threshold": 0.6753536404444148,
+  "coverage": 1.0,
+  "achieved_risk": 0.0,
+  "n_calibration_documents": 36,
+  "n_calibration_fields": 252,
+  "n_accepted": 252,
+  "design_effect": 7.0,
+  "n_effective": 36.0,
+  "distinct_score_values": 130,
+  "tier1_threshold": 0.6753536404444148,
+  "tier1_coverage": 1.0,
+  "tier3_threshold": null,
+  "tier3_coverage": null,
+  "model": "claude-sonnet-5",
+  "backend": "claude_cli",
+  "normalisation_spec_hash": "75fa10e0ebd5e84c",
+  "split_manifest_hash": "bbf70019f34cfcca",
+  "sampling_control": "none",
+  "scope": "scalar_fields",
+  "evidence_mix": {
+    "native": 42
+  },
+  "created_at": "2026-12-16T10:24:41.400467+00:00",
+  "flags": [
+    "Tier 3 (Learn-then-Test) was attempted first and declined on this split: p=0.157779 > delta=0.05: cannot reject risk > alpha [lambda*=0.6894394530607738, thresh accepted=251, errors=0, deff(accepted)=6.9722, n_eff=36, p=0.157779 vs delta=0.05]. Tier 1 issued because the caller allowed it (--allow-tier1).",
+    "design effect 7.00 exceeds 3.0: errors are strongly clustered within documents; treat coverage as optimistic",
+    "confidence model was NOT fitted (single-class calibration data); scores come from prior weights"
+  ],
+  "confidence_model_hash": "2db68b7303207511",
+  "binding": {
+    "binding_version": 2,
+    "backend": "claude_cli",
+    "context_isolation": 1,
+    "hunter_model": "claude-sonnet-5",
+    "mapper_model": "claude-haiku-4-5",
+    "prompt_hash": "8843c8a1dbe3d5f1",
+    "use_mapper": true,
+    "fast_path": true,
+    "n_few_shot": 0,
+    "dpi": 200,
+    "ocr": true,
+    "field_priors_hash": null
+  },
+  "reported_models": {
+    "hunter": [
+      "claude-sonnet-5"
+    ],
+    "mapper": [
+      "claude-haiku-4-5"
+    ]
+  },
+  "certificate_id": "45823a6451c1d6bd"
+}
