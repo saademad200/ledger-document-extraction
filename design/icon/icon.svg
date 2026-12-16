@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>Ledger: a ledger sheet with one value framed where it was read</title>
+  <!-- Ground: ledger-paper green, full bleed so any tile mask works. -->
+  <rect width="1024" height="1024" fill="#1F4A3A"/>
+  <!-- Everything on the ground is scaled 1.1 about the centre, for legibility at tile sizes. -->
+  <g transform="translate(512 512) scale(1.1) translate(-512 -512)">
+    <!-- The sheet: a portrait page. -->
+    <rect x="232" y="152" width="560" height="720" rx="28" fill="#F4F7EF"/>
+    <!-- Header line. -->
+    <rect x="288" y="224" width="224" height="52" rx="26" fill="#2E5A49"/>
+    <!-- Four ledger rows: a description and an amount each. -->
+    <rect x="288" y="336" width="224" height="52" rx="26" fill="#9DB4A6"/>
+    <rect x="592" y="336" width="128" height="52" rx="26" fill="#9DB4A6"/>
+    <rect x="288" y="472" width="184" height="52" rx="26" fill="#9DB4A6"/>
+    <rect x="288" y="608" width="208" height="52" rx="26" fill="#9DB4A6"/>
+    <rect x="592" y="608" width="128" height="52" rx="26" fill="#9DB4A6"/>
+    <rect x="288" y="744" width="160" height="52" rx="26" fill="#9DB4A6"/>
+    <rect x="592" y="744" width="128" height="52" rx="26" fill="#9DB4A6"/>
+    <!-- The value that was read, marked in amber. -->
+    <rect x="592" y="472" width="128" height="52" rx="26" fill="#D98E1F"/>
+    <!-- Its bounding box: four corner marks around where it was read. -->
+    <path d="M 560 470 V 436 H 612  M 700 436 H 752 V 470  M 752 526 V 560 H 700  M 612 560 H 560 V 526"
+          fill="none" stroke="#173B2F" stroke-width="24" stroke-linecap="square" stroke-linejoin="miter"/>
+  </g>
+</svg>

@@ -131,6 +131,19 @@ class TestTheManifest:
         nowhere in the name."""
         assert "certif" not in MANIFEST["displayName"].lower()
 
+    def test_the_icon_meets_the_plugin_directory_rules(self) -> None:
+        """The directory takes a square PNG, 512 to 2048 px a side, under 2 MB, and rejects
+        SVG and WebP icons; the manifest names the file. The source is design/icon/icon.svg."""
+        icon = (PLUGIN / MANIFEST["icon"]).resolve()
+        assert icon == PLUGIN / ".claude-plugin" / "icon.png"
+        data = icon.read_bytes()
+        assert data[:8] == b"\x89PNG\r\n\x1a\n" and data[12:16] == b"IHDR"
+        width, height = int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+        assert width == height and 512 <= width <= 2048
+        assert len(data) < 2 * 1024 * 1024
+        stray = [p for p in PLUGIN.rglob("*") if p.suffix.lower() in (".svg", ".webp")]
+        assert stray == []
+
     def test_the_bundled_certificates_are_the_repository_files_byte_for_byte(self) -> None:
         """The plugin ships exactly the published certificates, default and native set, with
         their scoring models and drift references, and nothing else."""

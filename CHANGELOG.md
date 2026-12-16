@@ -6,6 +6,15 @@ numbers are comparable at all.
 
 ## [Unreleased]
 
+### 2026-12-16 — the plugin's icon
+
+No change to Ledger or to the plugin's server. `plugin/.claude-plugin/icon.png` is the plugin's icon, 1024 x 1024 px,
+named by `icon` in `plugin.json`: a ledger page with one value framed by a bounding box. It
+is rendered from `design/icon/icon.svg` by `design/icon/render.py`; `design/DESIGN.md` holds
+its colours and shapes, and `design/design-notes.md` what was tried. `claude plugin validate
+--profile directory` no longer warns ICON_MISSING. A test checks the directory's rules: a
+square PNG of 512 to 2048 px, under 2 MB, and no SVG or WebP in the plugin.
+
 ### 2026-12-16 — the plugin checked live on Claude Code 2.1.348
 
 No code change. `reports/plugin-live-check-2026-12-16.md` records a live run of the v0.2.0
