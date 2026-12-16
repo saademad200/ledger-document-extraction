@@ -6,6 +6,39 @@ numbers are comparable at all.
 
 ## [Unreleased]
 
+### 2026-12-16 — the plugin's listing: privacy page, links, demo image, `stable` branch
+
+**Removed.** The plugin's `redact_pii` option hid nothing with the shipped schemas, because
+neither marks a field as personal data; removed. A call that still passes it is refused with
+that reason, so a request for redaction never comes back unredacted without saying so. The CLI
+keeps `--redact-pii` for schemas that flag fields `pii`, and `docs/CLI_REFERENCE.md` now says
+the shipped schemas flag none.
+
+**The `stable` branch.** The marketplace installs the plugin from `plugin/` on `stable`, a
+`git-subdir` source with `"ref": "stable"`, instead of `./plugin` on the default branch.
+`stable` sits at the latest release tag and moves only forward to the next one
+(`docs/RELEASING.md`), so a change merged into `main` reaches plugin users at the next
+release. `plugin.json`'s `homepage`, `documentationUrl` and `privacyPolicyUrl` point at
+`stable`; `supportUrl` is the repository's issues page.
+
+**Privacy page.** `plugin/PRIVACY.md` sets out what each call sends and to whom, what Ledger
+keeps out of it, what is stored where and for how long, and what setup downloads. On hooks it
+states what was tested: on Claude Code 2.1.348, a hook in a project settings file did not run
+in a call made with Ledger's flags, while the same hook passed with `--settings` did.
+Managed settings may still apply.
+
+**Plugin README.** A demo image from one real run on the v0.2.1 tag, and a setup line that
+names that run (`reports/plugin-live-check-0.2.1.md`). A new limit: a field can go to review
+even when its value is right. "Your data" links the privacy page and says that no transcript
+is saved. *Corrected:* it said Ledger keeps out "your Claude Code memory and settings";
+it now names the user, project and local settings files, and says managed settings may still
+apply.
+
+Also new: `docs/LISTING_PACK.md`, the directory checklist with its evidence and draft portal
+answers; `design/demo/`, the script and inputs that render the demo image; and an open-issue
+note in `reports/p2-stage1.md` on correct fields that the label rule sends to review. No
+change to the engine, the schemas or the certificates.
+
 ### 2026-12-16 — the root README's cache line and Services line
 
 No code change. Under "Use", the README now says where `ledger extract` caches (`.ledger_cache`

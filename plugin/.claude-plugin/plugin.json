@@ -8,8 +8,11 @@
     "name": "Syed Saad Hasan Emad",
     "url": "https://github.com/saademad200"
   },
-  "homepage": "https://github.com/saademad200/ledger-document-extraction/tree/main/plugin",
+  "homepage": "https://github.com/saademad200/ledger-document-extraction/tree/stable/plugin",
   "repository": "https://github.com/saademad200/ledger-document-extraction",
+  "documentationUrl": "https://github.com/saademad200/ledger-document-extraction/blob/stable/plugin/README.md",
+  "supportUrl": "https://github.com/saademad200/ledger-document-extraction/issues",
+  "privacyPolicyUrl": "https://github.com/saademad200/ledger-document-extraction/blob/stable/plugin/PRIVACY.md",
   "license": "MIT",
   "keywords": [
     "document-extraction",

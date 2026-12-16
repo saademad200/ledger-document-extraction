@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Ledger plugin demo</title>
+<style>
+@font-face { font-family: LedgerSans; font-weight: 400; src: url("file:///usr/share/fonts/truetype/lato/Lato-Regular.ttf"); }
+@font-face { font-family: LedgerSans; font-weight: 700; src: url("file:///usr/share/fonts/truetype/lato/Lato-Bold.ttf"); }
+@font-face { font-family: LedgerMono; font-weight: 400; src: url("file:///usr/share/fonts/truetype/noto/NotoSansMono-Regular.ttf"); }
+html, body { margin: 0; background: #1F4A3A; }
+body { width: 1760px; font-family: LedgerSans; color: #173B2F; }
+.card { margin: 56px; background: #F4F7EF; border-radius: 20px; padding: 52px 60px 44px; }
+h1 { margin: 0; font-size: 46px; font-weight: 700; line-height: 1.15; }
+.sub { margin: 12px 0 0; font-size: 28px; color: #2E5A49; line-height: 1.4; }
+.body { display: grid; grid-template-columns: 500px 1fr; gap: 52px; margin-top: 40px;
+         align-items: start; }
+figure { margin: 0; }
+figure img { display: block; width: 500px; border: 2px solid #9DB4A6; }
+figcaption { margin-top: 14px; font-size: 24px; line-height: 1.4; color: #2E5A49; }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-size: 24px; font-weight: 700; color: #2E5A49;
+      padding: 0 14px 12px; border-bottom: 6px double #2E5A49; }
+td { padding: 18px 14px; border-bottom: 2px solid #9DB4A6; vertical-align: top;
+      font-size: 26px; line-height: 1.35; }
+td.field { width: 190px; }
+td.value { width: 250px; font-family: LedgerMono; font-size: 25px; }
+td.decision { width: 110px; font-weight: 700; }
+td.reason { font-size: 24px; color: #2E5A49; }
+tr.review td.field { box-shadow: inset 8px 0 0 #D98E1F; padding-left: 26px; }
+tr.accepted td.field { padding-left: 26px; }
+th:first-child { padding-left: 26px; }
+.note { margin-top: 6px; font-family: LedgerSans; font-size: 24px; color: #2E5A49; }
+.foot { margin-top: 36px; padding-top: 22px; border-top: 2px solid #9DB4A6;
+         font-size: 24px; line-height: 1.5; color: #2E5A49; }
+</style></head>
+<body><div class="card">
+<h1>One invoice photo, read by the Ledger plugin</h1>
+<p class="sub">Each field comes back with its value, a decision and the reason. Ledger
+accepts a field only under its certificate; every other field goes to review.</p>
+<div class="body">
+<figure><img src="inv-0002.jpg" alt="A blurred, slightly rotated photo of a generated invoice
+from Orion Fabrication SARL.">
+<figcaption>inv-0002.jpg, a generated invoice photo from the train split. Ledger
+read its text with OCR.</figcaption></figure>
+<table><thead><tr><th>Field</th><th>Value returned</th><th>Decision</th><th>Reason</th></tr>
+</thead><tbody>
+<tr class="review"><td class="field">Invoice number</td><td class="value">IN74270/03</td><td class="decision">review</td><td class="reason">value could not be located anywhere in the document text (possible hallucination)</td></tr>
+<tr class="review"><td class="field">Invoice date</td><td class="value">4 October 2024</td><td class="decision">review</td><td class="reason">value could not be located anywhere in the document text (possible hallucination)</td></tr>
+<tr class="accepted"><td class="field">Supplier name</td><td class="value">Orion Fabrication SARL</td><td class="decision">accepted</td><td class="reason">score above certified threshold</td></tr>
+<tr class="review"><td class="field">Subtotal</td><td class="value">€15,578.25<div class="note">generated value €15.578,35</div></td><td class="decision">review</td><td class="reason">value could not be located anywhere in the document text (possible hallucination)</td></tr>
+<tr class="review"><td class="field">Tax amount</td><td class="value">€2,959.89</td><td class="decision">review</td><td class="reason">value could not be located anywhere in the document text (possible hallucination)</td></tr>
+<tr class="accepted"><td class="field">Total amount</td><td class="value">€18,538.24</td><td class="decision">accepted</td><td class="reason">score above certified threshold</td></tr>
+<tr class="review"><td class="field">Purchase order number</td><td class="value">PO-77576</td><td class="decision">review</td><td class="reason">the value is on the page, but never under a label this field recognises — nothing confirms it belongs to this field rather than a neighbouring one.</td></tr>
+</tbody></table>
+</div>
+<div class="foot">Ledger 0.2.1 plugin on Claude Code 2.1.348, 16 December 2026. Certificate
+d6d94d3addcbf2d4, Tier 1: an expected-error bound, not a guarantee; threshold
+0.9545. One document, not an accuracy measurement. Four of the five fields in review were
+right; the subtotal was misread. Reasons are Ledger's own words. The last reason is cut to its first sentence.</div>
+</div></body></html>

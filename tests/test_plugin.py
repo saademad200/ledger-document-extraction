@@ -117,11 +117,31 @@ class TestTheManifest:
                                             "cc-plugin-"))
         assert not re.search(r"\b(claude|anthropic|anthropics)\b", name.replace("-", " "))
 
-    def test_the_marketplace_lists_this_plugin_from_its_folder(self) -> None:
+    def test_the_listing_links_point_at_the_stable_branch(self) -> None:
+        """The directory reads these links; `stable` moves only at a release, so a listing
+        page never shows text that has not shipped. Each target must exist in the repo."""
+        base = "https://github.com/saademad200/ledger-document-extraction"
+        assert MANIFEST["homepage"] == f"{base}/tree/stable/plugin"
+        assert MANIFEST["documentationUrl"] == f"{base}/blob/stable/plugin/README.md"
+        assert MANIFEST["privacyPolicyUrl"] == f"{base}/blob/stable/plugin/PRIVACY.md"
+        assert MANIFEST["supportUrl"] == f"{base}/issues"
+        assert "termsOfServiceUrl" not in MANIFEST
+        for key in ("documentationUrl", "privacyPolicyUrl"):
+            assert (REPO / MANIFEST[key].split("/blob/stable/", 1)[1]).is_file()
+
+    def test_the_marketplace_installs_this_plugin_from_the_stable_branch(self) -> None:
+        """Pinned to `stable`, which moves only to a release tag (docs/RELEASING.md), so a
+        change merged to main reaches marketplace installs only at the next release."""
         assert MARKETPLACE["name"] == "ledger-document-extraction"
         (only,) = MARKETPLACE["plugins"]
         assert only["name"] == MANIFEST["name"]
-        assert (REPO / only["source"]).resolve() == PLUGIN
+        assert only["source"] == {
+            "source": "git-subdir",
+            "url": "https://github.com/saademad200/ledger-document-extraction.git",
+            "path": "plugin",
+            "ref": "stable",
+        }
+        assert (REPO / only["source"]["path"]).resolve() == PLUGIN
 
     def test_the_readme_installs_with_the_marketplace_and_plugin_names(self) -> None:
         """`claude plugin install` takes plugin@marketplace; the marketplace is added first."""
@@ -269,8 +289,18 @@ class TestTheProtocol:
         assert tools["ledger_purge"]["destructiveHint"] is True
         assert tools["extract_document"]["destructiveHint"] is False
         assert tools["extract_document"]["openWorldHint"] is True
+        schemas = {t["name"]: t["inputSchema"] for t in replies[2]["result"]["tools"]}
+        # Removed in 0.2.2: it hid nothing, because neither shipped schema marks a field pii.
+        assert "redact_pii" not in schemas["extract_document"]["properties"]
         assert replies[3]["result"] == {}
         assert None not in replies  # the notification got no reply
+
+    def test_a_redaction_request_is_refused_not_ignored(self, mcp: ModuleType,
+                                                        tmp_path: Path) -> None:
+        doc = tmp_path / "a.pdf"
+        doc.write_bytes(b"%PDF-1.4")
+        with pytest.raises(mcp.ToolError, match="does not redact"):
+            mcp.tool_extract({"path": str(doc), "redact_pii": True})
 
     def test_an_unknown_protocol_version_gets_the_newest_one(self, tmp_path: Path) -> None:
         replies = session([initialize("1999-01-01")], env=server_env(tmp_path / "d"),
@@ -926,6 +956,19 @@ NETWORK_MODULES = {"socket", "ssl", "urllib", "http", "requests", "httpx", "aioh
 # Not on the path that reads a document in the plugin: the API-key backend and the HTTP
 # service. Each is used only when chosen explicitly.
 OFF_THE_EXTRACTION_PATH = {"backends_sdk.py", "api.py"}
+
+
+def test_the_privacy_page_cites_the_lines_that_isolate_a_call() -> None:
+    """plugin/PRIVACY.md points at these lines of backends.py; keep the pointers true."""
+    page = (PLUGIN / "PRIVACY.md").read_text("utf-8")
+    assert "lines 570–582" in page and "from line 357" in page
+    lines = (REPO / "src" / "ledger" / "backends.py").read_text("utf-8").splitlines()
+    assert lines[356].startswith("CLI_ENV_ALLOWLIST")
+    call = "\n".join(lines[569:582])
+    for flag in ('"--setting-sources", ""', '"--tools", ""', '"--strict-mcp-config"',
+                 '"--no-session-persistence"'):
+        assert flag in call
+    assert "--settings" not in "\n".join(lines).replace("--setting-sources", "")
 
 
 def test_ledger_reads_a_document_without_a_network_library_of_its_own() -> None:

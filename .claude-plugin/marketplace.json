@@ -8,7 +8,12 @@
   "plugins": [
     {
       "name": "ledger-extract",
-      "source": "./plugin",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/saademad200/ledger-document-extraction.git",
+        "path": "plugin",
+        "ref": "stable"
+      },
       "description": "Extracts fields from invoices and receipts with the page and position each value came from. A field is accepted only under a current calibration certificate; every other field goes to your review with the reason.",
       "category": "productivity"
     }

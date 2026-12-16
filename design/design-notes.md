@@ -29,3 +29,26 @@ fit any brief.
 
 Tools: cairosvg 2.9.1 (LGPL-3.0) and Pillow (MIT-CMU), used to render only; neither ships
 with the plugin. No fonts, images or icon sets are used.
+
+## Plugin demo image, 2026-12-16
+
+Brief: one image for the plugin README that shows what a reading returns: each field's value,
+the decision and the reason. It comes from one real run (the Ledger 0.2.1 plugin on Claude
+Code 2.1.348, reading the hard-photos train image `inv-0002.jpg` under `d6d94d3addcbf2d4`),
+and it says it is one document, not an accuracy measurement.
+
+Layouts compared: the photo strip above a full-width table, and the full photo beside the
+table. Kept the second. The table's reasons need width, the full page shows the photo as
+Ledger received it, mostly blank, and the two columns come out about the same height.
+
+Changed after the first render: every text size raised to 24 px or more on the source, so
+nothing is under 12 px at 880 px; the subtitle reworded to the README's "goes to review".
+
+Considered and rejected: boxes on the photo where each value sits, because the result holds no
+box coordinates for this OCR'd page; a "correct" column, because it would read as an
+accuracy table; check marks for accepted fields, for the same reason as the icon. The one
+misread value carries its generated value in a note under it.
+
+Assets: the photo is a generated document from this repository's hard-photos corpus. Fonts:
+Lato and Noto Sans Mono, OFL 1.1, linked and not redistributed. Tools: Google Chrome 138
+(headless) to render, Pillow (MIT-CMU) to crop and re-encode.

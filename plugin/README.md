@@ -4,6 +4,8 @@ Ledger reads invoices and receipts, as PDFs or images, and returns each field's 
 the page and position it was read from. It accepts a field only under a current calibration
 certificate. Every other field goes to your review, with the reason.
 
+![Ledger's result for one generated invoice photo: seven fields, each with the value returned, the decision and the reason. Two are accepted under the certificate and five go to review, including the one misread value.](images/demo.png)
+
 ## Certificates
 
 Three certificates ship with this version. Each is Tier 1: an expected-error bound, not a PAC
@@ -38,15 +40,20 @@ review, and to present review fields as unverified.
 
 You need Python 3.11 or later, poppler (`pdftoppm`) and a signed-in `claude` CLI. The plugin
 passes `claude plugin validate` on Claude Code 2.1.348. On that version, with the plugin loaded
-from the v0.2.0 tag by `--plugin-dir`, `/ledger-setup` installed Ledger and `extract_document`
-read one native-text invoice ([the check](../reports/plugin-live-check-2026-12-16.md)). The
-marketplace install itself has not been tried, and no other Claude Code version has. Install it
+from the v0.2.1 tag by `--plugin-dir`, `/ledger-setup` installed Ledger 0.2.1 and
+`extract_document` read the generated invoice photo shown above
+([the check](../reports/plugin-live-check-0.2.1.md)). The v0.2.0 tag passed the same check on
+a native-text invoice ([report](../reports/plugin-live-check-2026-12-16.md)). The marketplace
+install itself has not been tried, and no other Claude Code version has. Install it
 from this repository's marketplace:
 
 ```
 /plugin marketplace add saademad200/ledger-document-extraction
 /plugin install ledger-extract@ledger-document-extraction
 ```
+
+The marketplace installs the plugin from this repository's `stable` branch, which moves only
+to a release.
 
 Then run `/ledger-setup`. The install step downloads the Ledger wheel from this repository's GitHub
 release, checks it against the SHA-256 pinned in the plugin, and installs its dependencies
@@ -71,8 +78,11 @@ CLI version.
 Claude Code adds your account email, the date, the model's name and environment details (the
 folder the call runs in, the platform, the shell and the OS version) to the calls Ledger makes
 through it, and sends them to Anthropic under your account. Ledger keeps out your Claude Code
-memory and settings, `~/.claude/CLAUDE.md`, and the `CLAUDE.md` and `CLAUDE.local.md` files in
-your project and in the folders above the one each call runs in.
+memory, your user, project and local settings files with their hooks, `~/.claude/CLAUDE.md`,
+and the `CLAUDE.md` and `CLAUDE.local.md` files in your project and in the folders above the
+one each call runs in. Managed settings, set by an administrator, may still apply. Each call is
+a `claude -p` run, so Claude Code keeps its own small records of it as for any session; Ledger
+passes `--no-session-persistence`, so no transcript is saved.
 
 *Measured on 2026-12-15 with Claude Code 2.1.347 on Linux, by
 [`scripts/check_cli_isolation.py`](../scripts/check_cli_isolation.py). It makes a Ledger call
@@ -94,10 +104,19 @@ Ledger 0.2.0 wrote the OCR text to `.ledger_cache/ocr/` in the data folder whate
 `cache` setting, with the default file permissions rather than owner-only, and never deleted
 it. `/ledger-setup` reports that folder if it is there, and `/ledger-purge` deletes it.
 
+[`PRIVACY.md`](PRIVACY.md) sets out what each call sends, what is kept out of it, and what
+is stored, with how each point was checked.
+
 ## Limits
 
 - Two schemas: `invoice` (supplier invoices) and `cord_receipt` (till receipts).
 - Line items on CORD receipts are not certified.
+- A field can go to review even when its value is right. In the 0.2.0 live check, four of
+  seven correct fields went to review with scores above the threshold, because each value
+  was on the page but not under a label the field recognises; Ledger gave that reason on
+  each one. In the demo above, four correct fields went to review: Ledger did not find three
+  of them in the OCR text of the blurred photo, and the fourth was not under a label the
+  field recognises.
 - Tested on Linux. The server needs `python3` on your PATH.
 
 MIT licence. Source, results and method:

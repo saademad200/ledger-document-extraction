@@ -77,3 +77,29 @@ scenarios from the ZUGFeRD corpus run through the released engine with the certi
 `certs/native/`. Until stage 2 runs, the test-split figures in
 [`docs/RESULTS.md`](../docs/RESULTS.md) are from the August runs, under the August
 certificates.
+
+### Open issue: correct fields sent to review by the label rule
+
+*Recorded 2026-12-16. Open, and parked with stage 2. No engine change in P4.*
+
+**Seen.** In the plugin's live check
+([`reports/plugin-live-check-2026-12-16.md`](plugin-live-check-2026-12-16.md)), Ledger read
+one native-text invoice from the train split under `45823a6451c1d6bd`. All seven fields were
+correct. Four of them (`invoice_number`, `invoice_date`, `supplier_name`, `subtotal`) went to
+review with scores of 0.69 to 0.78, above the threshold of 0.6754. One document is not a
+measurement of how often this happens.
+
+**Why.** Each value was on the page, but never under a label the field recognises, so the
+anchor marks it `ambiguous_placement` (`src/ledger/anchor.py`, line 90). The decision layer
+then sends the field to review whatever its score (`src/ledger/engine.py`, the
+`signals_weak_enough_to_block` branch), and gives that reason. This is by design: a correct
+value in review costs less than a wrong one accepted.
+
+**Open questions, for a decision before any work.**
+- How often the rule sends a correct field to review on the test splits. Stage 2's metrics
+  are pre-registered and do not change; a count like this could only be reported as an
+  extra, clearly labelled, if it is decided before stage 2 runs.
+- Whether some fields need more aliases. Aliases are part of the schema, which every
+  certificate binds, so any change means a new calibration under a new pre-registration.
+
+The plugin README states the limit: a field can go to review even when its value is right.

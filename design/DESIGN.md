@@ -1,6 +1,7 @@
 # Design contract
 
-Ledger's visual assets so far: the plugin icon. Each new visual adds its tokens here.
+Ledger's visual assets so far: the plugin icon and the plugin's demo image. Each new visual
+adds its tokens here.
 
 ## Principle
 
@@ -34,9 +35,27 @@ marks carry the meaning.
 - Everything on the ground is scaled 1.1 about the centre. The page stays inside a rounded
   tile mask of 22% radius.
 
+## Demo image
+
+The same tokens, used for a document rather than a tile.
+
+- Frame: `ground` full bleed; a `paper` card with a 20 px radius and a 56 px margin, so the
+  image carries its own background on GitHub's light and dark pages.
+- Text: `ink` for values and labels (11.39:1 on paper), `header` for secondary text (7.25:1).
+  Nothing smaller than 24 px on the 1760 px source, which is 12 px at GitHub's 880 px column.
+- Type: Lato 400 and 700 for text, Noto Sans Mono 400 for values returned. Both are OFL 1.1,
+  linked from the system by path and never embedded or redistributed.
+- Table: ruled like a ledger, with a double rule under the header and `rows` hairlines.
+- Amber: an 8 px bar on each row Ledger sent to review. It marks Ledger's own decision; it
+  never marks a judgement of ours.
+- No bounding boxes on the photo: the run returned no box coordinates, and a drawn box would
+  be our guess presented as Ledger's output.
+
 ## Files
 
 - `design/icon/icon.svg`: the source.
 - `design/icon/render.py`: renders `plugin/.claude-plugin/icon.png` (1024 px) and, with
   `--preview`, a review sheet at 256 to 32 px on light and dark grounds.
+- `design/demo/render.py`: renders `plugin/images/demo.png` and `design/demo/demo.html` from
+  `design/demo/inv-0002.jpg` and the run's result and generated values beside it.
 - `design/design-notes.md`: what was tried and why it changed.

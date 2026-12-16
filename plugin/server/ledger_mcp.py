@@ -627,6 +627,13 @@ def summarise(result: dict[str, Any], certificate_line: str, running: str | None
 
 
 def tool_extract(args: dict[str, Any]) -> dict[str, Any]:
+    if "redact_pii" in args:
+        # Offered until 0.2.1: it hid nothing, because neither shipped schema marks a field as
+        # personal data. Refused rather than ignored, so a request for redaction never comes
+        # back unredacted without saying so.
+        raise ToolError("This plugin does not redact: neither of its schemas marks a field "
+                        "as personal data, so every value is returned. Call again without "
+                        "redact_pii.")
     data = data_dir()
     py = venv_python(data)
     if not py.exists():
@@ -653,8 +660,6 @@ def tool_extract(args: dict[str, Any]) -> dict[str, Any]:
         cache_args = ["--no-cache"]
     cmd = [str(py), "-m", "ledger.cli", "extract", str(doc), "--schema", str(known[schema]),
            "--certificate-dir", str(ROOT / "certs"), "--json", *cache_args]
-    if args.get("redact_pii"):
-        cmd.append("--redact-pii")
     env = dict(os.environ)
     env["LEDGER_DATA_DIR"] = str(data)
     data.mkdir(parents=True, exist_ok=True)
@@ -763,8 +768,6 @@ TOOLS: list[dict[str, Any]] = [
                            "description": "Which fields to extract. Default: invoice."},
                 "out": {"type": "string", "description": "Optional: save the full JSON "
                         "result here. Must not exist yet."},
-                "redact_pii": {"type": "boolean", "description": "Hide the values of "
-                               "fields the schema marks as personal data."},
             },
             "required": ["path"],
             "additionalProperties": False,

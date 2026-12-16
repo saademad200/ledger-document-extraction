@@ -1,0 +1,15 @@
+{
+  "doc_id": "inv-0002",
+  "split": "train",
+  "doc_hash": "852c6cb6fe94a9dcac67767fd4c0bb2a6876cec00a676e032595dc9d301779d1",
+  "source": "data/corpora/hard-photos/manifest.json",
+  "gold": {
+    "invoice_number": "IN74270/03",
+    "invoice_date": "4 October 2024",
+    "supplier_name": "Orion Fabrication SARL",
+    "subtotal": "€15.578,35",
+    "tax_amount": "€2.959,89",
+    "total_amount": "€18.538,24",
+    "purchase_order_number": "PO-77576"
+  }
+}

@@ -85,7 +85,7 @@ against one schema.
 | `--model-file PATH` | A fitted confidence model (`<schema_id>.model.json` from a benchmark run). Defaults to the `.model.json` beside `--certificate` when one exists. A certificate is admitted only when its model hash equals this model's; otherwise the run is `UNCALIBRATED` and says why. |
 | `--json` | Print the full `DocumentResult` as JSON instead of the human table. |
 | `--out PATH` | Also save the result as JSON. |
-| `--redact-pii` | Hide the values of fields flagged `"pii": true` in the schema (and table columns flagged the same way, as `<table>.<column>`) in the JSON output and the saved file. Values become `[REDACTED]`; the export records `"redacted": true`. |
+| `--redact-pii` | Hide the values of fields flagged `"pii": true` in the schema (and table columns flagged the same way, as `<table>.<column>`) in the JSON output and the saved file. Values become `[REDACTED]`; the export records `"redacted": true`. The shipped invoice and receipt schemas (`configs/invoice.json`, `configs/cord_receipt.json`) mark no field, so with them it hides nothing. |
 
 ### Human output
 
@@ -132,7 +132,7 @@ it, `--out` writes the bare `DocumentResult`.
 # Certified extraction with the committed hard-photos certificate
 ledger extract invoice.pdf --schema configs/invoice.json --certificate certs/invoice.v1.json
 
-# Machine-readable, PII hidden, cache off (client document)
+# Machine-readable, cache off (client document); --redact-pii hides only fields flagged pii
 ledger extract invoice.pdf --schema configs/invoice.json --certificate certs/invoice.v1.json \
     --json --redact-pii --no-cache --out out/invoice.json
 

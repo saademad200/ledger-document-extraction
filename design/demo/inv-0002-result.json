@@ -1,0 +1,297 @@
+{
+  "doc_id": "inv-0002",
+  "doc_hash": "852c6cb6fe94a9dcac67767fd4c0bb2a6876cec00a676e032595dc9d301779d1",
+  "schema_id": "invoice.v1",
+  "schema_version": "7671133a1d64974a",
+  "calibrated": true,
+  "certificate_id": "d6d94d3addcbf2d4",
+  "threshold": 0.9545402759305851,
+  "model": "claude-sonnet-5",
+  "backend": "claude_cli",
+  "models": {
+    "hunter": {
+      "requested": "claude-sonnet-5",
+      "reported": "claude-sonnet-5",
+      "backend_version": "claude-code 2.1.348",
+      "cached": false,
+      "failed": false
+    },
+    "mapper": {
+      "requested": "claude-haiku-4-5",
+      "reported": "claude-haiku-4-5",
+      "backend_version": "claude-code 2.1.348",
+      "cached": false,
+      "failed": false
+    }
+  },
+  "configuration": {
+    "binding_version": 2,
+    "backend": "claude_cli",
+    "context_isolation": 1,
+    "hunter_model": "claude-sonnet-5",
+    "mapper_model": "claude-haiku-4-5",
+    "prompt_hash": "8843c8a1dbe3d5f1",
+    "use_mapper": true,
+    "fast_path": true,
+    "n_few_shot": 0,
+    "dpi": 200,
+    "ocr": true,
+    "field_priors_hash": null
+  },
+  "normalisation_spec_hash": "75fa10e0ebd5e84c",
+  "sampling_control": "none",
+  "n_pages": 1,
+  "straight_through": false,
+  "required_tables_block_straight_through": [],
+  "n_review": 5,
+  "cost_usd": 0.020789000000000002,
+  "tokens": 6679,
+  "duration_ms": 11013,
+  "fast_path": false,
+  "tables": {},
+  "warnings": [],
+  "created_at": "2026-12-16T12:28:32.064024+00:00",
+  "fields": [
+    {
+      "name": "invoice_number",
+      "value": "IN74270/03",
+      "decision": "review",
+      "confidence": 0.954953,
+      "signals": {
+        "anchor_quality": 0,
+        "anchor_uniqueness": 0,
+        "agreement": 0.08,
+        "validation": 0.125,
+        "spatial_coherence": 0.402,
+        "page_quality": 0.588489,
+        "field_prior": 0.5
+      },
+      "provenance": {
+        "match_kind": "absent",
+        "page_number": null,
+        "char_start": null,
+        "char_end": null,
+        "bbox": null,
+        "similarity": 0,
+        "occurrences": 0,
+        "context": "",
+        "label_conflict": null,
+        "ambiguous_placement": false
+      },
+      "agreement": "disagree",
+      "validated": null,
+      "required": true,
+      "reasons": [
+        "value could not be located anywhere in the document text (possible hallucination)"
+      ]
+    },
+    {
+      "name": "invoice_date",
+      "value": "4 October 2024",
+      "decision": "review",
+      "confidence": 0.965711,
+      "signals": {
+        "anchor_quality": 0,
+        "anchor_uniqueness": 0,
+        "agreement": 0.75,
+        "validation": 0.2,
+        "spatial_coherence": 0.402,
+        "page_quality": 0.588489,
+        "field_prior": 0.5
+      },
+      "provenance": {
+        "match_kind": "absent",
+        "page_number": null,
+        "char_start": null,
+        "char_end": null,
+        "bbox": null,
+        "similarity": 0,
+        "occurrences": 0,
+        "context": "",
+        "label_conflict": null,
+        "ambiguous_placement": false
+      },
+      "agreement": "both_agree",
+      "validated": true,
+      "required": true,
+      "reasons": [
+        "value could not be located anywhere in the document text (possible hallucination)"
+      ]
+    },
+    {
+      "name": "supplier_name",
+      "value": "Orion Fabrication SARL",
+      "decision": "auto_accept",
+      "confidence": 0.977537,
+      "signals": {
+        "anchor_quality": 1,
+        "anchor_uniqueness": 1,
+        "agreement": 0.75,
+        "validation": 0.125,
+        "spatial_coherence": 0.402,
+        "page_quality": 0.588489,
+        "field_prior": 0.5
+      },
+      "provenance": {
+        "match_kind": "exact",
+        "page_number": 1,
+        "char_start": 11,
+        "char_end": 33,
+        "bbox": null,
+        "similarity": 1,
+        "occurrences": 1,
+        "context": "taxinvoice orion fabrication sarl ce no.n74270/03 4o2024 pchase order:po-",
+        "label_conflict": null,
+        "ambiguous_placement": false
+      },
+      "agreement": "both_agree",
+      "validated": null,
+      "required": true,
+      "reasons": [
+        "score above certified threshold"
+      ]
+    },
+    {
+      "name": "subtotal",
+      "value": "€15,578.25",
+      "decision": "review",
+      "confidence": 0.964891,
+      "signals": {
+        "anchor_quality": 0,
+        "anchor_uniqueness": 0,
+        "agreement": 0.75,
+        "validation": 0,
+        "spatial_coherence": 0.402,
+        "page_quality": 0.588489,
+        "field_prior": 0.5
+      },
+      "provenance": {
+        "match_kind": "absent",
+        "page_number": null,
+        "char_start": null,
+        "char_end": null,
+        "bbox": null,
+        "similarity": 0,
+        "occurrences": 0,
+        "context": "",
+        "label_conflict": null,
+        "ambiguous_placement": false
+      },
+      "agreement": "both_agree",
+      "validated": false,
+      "required": false,
+      "reasons": [
+        "value could not be located anywhere in the document text (possible hallucination)"
+      ]
+    },
+    {
+      "name": "tax_amount",
+      "value": "€2,959.89",
+      "decision": "review",
+      "confidence": 0.95429,
+      "signals": {
+        "anchor_quality": 0,
+        "anchor_uniqueness": 0,
+        "agreement": 0.08,
+        "validation": 0,
+        "spatial_coherence": 0.402,
+        "page_quality": 0.588489,
+        "field_prior": 0.5
+      },
+      "provenance": {
+        "match_kind": "absent",
+        "page_number": null,
+        "char_start": null,
+        "char_end": null,
+        "bbox": null,
+        "similarity": 0,
+        "occurrences": 0,
+        "context": "",
+        "label_conflict": null,
+        "ambiguous_placement": false
+      },
+      "agreement": "disagree",
+      "validated": false,
+      "required": false,
+      "reasons": [
+        "value could not be located anywhere in the document text (possible hallucination)"
+      ]
+    },
+    {
+      "name": "total_amount",
+      "value": "€18,538.24",
+      "decision": "auto_accept",
+      "confidence": 0.976696,
+      "signals": {
+        "anchor_quality": 0.9,
+        "anchor_uniqueness": 1,
+        "agreement": 0.75,
+        "validation": 0,
+        "spatial_coherence": 0.402,
+        "page_quality": 0.588489,
+        "field_prior": 0.5
+      },
+      "provenance": {
+        "match_kind": "normalised",
+        "page_number": 1,
+        "char_start": 211,
+        "char_end": 220,
+        "bbox": [
+          490,
+          285,
+          551,
+          306
+        ],
+        "similarity": 1,
+        "occurrences": 1,
+        "context": "m suttotal: 15.578.55 vat: 2. totaldue: 18.538,24",
+        "label_conflict": null,
+        "ambiguous_placement": false
+      },
+      "agreement": "both_agree",
+      "validated": false,
+      "required": true,
+      "reasons": [
+        "score above certified threshold"
+      ]
+    },
+    {
+      "name": "purchase_order_number",
+      "value": "PO-77576",
+      "decision": "review",
+      "confidence": 0.973834,
+      "signals": {
+        "anchor_quality": 0.3,
+        "anchor_uniqueness": 1,
+        "agreement": 0.75,
+        "validation": 0.125,
+        "spatial_coherence": 0.402,
+        "page_quality": 0.588489,
+        "field_prior": 0.5
+      },
+      "provenance": {
+        "match_kind": "exact",
+        "page_number": 1,
+        "char_start": 70,
+        "char_end": 78,
+        "bbox": [
+          53,
+          153,
+          178,
+          177
+        ],
+        "similarity": 1,
+        "occurrences": 1,
+        "context": "arl ce no.n74270/03 4o2024 pchase order:po-77576 aty deacription 29.94 24826 29 (366.3 3",
+        "label_conflict": null,
+        "ambiguous_placement": true
+      },
+      "agreement": "both_agree",
+      "validated": null,
+      "required": false,
+      "reasons": [
+        "the value is on the page, but never under a label this field recognises — nothing confirms it belongs to this field rather than a neighbouring one. Add the printed wording to the field's aliases if it is correct."
+      ]
+    }
+  ]
+}
